@@ -1344,7 +1344,7 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 /* Frugal tag: one small mark on every setting the plugin owns */
 .ftag { display: inline-flex; align-items: center; gap: var(--space-3xs); flex: none; height: 1rem; margin-inline-start: var(--space-xs); padding-inline: var(--space-2xs) 5px; border-radius: var(--radius-sm); background: var(--color-control); color: var(--color-ink-2); font-size: 0.6875rem; font-weight: 500; line-height: 1; vertical-align: baseline; cursor: default; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
 #settings-dialog .ftag .icon { width: 10px; height: 10px; color: var(--color-accent); stroke-width: 1.75; }
-.icon:has(> use[href="#i-logo"]) { fill: currentColor; stroke: none; }
+.icon:has(> use[href="#i-logo"]), .icon:has(> use[href="#i-frugal"]) { fill: currentColor; stroke: none; }
 .ftag:hover { background: var(--color-highlight); color: var(--color-ink); filter: brightness(1.14); }
 .ftag:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 #settings-dialog .main__title .ftag { margin-inline-start: 0; }
