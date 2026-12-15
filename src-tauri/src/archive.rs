@@ -24,7 +24,7 @@ const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 // Settings > System > Storage: copies of sessions idle longer than this many days are deleted. 0 keeps them forever.
 static KEEP_DAYS: AtomicU64 = AtomicU64::new(0);
 // Two copies of one transcript never share a temporary file.
-static COPYING: Mutex<()> = Mutex::new(());
+pub(crate) static COPYING: Mutex<()> = Mutex::new(());
 // The days a stored sessionRetention stands for: a whole number from 1 to 36500, or None for "forever" and anything else.
 pub fn keep_days(settings: &Value) -> Option<u64> {
     let value = &settings["sessionRetention"];
@@ -66,10 +66,10 @@ fn write_new(target: &Path, fill: impl FnOnce(&mut File) -> Result<()>) -> Resul
 // The copy takes the transcript's mtime from before the read, so a line appended meanwhile makes it stale again.
 pub fn copy(home: &Path, file: &Path, idle: Duration) -> Result<bool> {
     let Some(target) = copy_path(home, file) else { return Ok(false) };
+    let _one = COPYING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let source = fs::metadata(file)?.modified()?;
     // A session past the retention would be pruned again at once.
     if let days @ 1.. = KEEP_DAYS.load(Ordering::Relaxed) { if older_than(source, days, SystemTime::now()) { return Ok(false); } }
-    let _one = COPYING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     // Refresh a copy at most every REFRESH, unless the transcript has been idle for `idle`.
     if let Ok(copied) = fs::metadata(&target).and_then(|m| m.modified()) {
         if copied >= source || (source.elapsed().unwrap_or_default() < idle && idle_for(copied, SystemTime::now()) < REFRESH) { return Ok(false); }
@@ -86,6 +86,7 @@ pub fn copy(home: &Path, file: &Path, idle: Duration) -> Result<bool> {
 
 // Never over an existing transcript. The restored file keeps the current time, so Claude Code's cleanup does not take it again on start.
 pub fn restore(home: &Path, copy: &Path) -> Result<PathBuf> {
+    let _one = COPYING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let target = original_path(home, copy).ok_or_else(|| crate::i18n::t("error.not-an-archive-copy", &[]))?;
     if !target.exists() {
         write_new(&target, |out| { io::copy(&mut GzDecoder::new(File::open(copy)?), out)?; Ok(()) })?;
@@ -121,6 +122,7 @@ pub fn start(app: AppHandle, home: PathBuf) {
 // Deletes the copies whose session was last active more than `days` days before `now` (a copy takes its transcript's mtime), and
 // returns those whose live transcript is gone too, whose deck.db rows go with them. A live transcript is never touched.
 pub fn prune(home: &Path, days: u64, now: SystemTime) -> Vec<PathBuf> {
+    let _one = COPYING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut forgotten = Vec::new();
     let mut folders = vec![root(home)];
     while let Some(folder) = folders.pop() {

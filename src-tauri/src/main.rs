@@ -262,6 +262,7 @@ fn main() {
             debug::debug_reveal,
             index::sessions_get,
             index::sessions_all,
+            index::record_folder_move,
             index::import_sessions,
             index::sessions_search,
             index::sessions_find,

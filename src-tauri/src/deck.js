@@ -264,6 +264,7 @@
     onAccounts: (callback) => on('accounts:changed', callback),
     getSessions: (days) => invoke('sessions:get', { days }),
     getAllSessions: (ids) => invoke('sessions:all', { ids }),
+    recordFolderMove: (from, to) => invoke('record:folder-move', { from, to }),
     importSessions: (ids) => invoke('import:sessions', { ids }),
     searchMessages: (query) => invoke('sessions:search', { query }),
     findMessages: (query) => invoke('sessions:find', { query }),

@@ -5,7 +5,7 @@ use rusqlite::{named_params, params, Connection, OptionalExtension, TransactionB
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -255,10 +255,10 @@ pub fn open_index(file: &str) -> Result<Connection> {
     let mut db = Connection::open(file)?;
     // Another instance may hold deck.db: rusqlite already waits 5 s for its lock; WAL lets readers run beside a writer.
     db.query_row("PRAGMA journal_mode = WAL", [], |r| r.get::<_, String>(0))?;
-    if db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? >= 7 { return Ok(db); }
+    if db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? >= 8 { return Ok(db); }
     let schema = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version = schema.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?;
-    if version >= 7 {
+    if version >= 8 {
         schema.commit()?;
         return Ok(db);
     }
@@ -335,7 +335,9 @@ pub fn open_index(file: &str) -> Result<Connection> {
     // The words of the message index, for the search that forgives typos and part-words.
     schema.execute_batch(r#"CREATE VIRTUAL TABLE IF NOT EXISTS session_vocab USING fts5vocab(session_text, 'row')"#)?;
     if version >= 3 && version < 7 { schema.execute_batch("UPDATE sessions SET mtime = NULL")?; }
-    schema.execute_batch("PRAGMA user_version = 7")?;
+    schema.execute_batch("CREATE TABLE IF NOT EXISTS folder_moves (old TEXT PRIMARY KEY, new TEXT NOT NULL, at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS folder_moves_offset (id INTEGER PRIMARY KEY CHECK(id = 1), offset INTEGER NOT NULL);
+        PRAGMA user_version = 8")?;
     schema.commit()?;
     Ok(db)
 }
@@ -538,6 +540,9 @@ fn sync_transcript(db: &Connection, file: &str, size: u64, mtime: i64, mut hando
         read_lines(reader, start, on_line)?
     };
     row["offset"] = json!(offset);
+    if let Some(cwd) = row["cwd"].as_str() {
+        if let Some(effective) = FolderMoves::load(db)?.resolve(Path::new(cwd)) { row["cwd"] = json!(effective); }
+    }
     db.execute_batch("SAVEPOINT sync_transcript")?;
     let saved = (|| -> rusqlite::Result<()> {
         // A rebuild reads the whole transcript again, so the tools it used are replaced, never added to.
@@ -604,8 +609,8 @@ pub fn scan(db: &Connection, roots: &[String], mut on_batch: impl FnMut(usize, u
         Some(rows)
     } else { None };
     let text_rows_of = |id: &str| text_rows.as_ref().map(|rows| rows.get(id).map(Vec::as_slice).unwrap_or_default());
-    let mut seen = HashSet::new();
-    let mut files = Vec::new();
+    let mut seen = HashMap::new();
+    let mut files: Vec<(String, fs::DirEntry)> = Vec::new();
     for root in roots.iter().filter(|r| Path::new(r).exists()) {
         for project in fs::read_dir(root)? {
             let project = project?;
@@ -613,8 +618,18 @@ pub fn scan(db: &Connection, roots: &[String], mut on_batch: impl FnMut(usize, u
             for entry in fs::read_dir(project.path())? {
                 let entry = entry?;
                 let file = entry.path().to_string_lossy().into_owned();
-                if !entry.file_type()?.is_file() || !(file.ends_with(".jsonl") || archive::is_copy(&file)) || !seen.insert(session_id(&file)) { continue; }
-                files.push((file, entry));
+                if !entry.file_type()?.is_file() || !(file.ends_with(".jsonl") || archive::is_copy(&file)) { continue; }
+                let id = session_id(&file);
+                if let Some(&i) = seen.get(&id) {
+                    let (previous, _): &(String, _) = &files[i];
+                    // After a merge conflict, keep the indexed transcript if both files still exist.
+                    if archive::is_copy(previous) == archive::is_copy(&file) && known.get(&id).is_some_and(|row| row.0 == file) {
+                        files[i] = (file, entry);
+                    }
+                } else {
+                    seen.insert(id, files.len());
+                    files.push((file, entry));
+                }
             }
         }
     }
@@ -646,7 +661,7 @@ pub fn scan(db: &Connection, roots: &[String], mut on_batch: impl FnMut(usize, u
         }
     }
     for (id, (file, _, _)) in known {
-        if !seen.contains(&id) {
+        if !seen.contains_key(&id) {
             remove_session(&tx, &file, text_rows_of(&id))?;
             changed = true;
         }
@@ -827,6 +842,37 @@ pub fn open_read() -> Result<Connection> {
     Ok(Connection::open_with_flags(home.join(".frugal-deck").join("deck.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?)
 }
 
+pub(crate) fn launch_paths(index: &Index, cwd: &Path, resume: Option<&str>) -> Result<(PathBuf, Option<PathBuf>)> {
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from).ok_or_else(|| crate::i18n::t("error.no-user-folder", &[]))?;
+    let data = home.join(".frugal-deck");
+    let db = open_read()?;
+    let journal = data.join("moves.jsonl");
+    if let Some(meta) = present(&journal)? {
+        if meta.len() > folder_moves_offset(&db)? {
+            // The move can reach the disk before the watcher delivers its event.
+            let (reply, ready) = mpsc::channel();
+            index.send(Msg::RefreshMoves(reply))?;
+            ready.recv()??;
+        }
+    }
+    let tx = rusqlite::Transaction::new_unchecked(&db, TransactionBehavior::Deferred)?;
+    let (saved, file) = match resume {
+        Some(id) => tx.query_row("SELECT cwd, file FROM sessions WHERE id = ?", [id], |r| {
+            Ok((r.get::<_, Option<String>>(0)?, Some(PathBuf::from(r.get::<_, String>(1)?))))
+        })?,
+        None => (None, None),
+    };
+    let cwd = saved.as_deref().map(Path::new).unwrap_or(cwd);
+    let moves = FolderMoves::load(&tx)?;
+    let folder = moves.resolve(cwd).ok_or("Folder move cycle")?;
+    if let Some(file) = &file {
+        moves.check_transcript_location(&folder, file)?;
+    }
+    fs::create_dir_all(&folder)?;
+    tx.commit()?;
+    Ok((folder, file))
+}
+
 pub struct ChatLinks {
     pub parents: HashMap<String, String>,
     pub ambiguous: Vec<(String, Vec<String>)>,
@@ -873,7 +919,7 @@ pub fn chat_links(db: &Connection) -> Result<ChatLinks> {
     Ok(ChatLinks { parents, ambiguous })
 }
 
-fn folder_key(path: &Path) -> String {
+fn normalized_folder(path: &Path) -> PathBuf {
     let mut normalized = PathBuf::new();
     for part in path.components() {
         match part {
@@ -885,12 +931,361 @@ fn folder_key(path: &Path) -> String {
             _ => normalized.push(part.as_os_str()),
         }
     }
-    let mut key = normalized.to_string_lossy().to_lowercase();
+    normalized
+}
+
+fn folder_key(path: &Path) -> String {
+    let mut key = normalized_folder(path).to_string_lossy().to_lowercase();
     if !key.ends_with(std::path::MAIN_SEPARATOR) { key.push(std::path::MAIN_SEPARATOR); }
     key
 }
 
+fn move_key(name: &str) -> String {
+    if cfg!(windows) { name.to_lowercase() } else { name.to_owned() }
+}
+
+#[derive(Default)]
+struct FolderMoves(Vec<(String, PathBuf)>);
+
+impl FolderMoves {
+    fn load(db: &Connection) -> Result<Self> {
+        let mut query = db.prepare_cached("SELECT old, new FROM folder_moves ORDER BY rowid")?;
+        let moves = query.query_map([], |r| {
+            let old: String = r.get(0)?;
+            Ok((move_key(&normalized_folder(Path::new(&old)).to_string_lossy()), PathBuf::from(r.get::<_, String>(1)?)))
+        })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(Self(moves))
+    }
+
+    fn get(&self, key: &str) -> Option<&PathBuf> {
+        self.0.iter().find(|(old, _)| old == key).map(|(_, target)| target)
+    }
+
+    fn remove(&mut self, key: &str) { self.0.retain(|(old, _)| old != key); }
+
+    // A replaced move counts as the newest, like INSERT OR REPLACE gives it a new rowid.
+    fn insert(&mut self, key: String, target: PathBuf) {
+        self.remove(&key);
+        self.0.push((key, target));
+    }
+
+    // Moves apply in the order they were recorded: after one matches, only later moves can change the path again.
+    // Each step takes the longest matching prefix, and the position only advances, so it cannot loop.
+    fn resolve(&self, cwd: &Path) -> Option<PathBuf> {
+        let mut path = normalized_folder(cwd);
+        let mut start = 0;
+        let mut moved = false;
+        while let Some((prefix, at)) = path.ancestors().find_map(|prefix| {
+            let key = move_key(&prefix.to_string_lossy());
+            self.0[start..].iter().position(|(old, _)| *old == key).map(|offset| (prefix, start + offset))
+        }) {
+            let next = join_folder(&self.0[at].1, path.strip_prefix(prefix).unwrap());
+            path = next;
+            start = at + 1;
+            moved = true;
+        }
+        Some(if moved { path } else { cwd.to_owned() })
+    }
+
+    fn check_transcript_location(&self, cwd: &Path, file: &Path) -> Result<()> {
+        let Some((dir, name)) = file.parent().zip(file.file_name()) else { return Ok(()); };
+        let old = move_key(&dir.file_name().unwrap_or_default().to_string_lossy());
+        let slug = project_slug(cwd);
+        if old != move_key(&slug) && self.0.iter().any(|(path, _)| {
+            let slug = project_slug(Path::new(path));
+            old == slug || old.strip_prefix(&slug).is_some_and(|suffix| suffix.starts_with('-'))
+        }) {
+            let target = dir.with_file_name(slug).join(name);
+            if target.exists() && !same_transcript(&file.to_string_lossy(), &target.to_string_lossy()) {
+                return Err(format!("Folder move conflict: {} already exists, keeping {}", target.display(), file.display()).into());
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct FolderMove {
+    from: PathBuf,
+    to: PathBuf,
+    at: String,
+}
+
+impl FolderMove {
+    fn validate(mut self) -> Result<Self> {
+        for path in [&mut self.from, &mut self.to] {
+            if !path.is_absolute() || path.to_string_lossy().contains('\0') { return Err("Folder moves require absolute paths".into()); }
+            *path = normalized_folder(path);
+        }
+        if self.at.is_empty() || self.relative(&self.to).is_some_and(|path| !path.as_os_str().is_empty()) {
+            return Err("Invalid folder move".into());
+        }
+        Ok(self)
+    }
+
+    fn relative<'a>(&self, cwd: &'a Path) -> Option<&'a Path> {
+        let old = move_key(&self.from.to_string_lossy());
+        cwd.ancestors().find(|prefix| move_key(&prefix.to_string_lossy()) == old)
+            .and_then(|prefix| cwd.strip_prefix(prefix).ok())
+    }
+}
+
+fn project_slug(cwd: &Path) -> String {
+    cwd.to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
+}
+
+fn join_folder(folder: &Path, relative: &Path) -> PathBuf {
+    if relative.as_os_str().is_empty() { folder.to_owned() } else { folder.join(relative) }
+}
+
+fn present(path: &Path) -> io::Result<Option<fs::Metadata>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => Ok(Some(meta)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(windows)]
+fn rename_project_entry(source: &Path, target: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::{core::PCWSTR, Win32::Storage::FileSystem::MoveFileW};
+    // Canonicalize the parents for long paths and preserve the name of the entry itself, including links.
+    let wide = |path: &Path| -> io::Result<Vec<u16>> {
+        Ok(path.parent().unwrap().canonicalize()?.join(path.file_name().unwrap()).as_os_str().encode_wide().chain([0]).collect())
+    };
+    let (source, target) = (wide(source)?, wide(target)?);
+    // SAFETY: both paths are NUL-terminated and live through the call. MoveFileW fails if the destination exists.
+    unsafe { MoveFileW(PCWSTR(source.as_ptr()), PCWSTR(target.as_ptr())) }.map_err(io::Error::other)
+}
+
+#[cfg(not(windows))]
+fn rename_project_entry(source: &Path, target: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(source)?.is_dir() { return fs::rename(source, target); }
+    fs::hard_link(source, target)?;
+    fs::remove_file(source)
+}
+
+fn merge_project_dir(source: &Path, target: &Path) -> io::Result<()> {
+    let Some(meta) = present(source)? else { return Ok(()); };
+    if source == target { return Ok(()); }
+    if cfg!(windows) && source.parent() == target.parent() &&
+        move_key(&source.to_string_lossy()) == move_key(&target.to_string_lossy()) {
+        return fs::rename(source, target);
+    }
+    let mut destination = present(target)?;
+    if destination.is_none() {
+        if let Err(error) = rename_project_entry(source, target) {
+            destination = present(target)?;
+            if destination.is_none() { return Err(error); }
+        } else {
+            return Ok(());
+        }
+    }
+    if meta.is_dir() && destination.is_some_and(|meta| meta.is_dir()) {
+        for entry in fs::read_dir(source)? {
+            let entry = entry?;
+            merge_project_dir(&entry.path(), &target.join(entry.file_name()))?;
+        }
+        if fs::read_dir(source)?.next().is_none() { fs::remove_dir(source)?; }
+    } else {
+        crate::debug_log!("index", "Folder move conflict: {} already exists, keeping {}", target.display(), source.display());
+    }
+    Ok(())
+}
+
+// A slug erases the difference between a path separator and punctuation. Match actual cwd values before moving a subfolder.
+fn project_cwd(dir: &Path, slug: &str, moves: &FolderMoves) -> Result<Option<PathBuf>> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let file = entry.path();
+        let name = file.to_string_lossy();
+        let copy = archive::is_copy(&name);
+        if !entry.file_type()?.is_file() || !(copy || name.ends_with(".jsonl")) { continue; }
+        let file = fs::File::open(&file)?;
+        let reader: Box<dyn Read> = if copy { Box::new(flate2::read::GzDecoder::new(file)) } else { Box::new(file) };
+        let mut reader = BufReader::new(reader);
+        let mut line = Vec::new();
+        while reader.read_until(b'\n', &mut line)? != 0 {
+            let record = serde_json::from_slice::<Value>(&line);
+            line.clear();
+            let Ok(record) = record else { continue; };
+            let Some(cwd) = record["relocatedCwd"].as_str().or_else(|| record["cwd"].as_str()) else { continue; };
+            let cwd = Path::new(cwd);
+            if move_key(&project_slug(cwd)) == slug { return Ok(Some(cwd.to_owned())); }
+            if let Some(cwd) = moves.resolve(cwd).filter(|cwd| move_key(&project_slug(cwd)) == slug) { return Ok(Some(cwd)); }
+            break;
+        }
+    }
+    Ok(None)
+}
+
+fn moved_slugs(roots: &[PathBuf], movement: &FolderMove, moves: &FolderMoves, sessions: &[Value]) -> Result<HashMap<String, String>> {
+    let old = move_key(&project_slug(&movement.from));
+    let prefix = format!("{old}-");
+    let mut targets = HashMap::from([(old, project_slug(&movement.to))]);
+    let mut candidates = HashMap::new();
+    for root in roots.iter().filter(|root| root.exists()) {
+        for entry in fs::read_dir(root)? {
+            let entry = entry?;
+            let slug = move_key(&entry.file_name().to_string_lossy());
+            if slug.starts_with(&prefix) && entry.file_type()?.is_dir() {
+                candidates.entry(slug).or_insert_with(Vec::new).push(entry.path());
+            }
+        }
+    }
+    for cwd in sessions.iter().filter_map(|row| row["cwd"].as_str()).map(Path::new) {
+        let cwd = normalized_folder(cwd);
+        if let Some(relative) = movement.relative(&cwd) {
+            targets.insert(move_key(&project_slug(&cwd)), project_slug(&join_folder(&movement.to, relative)));
+        }
+    }
+    let mut unidentified = HashSet::new();
+    for (slug, dirs) in candidates {
+        if targets.contains_key(&slug) { continue; }
+        let mut identified = false;
+        for dir in dirs {
+            if let Some(cwd) = project_cwd(&dir, &slug, moves)? {
+                identified = true;
+                if let Some(relative) = movement.relative(&cwd) {
+                    targets.insert(slug.clone(), project_slug(&join_folder(&movement.to, relative)));
+                }
+                break;
+            }
+        }
+        if !identified { unidentified.insert(slug); }
+    }
+    // A directory with only memory or other metadata may have no transcript carrying its cwd.
+    // Follow the moved tree only where its subpaths can account for one of the remaining slugs.
+    if !unidentified.is_empty() && movement.to.is_dir() {
+        let mut dirs = vec![movement.to.clone()];
+        while let Some(dir) = dirs.pop() {
+            for entry in fs::read_dir(dir)? {
+                let entry = entry?;
+                if !entry.file_type()?.is_dir() { continue; }
+                let path = entry.path();
+                let relative = path.strip_prefix(&movement.to).unwrap();
+                let slug = move_key(&project_slug(&movement.from.join(relative)));
+                if unidentified.remove(&slug) { targets.insert(slug.clone(), project_slug(&path)); }
+                let prefix = format!("{slug}-");
+                if unidentified.iter().any(|candidate| candidate.starts_with(&prefix)) { dirs.push(path); }
+            }
+        }
+    }
+    Ok(targets)
+}
+
+fn apply_folder_move(db: &Connection, roots: &[PathBuf], movement: FolderMove) -> Result<bool> {
+    let old = move_key(&movement.from.to_string_lossy());
+    let new = move_key(&movement.to.to_string_lossy());
+    let mut moves = FolderMoves::load(db)?;
+    if movement.from == movement.to || moves.get(&old) == Some(&movement.to) { return Ok(false); }
+    let sessions = all(db, "SELECT id, file, cwd FROM sessions", [])?;
+    let _archive = archive::COPYING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let targets = moved_slugs(roots, &movement, &moves, &sessions)?;
+    // Moving back to a previous location makes that location current again.
+    if old != new && moves.resolve(&movement.to).is_some_and(|cwd| move_key(&cwd.to_string_lossy()) == old) {
+        db.execute("DELETE FROM folder_moves WHERE old = ?", [&new])?;
+        moves.remove(&new);
+    }
+    moves.insert(old.clone(), movement.to.clone());
+    db.execute("INSERT OR REPLACE INTO folder_moves (old, new, at) VALUES (?, ?, ?)", params![old, movement.to.to_str(), movement.at])?;
+
+    for root in roots.iter().filter(|root| root.exists()) {
+        let mut sources = Vec::new();
+        for entry in fs::read_dir(root)? {
+            let entry = entry?;
+            // Account links are recreated by share_transcript on resume.
+            if entry.file_type()?.is_dir() {
+                if let Some(slug) = targets.get(&move_key(&entry.file_name().to_string_lossy())) {
+                    sources.push((entry.path(), root.join(slug)));
+                }
+            }
+        }
+        sources.sort_by_key(|(source, _)| source.as_os_str().len());
+        for (source, target) in sources { merge_project_dir(&source, &target)?; }
+    }
+    let mut update = db.prepare_cached("UPDATE sessions SET file = ?, cwd = ? WHERE id = ?")?;
+    for row in sessions {
+        let file = Path::new(row["file"].as_str().unwrap());
+        let mut target = file.to_owned();
+        if let Some(dir) = file.parent().filter(|dir| dir.parent().is_some_and(|parent| roots.iter().any(|root| root == parent))) {
+            if let Some(slug) = dir.file_name().and_then(|name| targets.get(&move_key(&name.to_string_lossy()))) {
+                let moved = dir.with_file_name(slug).join(file.file_name().unwrap());
+                let same_name = move_key(&file.to_string_lossy()) == move_key(&moved.to_string_lossy());
+                if moved.exists() && (!file.exists() || same_name) { target = moved; }
+            }
+        }
+        let cwd = row["cwd"].as_str().map(Path::new);
+        let effective = cwd.and_then(|cwd| moves.resolve(cwd)).or_else(|| cwd.map(Path::to_owned));
+        if target != file || effective.as_deref() != cwd {
+            update.execute(params![target.to_str(), effective.as_deref().and_then(Path::to_str), row["id"].as_str()])?;
+        }
+    }
+    Ok(true)
+}
+
+fn folder_moves_offset(db: &Connection) -> Result<u64> {
+    let offset = db.query_row("SELECT offset FROM folder_moves_offset WHERE id = 1", [], |r| r.get::<_, i64>(0)).optional()?.unwrap_or(0);
+    Ok(u64::try_from(offset)?)
+}
+
+fn ingest_folder_moves(db: &Connection, roots: &[PathBuf], journal: &Path) -> Result<bool> {
+    let file = match fs::File::open(journal) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error.into()),
+    };
+    let mut reader = BufReader::new(file);
+    let mut line = Vec::new();
+    let mut changed = false;
+    loop {
+        let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+        let offset = folder_moves_offset(&tx)?;
+        if reader.stream_position()? != offset { reader.seek(SeekFrom::Start(offset))?; }
+        line.clear();
+        let read = reader.read_until(b'\n', &mut line)?;
+        if !line.ends_with(b"\n") { break; }
+        match serde_json::from_slice::<FolderMove>(&line).map_err(Into::into).and_then(FolderMove::validate) {
+            Ok(movement) => {
+                tx.execute_batch("SAVEPOINT folder_move")?;
+                match apply_folder_move(&tx, roots, movement) {
+                    Ok(applied) => {
+                        tx.execute_batch("RELEASE folder_move")?;
+                        changed |= applied;
+                    }
+                    Err(error) => {
+                        tx.execute_batch("ROLLBACK TO folder_move; RELEASE folder_move")?;
+                        // Busy or locked retries later; anything else would fail the same way forever.
+                        if is_busy(&*error) { return Err(error); }
+                        crate::debug_log!("index", "Skipped folder move at byte {offset}: {error}");
+                    }
+                }
+            }
+            Err(error) => crate::debug_log!("index", "Invalid folder move at byte {offset}: {error}"),
+        }
+        tx.execute("INSERT OR REPLACE INTO folder_moves_offset (id, offset) VALUES (1, ?)", [i64::try_from(offset + read as u64)?])?;
+        tx.commit()?;
+    }
+    Ok(changed)
+}
+
+// A stuck journal must not make every Deck move fail: log it and record the requested move.
+fn move_and_ingest(db: &Connection, roots: &[PathBuf], journal: &Path, from: PathBuf, to: PathBuf) -> Result<bool> {
+    let ingested = ingest_folder_moves(db, roots, journal).unwrap_or_else(|error| {
+        crate::debug_log!("index", "Folder move journal not ingested: {error}");
+        false
+    });
+    let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    let at = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |r| r.get(0))?;
+    let recorded = apply_folder_move(&tx, roots, FolderMove { from, to, at }.validate()?)?;
+    tx.commit()?;
+    Ok(ingested || recorded)
+}
+
 pub fn list_index(db: &Connection) -> Result<Value> {
+    let moves = FolderMoves::load(db)?;
     let temp = folder_key(&std::env::temp_dir());
     let mut folders = HashMap::new();
     let mut sessions = Vec::new();
@@ -901,9 +1296,14 @@ pub fn list_index(db: &Connection) -> Result<Value> {
     WHERE turns > 0 AND cwd IS NOT NULL AND last_at IS NOT NULL AND COALESCE(entrypoint, '') <> 'sdk-cli'
     ORDER BY last_at DESC"#, [])? {
         let cwd = row["cwd"].as_str().unwrap();
-        // Temp folders hold scripted runs. A removed folder still lists: chat::launch makes it again, empty.
-        let (temporary, missing) = *folders.entry(cwd.to_owned()).or_insert_with(|| (folder_key(Path::new(cwd)).starts_with(&temp), !Path::new(cwd).exists()));
-        if temporary { continue; }
+        let (effective, temporary, missing) = folders.entry(cwd.to_owned()).or_insert_with(|| {
+            let effective = moves.resolve(Path::new(cwd)).unwrap_or_else(|| PathBuf::from(cwd));
+            let temporary = folder_key(&effective).starts_with(&temp);
+            let missing = !effective.exists();
+            (effective, temporary, missing)
+        });
+        if *temporary { continue; }
+        row["cwd"] = json!(effective);
         row["missing"] = json!(missing);
         row["pinned"] = json!(row["pinned"] == 1);
         row["deck"] = json!(row["deck"] == 1);
@@ -980,8 +1380,14 @@ pub fn archivable_among(db: &Connection, files: &[String]) -> Result<Vec<String>
 
 // The rows of copies the retention pruned, whose live transcript is gone too.
 pub fn forget_copies(db: &Connection, copies: &[String]) -> Result<bool> {
-    for copy in copies { remove_session(db, copy, None)?; }
-    Ok(!copies.is_empty())
+    let mut changed = false;
+    for copy in copies {
+        if db.query_row("SELECT EXISTS(SELECT 1 FROM sessions WHERE file = ?)", [copy], |r| r.get(0))? {
+            remove_session(db, copy, None)?;
+            changed = true;
+        }
+    }
+    Ok(changed)
 }
 
 pub fn list_sessions(db: &Connection) -> Result<Vec<Value>> {
@@ -1428,6 +1834,8 @@ type Job = Box<dyn FnOnce(&Connection, &mut Option<LastLink>) -> Result<bool> + 
 
 enum Msg {
     Job(Job),
+    Move(PathBuf, PathBuf, tauri::async_runtime::Sender<std::result::Result<(), String>>),
+    RefreshMoves(mpsc::Sender<std::result::Result<(), String>>),
     Changed(PathBuf),
     Stop,
 }
@@ -1452,10 +1860,13 @@ impl Default for Index {
 }
 
 impl Index {
+    fn send(&self, msg: Msg) -> std::result::Result<(), String> {
+        self.jobs.lock().unwrap().as_ref().ok_or("Session index is unavailable")?
+            .send(msg).map_err(|_| "Session index is unavailable".into())
+    }
+
     pub(crate) fn run(&self, job: impl FnOnce(&Connection, &mut Option<LastLink>) -> Result<bool> + Send + 'static) {
-        if let Some(jobs) = self.jobs.lock().unwrap().as_ref() {
-            let _ = jobs.send(Msg::Job(Box::new(job)));
-        }
+        let _ = self.send(Msg::Job(Box::new(job)));
     }
 
     pub fn get(&self, key: &str) -> Value {
@@ -1597,15 +2008,23 @@ fn index_loop(app: &AppHandle, jobs: mpsc::Sender<Msg>, inbox: mpsc::Receiver<Ms
     let home = PathBuf::from(std::env::var_os("USERPROFILE").ok_or_else(|| crate::i18n::t("error.no-user-folder", &[]))?);
     let roots: Vec<PathBuf> = crate::accounts::Accounts::new(home.clone(), home.join(".codex")).claude_accounts()
         .iter().map(|a| Path::new(a["configDir"].as_str().unwrap()).join("projects")).collect();
-    let file = home.join(".frugal-deck").join("deck.db").to_string_lossy().into_owned();
+    let data = home.join(".frugal-deck");
+    fs::create_dir_all(&data)?;
+    let file = data.join("deck.db").to_string_lossy().into_owned();
+    let journal = data.join("moves.jsonl");
     // Archive copies come after the live roots, so a transcript still on disk wins.
-    let names: Vec<String> = roots.iter().cloned().chain(roots.iter().filter_map(|root| archive::mirror(&home, root)))
-        .map(|root| root.to_string_lossy().into_owned()).collect();
+    let all_roots: Vec<PathBuf> = roots.iter().cloned().chain(roots.iter().filter_map(|root| archive::mirror(&home, root))).collect();
+    let names: Vec<String> = all_roots.iter().map(|root| root.to_string_lossy().into_owned()).collect();
+    let watched_journal = journal.clone();
+    let watched_data = data.clone();
     let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
         for path in event.map(|event| event.paths).unwrap_or_default() {
-            let _ = jobs.send(Msg::Changed(path));
+            if path == watched_journal || path.parent() != Some(watched_data.as_path()) {
+                let _ = jobs.send(Msg::Changed(path));
+            }
         }
     })?;
+    watcher.watch(&data, RecursiveMode::NonRecursive)?;
     for root in roots.iter().filter(|root| root.exists()) {
         watcher.watch(root, RecursiveMode::Recursive)?;
     }
@@ -1614,6 +2033,10 @@ fn index_loop(app: &AppHandle, jobs: mpsc::Sender<Msg>, inbox: mpsc::Receiver<Ms
     let db = until_free(|| {
         let db = open_index(&file)?;
         prune_sidebar_images(app, &db);
+        let moves = match ingest_folder_moves(&db, &all_roots, &journal) {
+            Err(error) if is_busy(&*error) => return Err(error),
+            result => result,
+        };
         publish(app, listed(&db, true)?);
         crate::debug_log!("index", "Cached sidebar ready in {:?}", started.elapsed());
         let mut last = Instant::now();
@@ -1627,12 +2050,18 @@ fn index_loop(app: &AppHandle, jobs: mpsc::Sender<Msg>, inbox: mpsc::Receiver<Ms
         })?;
         if changed { publish(app, listed(&db, false)?); }
         else { publish(app, json!({ "indexing": false, "progress": null })); }
+        if let Err(error) = moves { report(app, Err(error)); }
         Ok(db)
     }, |error| publish(app, json!({ "indexing": true, "error": error.to_string() })), RETRY)?;
     crate::debug_log!("index", "Startup scan and sidebar ready in {:?}", started.elapsed());
 
     // Subagent transcripts live one level deeper and are not sessions.
     let session_file = |path: &Path| path.to_string_lossy().ends_with(".jsonl") && roots.iter().any(|root| path.strip_prefix(root).is_ok_and(|rel| rel.components().count() == 2));
+    let refresh_moves = || -> Result<Option<Value>> {
+        if !ingest_folder_moves(&db, &all_roots, &journal)? { return Ok(None); }
+        scan(&db, &names, |_, _| {})?;
+        Ok(Some(listed(&db, false)?))
+    };
 
     let mut last_link = None;
     let mut pending = HashSet::new();
@@ -1648,6 +2077,24 @@ fn index_loop(app: &AppHandle, jobs: mpsc::Sender<Msg>, inbox: mpsc::Receiver<Ms
                 Ok(false) => {}
                 Err(error) => report(app, Err(error)),
             },
+            Ok(Msg::Move(from, to, reply)) => {
+                let refreshed = (|| -> Result<Value> {
+                    if move_and_ingest(&db, &all_roots, &journal, from, to)? { scan(&db, &names, |_, _| {})?; }
+                    listed(&db, false)
+                })();
+                let result = refreshed.as_ref().map(|_| ()).map_err(|error| error.to_string());
+                report(app, refreshed);
+                let _ = reply.try_send(result);
+            }
+            Ok(Msg::RefreshMoves(reply)) => {
+                let result = refresh_moves();
+                let ready = result.as_ref().map(|_| ()).map_err(|error| error.to_string());
+                if let Some(next) = result.transpose() { report(app, next); }
+                let _ = reply.send(ready);
+            }
+            Ok(Msg::Changed(path)) if path == journal => {
+                if let Some(next) = refresh_moves().transpose() { report(app, next); }
+            }
             Ok(Msg::Changed(path)) if session_file(&path) => {
                 pending.insert(path);
                 due.get_or_insert_with(|| Instant::now() + DEBOUNCE);
@@ -1661,7 +2108,8 @@ fn index_loop(app: &AppHandle, jobs: mpsc::Sender<Msg>, inbox: mpsc::Receiver<Ms
                 let swept = pending.drain().try_for_each(|path| {
                     let file = path.to_string_lossy();
                     if path.exists() { changed.push(file.clone().into_owned()); }
-                    if sync_file(&db, &file, Some(&mut handoffs)).is_err() && !path.exists() {
+                    if sync_file(&db, &file, Some(&mut handoffs)).is_err() && !path.exists() &&
+                        db.query_row("SELECT EXISTS(SELECT 1 FROM sessions WHERE file = ?)", [file.as_ref()], |r| r.get(0))? {
                         match archive::copy_path(&home, &path).filter(|copy| copy.exists()) {
                             Some(copy) => { sync_file(&db, &copy.to_string_lossy(), None)?; }
                             None => remove_session(&db, &file, None)?,
@@ -1708,6 +2156,13 @@ fn until_free<T>(mut attempt: impl FnMut() -> Result<T>, mut busy: impl FnMut(&d
 fn is_busy(error: &(dyn std::error::Error + 'static)) -> bool {
     use rusqlite::ErrorCode::{DatabaseBusy, DatabaseLocked};
     matches!(error.downcast_ref::<rusqlite::Error>().and_then(|e| e.sqlite_error_code()), Some(DatabaseBusy | DatabaseLocked))
+}
+
+#[tauri::command]
+pub async fn record_folder_move(index: State<'_, Index>, from: PathBuf, to: PathBuf) -> std::result::Result<(), String> {
+    let (reply, mut result) = tauri::async_runtime::channel(1);
+    index.send(Msg::Move(from, to, reply))?;
+    result.recv().await.ok_or_else(|| "Session index is unavailable".to_owned())?
 }
 
 #[tauri::command]
@@ -1894,6 +2349,166 @@ mod tests {
     struct Fixture { db: Connection, dir: TempDir, cwd: String }
     fn id(n: impl std::fmt::Display) -> String { format!("00000000-0000-4000-8000-00000000000{n}") }
     fn line(record: Value) -> String { format!("{record}\n") }
+
+    #[test]
+    fn folder_moves_resolve_longest_prefix_and_chains_without_loops() {
+        let dir = TempDir::new();
+        let (a, b, c, specific) = (dir.0.join("Alpha"), dir.0.join("Beta"), dir.0.join("Gamma"), dir.0.join("Specific"));
+        let mut moves = FolderMoves::default();
+        let mut map = |from: &Path, to: &Path| { moves.insert(move_key(&from.to_string_lossy()), to.to_owned()); };
+        map(&a, &b);
+        map(&b, &c);
+        map(&a.join("tools"), &specific);
+        assert_eq!(moves.resolve(&a), Some(c.clone()));
+        assert_eq!(moves.resolve(&a.join("src")), Some(c.join("src")));
+        assert_eq!(moves.resolve(&a.join("tools/api")), Some(specific.join("api")));
+        let neighbor = a.with_file_name("Alphabet");
+        assert_eq!(moves.resolve(&neighbor), Some(neighbor));
+        #[cfg(windows)]
+        assert_eq!(moves.resolve(&a.with_file_name("aLPHA").join("TOOLS/api")), Some(specific.join("api")));
+
+        // Later moves never revisit earlier ones, so a back-and-forth sequence ends instead of looping.
+        moves.insert(move_key(&c.to_string_lossy()), a.clone());
+        assert_eq!(moves.resolve(&a), Some(a.clone()));
+        assert_eq!(moves.resolve(&c), Some(a.clone()));
+        moves.insert(move_key(&a.to_string_lossy()), a.join("nested"));
+        assert_eq!(moves.resolve(&a), Some(a.join("nested")));
+    }
+
+    #[test]
+    fn folder_moves_apply_in_recorded_order() {
+        let dir = TempDir::new();
+        let (a, b) = (dir.0.join("Alpha"), dir.0.join("Beta"));
+        let mut moves = FolderMoves::default();
+        moves.insert(move_key(&a.to_string_lossy()), b.clone());
+        moves.insert(move_key(&b.to_string_lossy()), a.join("x"));
+        assert_eq!(moves.resolve(&a), Some(a.join("x")));
+        assert_eq!(moves.resolve(&a.join("src")), Some(a.join("x/src")));
+        assert_eq!(moves.resolve(&b), Some(a.join("x")));
+        assert_eq!(moves.resolve(&b.join("src")), Some(a.join("x/src")));
+    }
+
+    #[test]
+    fn folder_move_journal_skips_a_failing_line() {
+        let f = Fixture::new();
+        let journal = f.dir.0.join("moves.jsonl");
+        let at = "2026-12-15T00:00:00Z";
+        let bad = line(json!({"from": f.dir.0.join("bad"), "to": f.dir.0.join("b"), "at": at}));
+        let good = line(json!({"from": f.dir.0.join("a"), "to": f.dir.0.join("c"), "at": at}));
+        fs::write(&journal, bad.clone() + &good).unwrap();
+        f.db.execute_batch("CREATE TRIGGER reject BEFORE INSERT ON folder_moves WHEN NEW.old LIKE '%bad%' BEGIN SELECT RAISE(ABORT, 'rejected'); END;").unwrap();
+        assert!(ingest_folder_moves(&f.db, &[], &journal).unwrap());
+        assert_eq!(f.db.query_row("SELECT offset FROM folder_moves_offset", [], |row| row.get::<_, i64>(0)).unwrap(), (bad.len() + good.len()) as i64);
+        let moves = FolderMoves::load(&f.db).unwrap();
+        assert_eq!(moves.resolve(&f.dir.0.join("bad")), Some(f.dir.0.join("bad")));
+        assert_eq!(moves.resolve(&f.dir.0.join("a")), Some(f.dir.0.join("c")));
+    }
+
+    #[test]
+    fn deck_move_records_even_when_the_journal_cannot_be_ingested() {
+        let f = Fixture::new();
+        // A directory in place of the journal file cannot be read as one.
+        let journal = f.dir.0.join("moves.jsonl");
+        fs::create_dir(&journal).unwrap();
+        assert!(ingest_folder_moves(&f.db, &[], &journal).is_err());
+        assert!(move_and_ingest(&f.db, &[], &journal, f.dir.0.join("a"), f.dir.0.join("b")).unwrap());
+        assert_eq!(FolderMoves::load(&f.db).unwrap().resolve(&f.dir.0.join("a")), Some(f.dir.0.join("b")));
+    }
+
+    #[test]
+    fn folder_move_journal_consumes_each_complete_line_once() {
+        let f = Fixture::new();
+        let journal = f.dir.0.join("moves.jsonl");
+        let first = line(json!({"from": f.dir.0.join("a"), "to": f.dir.0.join("b"), "at": "2026-12-14T00:00:00Z"}));
+        let second = line(json!({"from": f.dir.0.join("b"), "to": f.dir.0.join("c"), "at": "2026-12-15T00:00:00Z"}));
+        let end = second.len() - 1;
+        fs::write(&journal, first.clone() + &second[..end]).unwrap();
+        f.db.execute_batch("CREATE TABLE move_writes (n INTEGER);
+            CREATE TRIGGER count_move AFTER INSERT ON folder_moves BEGIN INSERT INTO move_writes VALUES (1); END;").unwrap();
+        assert!(ingest_folder_moves(&f.db, &[], &journal).unwrap());
+        let offset = || f.db.query_row("SELECT offset FROM folder_moves_offset", [], |row| row.get::<_, i64>(0)).unwrap();
+        assert_eq!(offset(), first.len() as i64);
+        assert!(!ingest_folder_moves(&f.db, &[], &journal).unwrap());
+        fs::OpenOptions::new().append(true).open(&journal).unwrap().write_all(&second.as_bytes()[end..]).unwrap();
+        let reopened = open_index(f.dir.0.join("nested/deck.db").to_str().unwrap()).unwrap();
+        assert!(ingest_folder_moves(&reopened, &[], &journal).unwrap());
+        assert!(!ingest_folder_moves(&reopened, &[], &journal).unwrap());
+        assert_eq!(offset(), (first.len() + second.len()) as i64);
+        assert_eq!(f.db.query_row("SELECT COUNT(*) FROM move_writes", [], |row| row.get::<_, u32>(0)).unwrap(), 2);
+        assert_eq!(FolderMoves::load(&reopened).unwrap().resolve(&f.dir.0.join("a")), Some(f.dir.0.join("c")));
+    }
+
+    #[test]
+    fn folder_move_merges_live_and_archive_slugs_without_overwriting() {
+        let f = Fixture::new();
+        let home = &f.dir.0;
+        let projects = home.join(".claude/projects");
+        let archived = archive::mirror(home, &projects).unwrap();
+        let (old, new) = (home.join("old"), home.join("new"));
+        let (old_slug, new_slug) = (projects.join(project_slug(&old)), projects.join(project_slug(&new)));
+        let old_sub = old.join("client-ui/src");
+        let new_sub = new.join("client-ui/src");
+        let (source, target) = (projects.join(project_slug(&old_sub)), projects.join(project_slug(&new_sub)));
+        let (old_memory, new_memory) = (old.join("work/sub"), new.join("work/sub"));
+        let memory = projects.join(project_slug(&old_memory));
+        let neighbor = old.with_file_name("old-sibling");
+        let neighbor_slug = projects.join(project_slug(&neighbor));
+        for dir in [&old_slug, &new_slug, &source, &neighbor_slug, &new_memory, &memory] { fs::create_dir_all(dir).unwrap(); }
+        fs::write(memory.join("notes.md"), "remember").unwrap();
+        fs::write(old_slug.join("conflict.txt"), "original").unwrap();
+        fs::write(new_slug.join("conflict.txt"), "keep").unwrap();
+        fs::create_dir_all(old_slug.join("metadata/nested")).unwrap();
+        fs::create_dir_all(new_slug.join("metadata")).unwrap();
+        fs::write(old_slug.join("metadata/nested/notes.txt"), "notes").unwrap();
+        let body = |cwd| f.user_extra("move chat", "2026-12-15T00:00:00Z", json!({"cwd": cwd}));
+        let file = source.join(format!("{}.jsonl", id(1)));
+        fs::write(&file, body(&old_sub)).unwrap();
+        // The neighbor has the same slug prefix but its cwd is outside the moved project.
+        let untouched = neighbor_slug.join(format!("{}.jsonl", id(2)));
+        fs::write(&untouched, body(&neighbor)).unwrap();
+        let stored = old_slug.join(format!("{}.jsonl", id(3)));
+        fs::write(&stored, body(&old)).unwrap();
+        archive::copy(home, &stored, archive::IDLE).unwrap();
+        let copy = archive::copy_path(home, &stored).unwrap();
+        fs::remove_file(&stored).unwrap();
+        sync_file(&f.db, copy.to_str().unwrap(), None).unwrap();
+        let roots = [projects.clone(), archived];
+        let tx = f.db.unchecked_transaction().unwrap();
+        let movement = FolderMove { from: old.clone(), to: new.clone(), at: "2026-12-15T00:00:00Z".into() };
+        assert!(apply_folder_move(&tx, &roots, movement.validate().unwrap()).unwrap());
+        tx.commit().unwrap();
+        assert_eq!(fs::read_to_string(new_slug.join("conflict.txt")).unwrap(), "keep");
+        assert_eq!(fs::read_to_string(old_slug.join("conflict.txt")).unwrap(), "original");
+        assert_eq!(fs::read_to_string(new_slug.join("metadata/nested/notes.txt")).unwrap(), "notes");
+        assert!(untouched.is_file());
+        assert!(!source.exists());
+        assert!(!memory.exists());
+        assert_eq!(fs::read_to_string(projects.join(project_slug(&new_memory)).join("notes.md")).unwrap(), "remember");
+        let moved = target.join(file.file_name().unwrap());
+        assert_eq!(fs::read_to_string(&moved).unwrap(), body(&old_sub));
+        let new_copy = archive::copy_path(home, &new_slug.join(stored.file_name().unwrap())).unwrap();
+        assert!(new_copy.is_file());
+        assert!(!copy.exists());
+        assert_eq!(f.row(3)["file"], json!(new_copy));
+        let names = roots.map(|root| root.to_string_lossy().into_owned());
+        scan(&f.db, &names, |_, _| {}).unwrap();
+        assert_eq!(f.row(1)["file"], json!(moved));
+        assert_eq!(f.row(1)["cwd"], json!(normalized_folder(&new_sub)));
+        assert_eq!(f.row(3)["cwd"], json!(new));
+    }
+
+    #[test]
+    fn list_index_reports_existing_mapped_folder() {
+        let f = Fixture::new();
+        let old = f.dir.0.join("missing");
+        f.write(1, &f.user_extra("moved chat", "2026-12-15T00:00:00Z", json!({"cwd": old})));
+        f.sync(1);
+        f.db.execute("INSERT INTO folder_moves VALUES (?, ?, ?)", params![move_key(old.to_str().unwrap()), f.cwd, "2026-12-15T00:00:00Z"]).unwrap();
+        let session = f.session(1);
+        assert_eq!(session["cwd"], json!(f.cwd));
+        assert_eq!(session["missing"], false);
+        assert!(!old.exists());
+    }
 
     impl Fixture {
         fn new() -> Self {
@@ -2294,7 +2909,7 @@ mod tests {
         assert_eq!(f.session(2)["parentId"], id(1));
         assert_eq!(session_parent(&f.db, &id(3)).unwrap(), None);
         assert_eq!(all(&f.db, "SELECT origin FROM session_links WHERE session_id = ?", [id(3)]).unwrap()[0]["origin"], "user");
-        assert_eq!(all(&f.db, "PRAGMA user_version", []).unwrap()[0]["user_version"], 7);
+        assert_eq!(all(&f.db, "PRAGMA user_version", []).unwrap()[0]["user_version"], 8);
     }
 
     // indexer.check.js:181-186: 4 assertions ported.
@@ -2414,7 +3029,7 @@ mod tests {
         assert_eq!(f.index()["modelWorkspaces"], 0);
         assert!(save_workspace(&f.db, Some("SUPPORT"), Some("  ")).unwrap());
         assert_eq!(f.index()["workspaces"], json!({"plan": "User"}));
-        assert_eq!(all(&f.db, "PRAGMA user_version", []).unwrap()[0]["user_version"], 7);
+        assert_eq!(all(&f.db, "PRAGMA user_version", []).unwrap()[0]["user_version"], 8);
         f.write("a", &f.user("alpha", "2026-05-01T00:00:00Z"));
         f.write("b", &f.user("beta", "2026-05-02T00:00:00Z"));
         f.write("c", &f.user("gamma", "2026-05-03T00:00:00Z"));
@@ -2896,7 +3511,7 @@ mod tests {
         f.db.close().unwrap();
         let db = open_index(file.to_str().unwrap()).unwrap();
         assert!(all(&db, "SELECT id, file FROM sessions", []).unwrap().is_empty());
-        assert_eq!(all(&db, "PRAGMA user_version", []).unwrap()[0]["user_version"], 7);
+        assert_eq!(all(&db, "PRAGMA user_version", []).unwrap()[0]["user_version"], 8);
         assert_eq!(all(&db, "SELECT session_id, pinned, space, tags FROM session_org", []).unwrap(),
             vec![json!({"session_id": id(1), "pinned": 1, "space": "Work", "tags": "[\"keep\"]"})]);
         assert_eq!(all(&db, "SELECT session_id, name FROM session_group", []).unwrap(), vec![json!({"session_id": id(1), "name": "Manual"})]);
@@ -3063,7 +3678,7 @@ mod tests {
         let file = f.dir.0.join("nested/deck.db");
         f.db.close().unwrap();
         let db = open_index(file.to_str().unwrap()).unwrap();
-        assert_eq!(all(&db, "PRAGMA user_version", []).unwrap()[0]["user_version"], 7);
+        assert_eq!(all(&db, "PRAGMA user_version", []).unwrap()[0]["user_version"], 8);
         assert_eq!(all(&db, "SELECT mtime, summary, code_title FROM sessions", []).unwrap(), vec![json!({"mtime": null, "summary": null, "code_title": null})]);
         assert_eq!(all(&db, "SELECT session_id, name FROM session_group", []).unwrap(), vec![json!({"session_id": id(1), "name": "Manual"})]);
         assert_eq!(list_sessions(&db).unwrap().len(), 1, "the cached session shows while it is read again");

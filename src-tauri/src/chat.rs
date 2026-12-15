@@ -419,18 +419,15 @@ fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u
     if mouse {
         env.insert("CLAUDE_CODE_NO_FLICKER".into(), "1".into());
     }
-    let session = index.session(id).unwrap_or_default();
     let dir = Path::new(account["configDir"].as_str().unwrap_or_default());
     let fresh = (!resume && prompt.is_none()).then(|| (group.clone(), space.clone()));
     let group = group.as_str().filter(|group| !group.is_empty());
     let prepared = (|| -> Result<_, Box<dyn std::error::Error>> {
-        // A folder removed since its sessions ran comes back empty, so they resume and new chats start there.
-        std::fs::create_dir_all(&folder)?;
+        let (folder, file) = crate::index::launch_paths(&index, &folder, resume.then_some(id))?;
         if account["id"] != MAIN {
             accounts::ensure_onboarded(dir)?;
         }
-        if resume {
-            let mut file = PathBuf::from(session["file"].as_str().unwrap_or_default());
+        if let Some(mut file) = file {
             if crate::archive::is_copy(&file.to_string_lossy()) {
                 let home = accounts.lock().unwrap().home.clone();
                 file = crate::archive::restore(&home, &file)?;
@@ -459,9 +456,9 @@ fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u
         let plugin_dirs = chat_plugin_dirs(&accounts, account, &plugin_states, picked.as_deref());
         let store_settings = accounts::read_json(&accounts.store_dir().join("settings.json"), json!({}));
         let enabled = crate::plugins::chat_enabled_plugins(&plugin_states, picked.as_deref(), &store_settings, &accounts::read_json(&dir.join("settings.json"), json!({})));
-        Ok((allowed, denied, mcp, delegate_only, topic.map(str::to_owned), workspaces.first().map(|w| w.to_string()), plugin_dirs, enabled))
+        Ok((folder, allowed, denied, mcp, delegate_only, topic.map(str::to_owned), workspaces.first().map(|w| w.to_string()), plugin_dirs, enabled))
     })();
-    let (allowed, denied, deck_mcp, delegate_only, deck_group, deck_workspace, plugin_dirs, enabled_plugins) = match prepared {
+    let (folder, allowed, denied, deck_mcp, delegate_only, deck_group, deck_workspace, plugin_dirs, enabled_plugins) = match prepared {
         Ok(prepared) => prepared,
         Err(error) => return json!({ "error": crate::i18n::t("error.claude-start-failed", &[("error", &error)]) }),
     };
