@@ -1,5 +1,5 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/deck-mark-amber.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/deck-mark-reverse.svg">
   <img src="docs/brand/deck-mark.svg" alt="Frugal Deck logo" width="72">
 </picture>
 
