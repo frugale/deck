@@ -1,5 +1,7 @@
 // Helpers for the Frugal plugin settings rows (each in its own Settings section) and the `/frugal:settings` composer interception.
 
+const noLookup = () => '';
+
 /** Return true when a composer prompt is exactly `/frugal:settings` (trimmed). */
 export const isFrugalSettingsCommand = (text) => typeof text === 'string' && text.trim() === '/frugal:settings';
 
@@ -22,8 +24,6 @@ export function frugalItem(payload, key, type) {
   const item = deckFrugalItems(payload).find((each) => each.key === key);
   return item && item.type === type && VALUE_TYPES[type]?.(item.value) ? item : undefined;
 }
-
-const noLookup = () => '';
 
 /** Plugin text for a language: `<field>_<lang>` exact, then its base language (`es-PE` -> `es`). */
 function pluginText(source, field, lang) {
@@ -56,7 +56,24 @@ export function optionEntry(option, lang, lookup = noLookup, itemKey = '') {
   const value = String(object ? option.value ?? '' : option ?? '');
   const known = (itemKey && lookup(`settings.frugal.option.${itemKey}.${value}`)) || lookup(`settings.frugal.option.${value}`);
   const own = object ? pluginText(option, 'label', lang) || option.label_en : '';
-  return { value, label: known || own || value };
+  const hint = itemKey && lookup(`settings.frugal.option.${itemKey}.${value}.hint`);
+  return { value, label: known || own || value, ...(hint ? { hint } : {}) };
+}
+
+const FALLBACK_TYPES = new Set(['bool', 'choice', 'number']);
+
+/** Row specs for Deck-visible settings the Deck has no row for, so a newer plugin's settings show without a Deck release. */
+export function fallbackFrugalRows(payload, handled) {
+  if (payload?.supported === false) return [];
+  const seen = new Set(handled);
+  const rows = [];
+  for (const item of deckFrugalItems(payload)) {
+    if (seen.has(item.key) || !FALLBACK_TYPES.has(item.type) || !VALUE_TYPES[item.type](item.value)) continue;
+    if (item.type === 'choice' && !(Array.isArray(item.options) && item.options.length)) continue;
+    seen.add(item.key);
+    rows.push({ key: item.key, type: item.type, panel: 'frugal', options: item.options, min: item.min, max: item.max, step: item.step, item });
+  }
+  return rows;
 }
 
 /** Serialize a control value for `settings.py set <key> <value>`. */

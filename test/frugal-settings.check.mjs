@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   deckFrugalItems,
+  fallbackFrugalRows,
   frugalItem,
   isFrugalSettingsCommand,
   itemText,
@@ -78,6 +80,44 @@ assert.deepEqual(optionEntry('never', 'es', optionLookup, 'humanizer'), { value:
 assert.deepEqual(optionEntry({ value: 'x', label_en: 'X', label_es: 'Equis' }, 'es', optionLookup), { value: 'x', label: 'Equis' });
 assert.deepEqual(optionEntry({ value: 'x', label_en: 'X' }, 'de', optionLookup), { value: 'x', label: 'X' });
 assert.deepEqual(optionEntry({ value: 'ask', label_en: 'Ask' }, 'es', optionLookup), { value: 'ask', label: 'Preguntar' });
+
+// Option hints come only from a per-item Deck key.
+const hintLookup = (key) => ({ 'settings.frugal.option.ui.engine.both': 'Both', 'settings.frugal.option.ui.engine.both.hint': 'Both engines' })[key] ?? '';
+assert.deepEqual(optionEntry('both', 'en', hintLookup, 'ui.engine'), { value: 'both', label: 'Both', hint: 'Both engines' });
+assert.deepEqual(optionEntry('taste', 'en', hintLookup, 'ui.engine'), { value: 'taste', label: 'taste' });
+
+// Fallback rows: Deck-visible, not handled elsewhere, a drawable type with a value of that type.
+const views = ['deck'];
+const future = {
+  items: [
+    { key: 'ui.engine', type: 'choice', value: 'frugal', options: ['frugal'], views },
+    { key: 'notices.global', type: 'bool', value: true, views },
+    { key: 'new.choice', type: 'choice', value: 'a', options: ['a', 'b'], label_en: 'New choice', views },
+    { key: 'new.empty', type: 'choice', value: 'a', views },
+    { key: 'new.bool', type: 'bool', value: false, views },
+    { key: 'new.number', type: 'number', value: 2, min: 1, max: 9, views },
+    { key: 'new.broken', type: 'number', value: 'x', views },
+    { key: 'new.path', type: 'path', value: 'F:\\x', views },
+    { key: 'account.a', type: 'account', value: {}, views },
+    { key: 'new.hidden', type: 'bool', value: true, views: ['mod'] },
+  ],
+};
+const fallback = fallbackFrugalRows(future, ['ui.engine', 'notices.global']);
+assert.deepEqual(fallback.map((row) => [row.key, row.type, row.panel]), [['new.choice', 'choice', 'frugal'], ['new.bool', 'bool', 'frugal'], ['new.number', 'number', 'frugal']]);
+assert.deepEqual([fallback[2].min, fallback[2].max], [1, 9]);
+assert.equal(itemText(fallback[0].item, 'en').label, 'New choice');
+assert.deepEqual(fallbackFrugalRows({ ...future, supported: false }, []), []);
+assert.deepEqual(fallbackFrugalRows(null, []), []);
+
+// The app draws the UI rows itself, and every Deck locale key they use exists.
+const app = readFileSync(new URL('../src/renderer/app.js', import.meta.url), 'utf8');
+assert.ok(app.includes("{ key: 'ui.engine', type: 'choice', panel: 'frugal', options: ['frugal', 'taste', 'both'] }"));
+assert.ok(app.includes("{ key: 'ui.variants', type: 'number', panel: 'frugal', min: 1, max: 4, step: 1 }"));
+const en = JSON.parse(readFileSync(new URL('../src/renderer/locales/en.json', import.meta.url), 'utf8'));
+for (const key of ['range', 'item.ui.engine.label', 'item.ui.engine.help', 'item.ui.variants.label', 'item.ui.variants.help',
+  ...['frugal', 'taste', 'both'].flatMap((value) => [`option.ui.engine.${value}`, `option.ui.engine.${value}.hint`])]) {
+  assert.ok(en[`settings.frugal.${key}`], `settings.frugal.${key}`);
+}
 
 // Value serialization and its inverse.
 assert.equal(serializeFrugalValue('bool', true), 'true');

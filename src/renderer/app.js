@@ -12,7 +12,7 @@ import { loadLocale, applyI18n, t, tp, languages, currentLanguage, pickLanguage,
 import { initTooltips, tooltipPlacement } from './tips.mjs';
 import { createSummaries, lineCapacity, lineChars, lineRoom, visualLines, LINE_MIN, NEEDED_LINES, SUMMARY_ITEMS, TOKENS_PER_TEXT, taskItem, commandItem } from './summaries.mjs';
 import { createNotifications, readSettings as readNotifySettings } from './notifications.mjs';
-import { deckFrugalItems, frugalItem, isFrugalSettingsCommand, itemText, optionEntry, parseFrugalValue, projectFolders, projectName, serializeFrugalValue } from './frugal-settings.mjs';
+import { deckFrugalItems, fallbackFrugalRows, frugalItem, isFrugalSettingsCommand, itemText, optionEntry, parseFrugalValue, projectFolders, projectName, serializeFrugalValue } from './frugal-settings.mjs';
 
 await loadLocale();
 deck.setLanguage(currentLanguage()).catch((error) => console.warn('i18n:language', error));
@@ -9529,8 +9529,13 @@ const FRUGAL_ROWS = [
   { key: 'handoff.tokens', type: 'number', panel: 'handoff', min: 50000, step: 50000 },
   { key: 'commits.style', type: 'choice', panel: 'frugal', options: FRUGAL_STYLES },
   { key: 'humanizer', type: 'choice', panel: 'frugal', options: FRUGAL_STYLES },
+  { key: 'ui.engine', type: 'choice', panel: 'frugal', options: ['frugal', 'taste', 'both'] },
+  { key: 'ui.variants', type: 'number', panel: 'frugal', min: 1, max: 4, step: 1 },
   { key: 'heads_up', type: 'bool', panel: 'frugal' },
 ];
+// Plugin keys the Deck already draws somewhere else. Any other Deck-visible key gets a generic row at the end of the Frugal panel.
+const FRUGAL_HANDLED = [...FRUGAL_ROWS.map((spec) => spec.key), API_KEYS_BACKUP, NOTICES_GLOBAL, PROTECT_TESTS, 'performance.mode', 'delegation.order_mode', 'delegation.training'];
+const frugalFallbackRows = new Map();
 let frugalSettingsData = null;
 let frugalSettingsLoading = false;
 let frugalSettingsRevision = 0;
@@ -9663,8 +9668,8 @@ function frugalSwitch(id, hintId) {
 }
 
 // The label with its Frugal tag, the hint, the control area and the state line.
-function frugalRowShell(key, id, labelled) {
-  const { label, help } = itemText({ key }, currentLanguage(), frugalKnown);
+function frugalRowShell(key, id, labelled, item = { key }) {
+  const { label, help } = itemText(item, currentLanguage(), frugalKnown);
   const row = node('div', 'row');
   row.dataset.frugal = key;
   const text = node('div', 'row__text');
@@ -9685,7 +9690,7 @@ const frugalPanelRows = (panel) => settingsBody.querySelector(`[data-subp="${pan
 function buildFrugalRow(spec) {
   const { key, type } = spec;
   const id = `frugal-setting-${key.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-  const { row, ctl, state, hintId } = frugalRowShell(key, id, type !== 'path');
+  const { row, ctl, state, hintId } = frugalRowShell(key, id, type !== 'path', spec.item);
   const lang = currentLanguage();
   const busy = () => frugalSaving.has(key);
   let draw;
@@ -9720,14 +9725,25 @@ function buildFrugalRow(spec) {
     const input = node('input');
     input.id = id;
     input.type = 'number';
-    input.min = String(spec.min);
-    input.step = String(spec.step);
+    const bounds = (item) => {
+      input.min = String(item?.min ?? spec.min ?? '');
+      input.max = String(item?.max ?? spec.max ?? '');
+      input.step = String(item?.step ?? spec.step ?? 1);
+    };
+    bounds();
+    // A value outside a bounded range stays in the field, marked, with the range under the row.
+    let invalid = false;
     input.disabled = true;
     input.setAttribute('aria-describedby', hintId);
     input.onchange = () => {
       const value = Number(input.value);
-      // Anything the plugin would refuse goes back to the saved value.
-      if (!input.value || !Number.isInteger(value) || value < Number(input.min)) drawFrugalRows();
+      const refused = !input.value || !Number.isInteger(value) || (input.min !== '' && value < Number(input.min)) || (input.max !== '' && value > Number(input.max));
+      invalid = refused && input.min !== '' && input.max !== '';
+      input.setAttribute('aria-invalid', String(invalid));
+      frugalRowErrors.delete(key);
+      if (invalid) frugalRowErrors.set(key, t('settings.frugal.range', { min: input.min, max: input.max }));
+      // Without a range to explain, anything the plugin would refuse just goes back to the saved value.
+      if (refused) drawFrugalRows();
       else saveFrugalSetting(key, serializeFrugalValue('number', value));
     };
     const step = node('span', 'step');
@@ -9752,9 +9768,12 @@ function buildFrugalRow(spec) {
     field.append(input, step);
     ctl.append(field);
     draw = (item, current) => {
-      input.min = String(item?.min ?? spec.min);
-      input.step = String(item?.step ?? spec.step);
-      if (!busy()) input.value = item?.value ?? spec.min;
+      bounds(item);
+      if (invalid && !frugalRowErrors.has(key)) {
+        invalid = false;
+        input.setAttribute('aria-invalid', 'false');
+      }
+      if (!busy() && !invalid) input.value = item?.value ?? spec.min ?? '';
       input.disabled = current.disabled;
       for (const btn of buttons) btn.disabled = current.disabled;
     };
@@ -9781,6 +9800,23 @@ function buildFrugalRow(spec) {
   }
   frugalView(key, type, state, draw);
   frugalPanelRows(spec.panel).append(row);
+  return row;
+}
+
+// Rows for plugin settings this Deck does not know, rebuilt only when the plugin's description of one changes.
+function syncFrugalFallbackRows() {
+  const specs = fallbackFrugalRows(frugalSettingsData, FRUGAL_HANDLED);
+  const signature = ({ value, ...described }) => JSON.stringify(described);
+  for (const [key, { row, described }] of frugalFallbackRows) {
+    if (specs.some((spec) => spec.key === key && signature(spec.item) === described)) continue;
+    row.remove();
+    frugalViews.delete(key);
+    frugalFallbackRows.delete(key);
+  }
+  for (const spec of specs) {
+    const row = frugalFallbackRows.get(spec.key)?.row ?? buildFrugalRow(spec);
+    frugalFallbackRows.set(spec.key, { row, described: signature(spec.item) });
+  }
 }
 
 // Project folders the Deck knows: the chats open now (the active one first), then the chats it has indexed.
@@ -9888,6 +9924,7 @@ async function loadFrugalSettings() {
     const data = await deck.frugalSettingsList();
     if (revision !== frugalSettingsRevision) return;
     frugalSettingsData = data;
+    syncFrugalFallbackRows();
     syncNoticesMirror();
   } catch (error) {
     if (revision !== frugalSettingsRevision) return;

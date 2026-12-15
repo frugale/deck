@@ -1353,6 +1353,7 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 #settings-dialog .row[aria-busy="true"] .ftag::before { content: ""; width: 10px; height: 10px; border: 1.5px solid var(--color-accent); border-inline-end-color: transparent; border-radius: 50%; animation: spin var(--dur-loop) linear infinite; }
 #settings-dialog .row__ctl .path { max-width: 15rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding-inline: var(--space-sm); line-height: var(--size-control-sm); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-pill); background: var(--color-paper-3); box-shadow: var(--shadow-inset); color: var(--color-ink-2); }
 #settings-dialog .section .field.field--wide { width: 12rem; }
+#settings-dialog :is(.section, .nav, .main__head) .field:has(input[aria-invalid="true"]) { border-color: var(--color-bad); }
 #settings-dialog .section .row__ctl select.sel-proj { width: 10rem; }
 #settings-dialog .group--multi > .group + .group { margin-block-start: var(--space-lg); }
 #settings-dialog .row__warn .btn { margin-inline-start: auto; min-height: var(--size-control-xs); font-size: var(--text-xs); }
