@@ -58,6 +58,16 @@ fn i18n_language(language: String) {
     i18n::set_language(&language);
 }
 
+// The window and taskbar icon follows the accent: the renderer paints it and sends the RGBA pixels.
+#[tauri::command]
+fn set_window_icon(app: tauri::AppHandle, rgba: Vec<u8>, width: u32, height: u32) -> Result<(), String> {
+    if width == 0 || height == 0 || width > 256 || height > 256 || rgba.len() != width as usize * height as usize * 4 {
+        return Err(format!("bad icon: {width}x{height}, {} bytes", rgba.len()));
+    }
+    let window = app.get_webview_window("main").ok_or("no main window")?;
+    window.set_icon(tauri::image::Image::new_owned(rgba, width, height)).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn window_action(window: WebviewWindow, action: String) -> tauri::Result<()> {
     match action.as_str() {
@@ -242,6 +252,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             ui_save,
             i18n_language,
+            set_window_icon,
             debug::debug_set,
             debug::debug_lines,
             activity::activity_list,

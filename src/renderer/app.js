@@ -723,6 +723,27 @@ const applyAccent = () => {
   document.documentElement.style.setProperty('--accent-l', lightness);
   document.documentElement.style.setProperty('--accent-c', chroma);
   for (const chat of chats.values()) chat.term.options.theme = { ...chat.term.options.theme, selectionBackground: token('--color-accent-soft') };
+  paintWindowIcon().catch((error) => console.warn('window icon', error));
+};
+// deck-icon.svg with the green (#3FD99C) swapped for the accent; the OS wants plain RGBA pixels.
+const iconSvg = (green) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256"><rect width="256" height="256" rx="56" fill="#15171C"/><g transform="translate(28,28) scale(2)"><defs><mask id="g" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="#fff"/><rect x="8" y="24" width="68" height="68" rx="14" fill="#000" stroke="#000" stroke-width="10"/></mask><mask id="f" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="#fff"/><g transform="translate(42,58) scale(0.56) translate(-50,-50)"><path d="M46,90 V40 A22,22 0 0 1 68,18 H80" fill="none" stroke="#000" stroke-width="16"/><path d="M20,48 H38" fill="none" stroke="#000" stroke-width="16"/></g></mask></defs><rect x="24" y="8" width="68" height="68" rx="14" fill="#FFFFFF" mask="url(#g)"/><rect x="8" y="24" width="68" height="68" rx="14" fill="${green}" mask="url(#f)"/></g></svg>`;
+let iconPaint = 0;
+const paintWindowIcon = async () => {
+  const paint = ++iconPaint;
+  const probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  probe.canvas.width = probe.canvas.height = 1;
+  probe.fillStyle = token('--color-accent');
+  probe.fillRect(0, 0, 1, 1);
+  const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
+  const image = new Image();
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(iconSvg(`rgb(${r},${g},${b})`))}`;
+  await image.decode();
+  if (paint !== iconPaint) return;
+  const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  context.canvas.width = context.canvas.height = 256;
+  context.drawImage(image, 0, 0, 256, 256);
+  const { data, width, height } = context.getImageData(0, 0, 256, 256);
+  await window.__TAURI__.core.invoke('set_window_icon', { rgba: Array.from(data), width, height });
 };
 applyAccent();
 const decimal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
