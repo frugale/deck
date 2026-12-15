@@ -44,4 +44,32 @@ assert.equal(terminalTrustPromptKey(terminal([...home, 'Claude Code is ready']))
 assert.equal(terminalTrustPromptKey(terminal(home.with(4, 'A transcript quoting a trust screen'))), null);
 assert.equal(terminalTrustPromptKey(terminal(home.with(16, 'Yes, I trust this folder and its repository'))), null);
 
+// Claude Code 2.1.347 adds a plugin warning, ends the text with "Security guide" and starts on "No, exit".
+const newer = [
+  '', '─'.repeat(60), 'Accessing workspace:', 'C:\\Users\\Guts',
+  'Quick safety check: Is this a project you created or one',
+  'you trust? (Like your own code, a well-known open source',
+  'project, or work from your team). If not, take a moment to',
+  "review what's in this folder first.",
+  "Claude Code'll be able to read, edit, and execute files",
+  'here. This is your home folder, so Yes lasts for this',
+  'session only.', '', '! This folder configures plugins',
+  'Trusting this folder loads .claude/settings.json.',
+  'Files here can run code and change settings without',
+  'asking. Security guide', '', '❯ No, exit', 'Yes, I trust this folder', '',
+  'Enter to confirm · esc to cancel',
+];
+const at = (lines, text) => lines.findIndex((line) => line.endsWith(text));
+assert.equal(terminalTrustPromptKey(terminal(newer)), '\x1b[B');
+const newerYes = newer.with(at(newer, 'No, exit'), 'No, exit').with(at(newer, 'Yes, I trust this folder'), '❯ Yes, I trust this folder');
+assert.equal(terminalTrustPromptKey(terminal(newerYes)), '\r');
+// Yes listed first, with the cursor on either option.
+const swapped = newer.with(at(newer, 'No, exit'), 'Yes, I trust this folder').with(at(newer, 'Yes, I trust this folder'), 'No, exit');
+assert.equal(trustPromptKey(swapped.with(at(swapped, 'Yes, I trust this folder'), '❯ Yes, I trust this folder')), '\r');
+assert.equal(trustPromptKey(swapped.with(at(swapped, 'No, exit'), '❯ No, exit')), '\x1b[A');
+// The old prompt (cursor on Yes) and the cursor on No never confirm "No, exit".
+assert.equal(trustPromptKey(screen('No, exit', '❯ Yes, I trust this folder')), '\r');
+assert.notEqual(trustPromptKey(newer), '\r');
+assert.equal(trustPromptKey(newer.with(at(newer, 'Yes, I trust this folder'), 'Yes, I trust this folder and more')), null);
+
 console.log('trust ok');
