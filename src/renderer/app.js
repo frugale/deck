@@ -14,6 +14,8 @@ import { createSummaries, lineCapacity, lineChars, lineRoom, visualLines, LINE_M
 import { createNotifications, readSettings as readNotifySettings } from './notifications.mjs';
 import { deckFrugalItems, fallbackFrugalRows, frugalItem, isFrugalSettingsCommand, itemText, optionEntry, parseFrugalValue, projectFolders, projectName, serializeFrugalValue } from './frugal-settings.mjs';
 
+import * as Split from './split.mjs';
+
 await loadLocale();
 deck.setLanguage(currentLanguage()).catch((error) => console.warn('i18n:language', error));
 applyI18n();
@@ -205,6 +207,7 @@ function tabElement(chat) {
     event.preventDefault();
     const { chat } = tab;
     openMenu(event.clientX, event.clientY, [
+      ...tabSplitItems(chat),
       { label: chat.pinned ? t('tab.unpin') : t('tab.pin'), run: () => togglePin(chat) },
       { label: t('common.close'), run: () => closeChat(chat.id) },
     ], tab);
@@ -241,6 +244,7 @@ function fadeOut(element) {
 
 function render() {
   if (claudeVersion) drawClaudeRestarts();
+  syncSplit();
   saveOpenChats();
   // Tabs persist between renders: rebuilding them would replay the fade-in on every state change.
   for (const chat of chats.values()) {
@@ -257,8 +261,12 @@ function render() {
     else open.removeAttribute('aria-current');
     chat.tab.classList.toggle('tab--busy', switchBusy.has(chat.id) || Boolean(chat.pluginRefresh));
     close.setAttribute('aria-label', t('tab.close.label', { name: chat.name }));
-    if (chat.editPanel) chat.editPanel.hidden = chat.id !== activeId;
+    if (chat.editPanel) chat.editPanel.hidden = chat.id !== activeId && !paneEls.has(chat.id);
   }
+  // Again once every chat has its tab and its current name.
+  paintPanes();
+  paintPaneBadges();
+  syncPaneDetailsClock();
 
   const chat = chats.get(activeId);
   $('empty').hidden = Boolean(chat);
@@ -2066,6 +2074,7 @@ deck.onPluginsChanged(() => queueChatRefresh(chats.values()));
 
 // frugal: readings refresh with each status line, so an idle chat keeps the last one until its next turn.
 function drawMeters() {
+  paintPanes();
   const chat = chats.get(activeId);
   const limits = accountState.accounts.find((account) => account.id === chat?.account)?.limits ?? {};
   const fiveHour = liveLimit(limits.fiveHour);
@@ -2097,7 +2106,650 @@ function drawMeters() {
   drawAccounts(true);
 }
 
+// Split view. split is the layout tree while two chats or more share the stage, and null in the plain view.
+// The focused pane is the active chat, so the bottom bar and the details panel follow it. Layout rules live in split.mjs.
+let split = null;
+let splitBars = [];
+let splitDrag = null;
+let splitCollapsed = false;
+let splitFrame = 0;
+let pendingDrop = null; // A dropped sidebar chat that has no tab yet: it lands once openChat activates it.
+const paneEls = new Map();
+const paneSizers = new Map();
+const paneDetails = new Map();
+const paneActivity = new Map();
+const LOW_PRIORITY_MS = 500;
+const splitMode = () => (localStorage.getItem('splitDetails') === 'pane' ? 'pane' : 'focus');
+const splitIds = () => Split.paneIds(split);
+const splitBase = () => split ?? (chats.has(activeId) ? Split.leaf(activeId) : null);
+const tabOrder = () => [...new Set([...$('tabs').children].map((tab) => tab.chat?.id))].filter((id) => chats.has(id));
+
+// The layout once chat becomes the active one: its own pane, the zone it was dropped on, the pane of the chat
+// that hands over its tab, or else the focused pane.
+function splitFor(chat) {
+  const drop = pendingDrop?.id === chat.id ? pendingDrop : null;
+  if (drop) pendingDrop = null;
+  const base = split ?? (drop ? splitBase() : null);
+  if (!base) return null;
+  const ids = Split.paneIds(base);
+  if (ids.includes(chat.id)) return base;
+  const placed = drop && Split.place(base, chat.id, drop.target, drop.zone);
+  if (placed) return placed;
+  if (!split) return null;
+  const owner = ids.find((id) => chat.tab && chats.get(id)?.tab === chat.tab);
+  return Split.place(base, chat.id, owner ?? (ids.includes(activeId) ? activeId : ids[0]), 'center');
+}
+
+// Takes a closing chat out of the layout and returns the chat to focus. A chat that shares its tab (a handoff) inherits the pane.
+function splitWithout(chat) {
+  if (!split || !splitIds().includes(chat.id)) return null;
+  const heir = [...chats.values()].find((other) => other !== chat && other.tab === chat.tab && !splitIds().includes(other.id));
+  if (heir) {
+    split = Split.place(split, heir.id, chat.id, 'center');
+    return heir.id;
+  }
+  const closed = Split.afterClose(split, chat.id, activeId);
+  split = closed.tree;
+  return closed.focus;
+}
+
+// Unfocused panes repaint a couple of times a second; the focused one gets its output as it arrives.
+function flushLow(chat) {
+  clearTimeout(chat.lowTimer);
+  chat.lowTimer = 0;
+  const data = chat.low;
+  chat.low = null;
+  if (data) chat.term.write(data, () => answerTrustPrompt(chat));
+}
+
+function writeOutput(chat, data) {
+  if (chat.held) {
+    chat.held.push(data);
+  } else if (chat.id !== activeId && paneEls.has(chat.id)) {
+    chat.low = (chat.low ?? '') + data;
+    chat.lowTimer ||= setTimeout(() => flushLow(chat), LOW_PRIORITY_MS);
+  } else {
+    flushLow(chat);
+    chat.term.write(data, () => answerTrustPrompt(chat));
+  }
+}
+
+function paneFoot(id) {
+  return paneEls.get(id)?.querySelector('.pane__foot') ?? null;
+}
+
+function makePane(id) {
+  const el = node('section', 'pane is-entering');
+  el.addEventListener('animationend', (event) => {
+    if (event.target === el) el.classList.remove('is-entering');
+  });
+  const head = node('header', 'ph');
+  const text = node('div', 'ph__txt');
+  text.append(node('span', 'ph__t'), node('span', 'ph__m'));
+  const prio = node('span', 'prio', t('split.priority'));
+  prio.dataset.tip = t('split.priority.tip');
+  const details = node('button', 'btn btn--icon btn--ghost ph__btn');
+  details.type = 'button';
+  details.dataset.act = 'details';
+  details.append(icon('panel'));
+  const close = node('button', 'btn btn--icon btn--ghost ph__btn');
+  close.type = 'button';
+  close.append(icon('x'));
+  close.setAttribute('aria-label', t('split.close-pane'));
+  close.dataset.tip = t('split.close-pane');
+  close.dataset.kbd = 'Ctrl+W';
+  close.onclick = () => closePane(id);
+  head.append(node('span', 'pane-num'), text, prio, details, close);
+  const main = node('div', 'pane__main');
+  const stageBox = node('div', 'pane__stage');
+  const body = node('div', 'pane__body');
+  stageBox.append(body, node('div', 'pane__foot'));
+  main.append(head, stageBox);
+  const pinfo = node('aside', 'pinfo');
+  pinfo.hidden = true;
+  el.append(main, pinfo);
+  let wasFocused = true;
+  el.addEventListener('pointerdown', () => {
+    wasFocused = activeId === id;
+    if (!wasFocused) activate(id);
+  }, true);
+  body.addEventListener('focusin', () => {
+    if (activeId !== id && chats.has(id)) activate(id);
+  });
+  details.onclick = () => {
+    if (splitMode() === 'pane') togglePaneDetails(id);
+    // From another pane the button only brings the panel to this one.
+    else if (wasFocused || !infoPanelOpen) $('info-toggle').click();
+    wasFocused = true;
+  };
+  let frame = 0;
+  const sizer = new ResizeObserver(() => {
+    if (frame || splitDrag) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      const chat = chats.get(id);
+      if (chat && paneEls.has(id) && !splitDrag) syncSize(chat);
+    });
+  });
+  sizer.observe(body);
+  paneSizers.set(id, sizer);
+  paneEls.set(id, el);
+  $('term-area').append(el);
+  return el;
+}
+
+function releasePane(id, el) {
+  const area = $('term-area');
+  const button = $('to-terminal');
+  if (el.contains(button)) area.append(button);
+  const chat = chats.get(id);
+  if (chat) {
+    if (el.contains(chat.root)) moveChatRoot(chat, area);
+    chat.root.hidden = id !== activeId;
+    if (chat.editPanel) $('editor-slot').append(chat.editPanel);
+    flushLow(chat);
+  }
+  paneSizers.get(id)?.disconnect();
+  paneSizers.delete(id);
+  paneEls.delete(id);
+  el.remove();
+}
+
+// Re-parenting resets a history chat's scroll position, so it is put back where it was.
+function moveChatRoot(chat, parent) {
+  const back = chat.shell && !chat.root.hidden ? fromEnd(chat.shell) : null;
+  parent.append(chat.root);
+  if (back !== null) chat.shell.scrollTop = chat.shell.scrollHeight - chat.shell.clientHeight - back;
+}
+
+function syncSplit() {
+  if (split) {
+    for (const id of splitIds()) if (!chats.has(id)) split = Split.without(split, id);
+    if (!split || Split.isLeaf(split)) split = null;
+  }
+  if (split && chats.has(activeId) && !splitIds().includes(activeId)) split = Split.place(split, activeId, splitIds()[0], 'center');
+  const area = $('term-area');
+  area.classList.toggle('is-split', Boolean(split));
+  splitCollapsed = Boolean(split) && area.clientWidth > 0 && area.clientWidth < Split.NARROW_PANE;
+  const shown = !split || !chats.has(activeId) ? [] : splitCollapsed ? [activeId] : splitIds();
+  for (const [id, el] of [...paneEls]) if (!shown.includes(id)) releasePane(id, el);
+  for (const id of [...paneDetails.keys()]) if (!splitIds().includes(id)) { paneDetails.delete(id); paneActivity.delete(id); }
+  for (const chat of chats.values()) if (!shown.includes(chat.id) && chat.id !== activeId) chat.root.hidden = true;
+  for (const id of shown) {
+    const chat = chats.get(id);
+    const el = paneEls.get(id) ?? makePane(id);
+    const body = el.querySelector('.pane__body');
+    chat.root.hidden = false;
+    if (chat.root.parentElement !== body) moveChatRoot(chat, body);
+    const foot = paneFoot(id);
+    if (chat.editPanel && chat.editPanel.parentElement !== foot) foot.append(chat.editPanel);
+    if (chat.editPanel) chat.editPanel.hidden = false;
+  }
+  const button = $('to-terminal');
+  const home = paneEls.get(activeId)?.querySelector('.pane__body') ?? area;
+  if (button.parentElement !== home) home.append(button);
+  $('split-keys').hidden = !split;
+  $('split-view').disabled = !chats.has(activeId);
+  layoutPanes();
+  paintPanes();
+  paintPaneBadges();
+}
+
+function layoutPanes() {
+  const area = $('term-area');
+  const tree = !split ? null : splitCollapsed ? Split.leaf(activeId) : split;
+  const { panes, bars } = Split.geometry(tree, area.clientWidth, area.clientHeight);
+  splitBars = bars;
+  for (const { id, x, y, w, h } of panes) {
+    const el = paneEls.get(id);
+    if (!el) continue;
+    Object.assign(el.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+    paneDetails.set(id, Split.sizeDetails(paneDetails.get(id), w));
+    syncPaneDetails(id);
+  }
+  const handles = [...area.querySelectorAll(':scope > .splitter')];
+  while (handles.length > bars.length) handles.pop().remove();
+  bars.forEach((bar, index) => {
+    const handle = handles[index] ?? makeSplitter();
+    handle.dataset.index = index;
+    handle.dataset.dir = bar.dir;
+    handle.setAttribute('aria-orientation', bar.dir === 'row' ? 'vertical' : 'horizontal');
+    handle.setAttribute('aria-valuenow', Math.round(Split.ratioOf(bar.node, bar.size) * 100));
+    Object.assign(handle.style, { left: `${bar.x}px`, top: `${bar.y}px`, width: `${bar.w}px`, height: `${bar.h}px` });
+  });
+}
+
+function makeSplitter() {
+  const handle = node('button', 'splitter');
+  handle.type = 'button';
+  handle.setAttribute('role', 'separator');
+  handle.setAttribute('aria-label', t('split.resize.label'));
+  handle.setAttribute('aria-valuemin', '10');
+  handle.setAttribute('aria-valuemax', '90');
+  handle.dataset.tip = t('common.resize.tip');
+  const barOf = () => splitBars[Number(handle.dataset.index)];
+  let frame = 0;
+  let pos = 0;
+  const apply = () => {
+    frame = 0;
+    const bar = barOf();
+    if (!bar) return;
+    bar.node.r = Split.ratioAt(bar, pos);
+    layoutPanes();
+  };
+  handle.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    splitDrag = handle;
+    handle.setPointerCapture(event.pointerId);
+    handle.classList.add('is-dragging');
+    aimTooltip(null);
+  });
+  handle.addEventListener('pointermove', (event) => {
+    if (splitDrag !== handle) return;
+    const rect = $('term-area').getBoundingClientRect();
+    pos = handle.dataset.dir === 'row' ? event.clientX - rect.left : event.clientY - rect.top;
+    frame ||= requestAnimationFrame(apply);
+  });
+  const end = () => {
+    if (splitDrag !== handle) return;
+    if (frame) {
+      cancelAnimationFrame(frame);
+      apply();
+    }
+    splitDrag = null;
+    handle.classList.remove('is-dragging');
+    // The terminals take their new size once, here: resizing a PTY on every frame would redraw Claude Code all along the drag.
+    for (const id of paneEls.keys()) if (chats.has(id)) syncSize(chats.get(id));
+    saveOpenChats();
+  };
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
+  handle.addEventListener('lostpointercapture', end);
+  handle.addEventListener('dblclick', () => {
+    const bar = barOf();
+    bar.node.r = 0.5;
+    layoutPanes();
+    saveOpenChats();
+  });
+  handle.addEventListener('keydown', (event) => {
+    const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const bar = barOf();
+    bar.node.r = Split.ratioOf(bar.node, bar.size) + step * 0.03;
+    layoutPanes();
+    saveOpenChats();
+  });
+  $('term-area').append(handle);
+  return handle;
+}
+
+function paintPanes() {
+  const ids = splitIds();
+  for (const [id, el] of paneEls) {
+    const chat = chats.get(id);
+    if (!chat) continue;
+    const number = ids.indexOf(id) + 1;
+    el.classList.toggle('is-focused', id === activeId);
+    el.setAttribute('aria-label', t('split.pane.label', { number, name: chat.name }));
+    const badge = el.querySelector('.ph > .pane-num');
+    badge.textContent = number;
+    badge.classList.toggle('is-on', id === activeId);
+    const state = chat.status === 'working' ? 'busy' : chat.status === 'waiting' ? 'waiting' : 'idle';
+    const account = [...accountState.accounts, ...accountState.others].find((entry) => entry.id === chat.account);
+    const context = chat.context == null ? null : Math.round(chat.context);
+    const signature = JSON.stringify([chat.name, state, account?.name, account?.kind, chat.model, context]);
+    if (el.painted !== signature) {
+      el.painted = signature;
+      el.querySelector('.ph__t').textContent = chat.name;
+      const status = node('span');
+      const dot = node('i', 'pane-dot');
+      dot.dataset.s = state;
+      status.append(dot, t(`split.state.${state}`));
+      const meta = [status];
+      if (account) {
+        const who = node('span', 'ph__acct');
+        const mark = node('i', 'ph__mark');
+        mark.dataset.p = account.kind ?? 'claude';
+        who.append(mark, account.name);
+        meta.push(who);
+      }
+      if (chat.model) meta.push(node('span', '', chat.model));
+      if (context !== null) {
+        const used = node('span');
+        used.dataset.tip = t('split.context.tip');
+        const meter = node('span', 'ph__meter');
+        meter.style.setProperty('--v', Math.min(100, Math.max(0, context)) / 100);
+        meter.append(node('i'));
+        used.append(meter, t('common.percent', { percent: context }));
+        meta.push(used);
+      }
+      el.querySelector('.ph__m').replaceChildren(...meta);
+    }
+    syncPaneDetails(id);
+  }
+}
+
+function paintPaneBadges() {
+  const ids = splitIds();
+  const paint = (holder, id) => {
+    const number = ids.indexOf(id) + 1;
+    let badge = holder.querySelector(':scope > .pane-num');
+    if (!number) return badge?.remove();
+    badge ??= holder.appendChild(node('span', 'pane-num'));
+    if (badge.textContent !== String(number)) badge.textContent = number;
+    badge.classList.toggle('is-on', id === activeId);
+  };
+  for (const chat of chats.values()) {
+    const open = chat.tab?.querySelector('.tab__open');
+    if (open && chat.tab.chat === chat) paint(open, chat.id);
+  }
+  for (const row of $('groups').querySelectorAll('[data-session]')) paint(row, row.dataset.session);
+}
+
+function syncPaneDetails(id) {
+  const el = paneEls.get(id);
+  const state = paneDetails.get(id);
+  if (!el || !state) return;
+  const own = splitMode() === 'pane';
+  const box = el.querySelector('.pinfo');
+  box.hidden = !own;
+  box.dataset.mode = state.narrow ? 'drawer' : 'column';
+  box.classList.toggle('is-open', own && state.open);
+  if (own && state.open) drawPaneDetails(id, box);
+  const on = own ? state.open : infoPanelOpen && id === activeId;
+  const label = on ? t('info.hide') : t('info.show');
+  const button = el.querySelector('[data-act="details"]');
+  button.setAttribute('aria-pressed', String(on));
+  button.setAttribute('aria-label', label);
+  button.dataset.tip = own && state.narrow && !state.open ? t('split.details.narrow', { width: Split.NARROW_PANE }) : label;
+}
+
+function togglePaneDetails(id) {
+  const state = paneDetails.get(id);
+  if (!state) return;
+  paneDetails.set(id, { ...state, open: !state.open });
+  syncPaneDetails(id);
+  syncInfoPanel();
+  syncPaneDetailsClock(true);
+}
+
+// A pane's own details: the chat's facts, and its tasks and commands as of the last read. The full cards stay in the details panel.
+function drawPaneDetails(id, box) {
+  const chat = chats.get(id);
+  if (!chat) return;
+  const activity = paneActivity.get(id) ?? { tasks: [], commands: [] };
+  const account = [...accountState.accounts, ...accountState.others].find((entry) => entry.id === chat.account);
+  const rows = [
+    ['topic', t('info.task'), chat.name],
+    ['activity', t('info.state'), STATE_LABEL[chat.state](chat)],
+    ['terminal', t('info.session'), chat.id.split('-')[0]],
+    ['user', t('clean.col.account'), account?.name ?? chat.account],
+    ['sparkle', t('account.model.label'), chat.model],
+    ['context', t('usage.context.label'), chat.context == null ? '' : t('common.percent', { percent: Math.round(chat.context) })],
+  ].filter(([, , value]) => value != null && value !== '');
+  const tasks = activity.tasks.slice(0, ACTIVITY_SHOWN);
+  const commands = [...activity.commands].reverse().slice(0, ACTIVITY_SHOWN);
+  const signature = JSON.stringify([rows, tasks, commands]);
+  if (box.painted === signature) return;
+  box.painted = signature;
+  box.setAttribute('aria-label', t('split.details.label', { name: chat.name }));
+  const section = (glyph, label, body) => {
+    const details = node('details', 'sec');
+    details.open = true;
+    const summary = node('summary');
+    const chevron = icon('chevron');
+    chevron.classList.add('icon--sm', 'chev');
+    summary.append(icon(glyph), label, chevron);
+    details.append(summary, body);
+    return details;
+  };
+  const facts = node('dl', 'kv');
+  facts.append(...rows.flatMap((row) => infoRow(...row)));
+  // The details panel's rows without their buttons: the hover card belongs to that panel.
+  const list = (entries, row) => {
+    const items = node('ul', 'acts');
+    items.append(...entries.map((entry) => {
+      const built = row(entry);
+      const still = node('span', `${built.className} act--static`);
+      still.append(...built.childNodes);
+      return listItem(still);
+    }));
+    return items;
+  };
+  box.replaceChildren(section('chat', t('task.chat'), facts));
+  if (tasks.length) box.append(section('tasks', t('menu.tasks'), list(tasks, taskRow)));
+  if (commands.length) box.append(section('terminal', t('info.commands.label'), list(commands, commandRow)));
+}
+
+let paneDetailsTimer = 0;
+let paneDetailsKey = '';
+function syncPaneDetailsClock(force = false) {
+  const ids = document.hidden || splitMode() !== 'pane' ? [] : [...paneEls.keys()].filter((id) => paneDetails.get(id)?.open);
+  const key = ids.length ? `${detailsRefresh()} ${ids.sort().join(' ')}` : '';
+  if (key === paneDetailsKey && !force) return;
+  paneDetailsKey = key;
+  clearInterval(paneDetailsTimer);
+  if (!ids.length) return;
+  const read = () => {
+    for (const id of ids) {
+      const chat = chats.get(id);
+      if (!chat) continue;
+      Promise.all([deck.subagents(id, chat.cwd), deck.commands(id, chat.cwd)]).then(([tasks, commands]) => {
+        if (!chats.has(id) || !paneEls.has(id)) return;
+        paneActivity.set(id, { tasks, commands });
+        syncPaneDetails(id);
+      }).catch((error) => deck.debugLog('split', `${id}: could not read activity: ${error}`));
+    }
+  };
+  read();
+  paneDetailsTimer = setInterval(read, DETAILS_REFRESH[detailsRefresh()]);
+}
+document.addEventListener('visibilitychange', () => syncPaneDetailsClock());
+
+// Puts a chat on a zone of the pane that holds target, and focuses it.
+function splitWith(zone, id, target = activeId) {
+  const base = splitBase();
+  if (!base) return;
+  if (!id) return showUndo(t('split.none-left'), null, true);
+  const why = Split.refusal(base, id, target, zone);
+  if (why) return showUndo(t(why === 'limit' ? 'split.limit' : 'split.zone.same'), null, true);
+  const next = Split.place(base, id, target, zone);
+  if (!next) return;
+  split = next;
+  activate(id);
+}
+
+function closePane(id) {
+  if (!split || !splitIds().includes(id)) return;
+  const el = paneEls.get(id);
+  if (el?.classList.contains('is-leaving')) return;
+  el?.classList.add('is-leaving');
+  const wait = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : parseFloat(token('--dur-short')) || 0;
+  setTimeout(() => {
+    el?.classList.remove('is-leaving');
+    if (!split || !splitIds().includes(id)) return;
+    const before = split;
+    const closed = Split.afterClose(split, id, activeId);
+    split = closed.tree;
+    activate(closed.focus);
+    showUndo(t('split.closed'), () => {
+      if (!Split.paneIds(before).every((pane) => chats.has(pane))) return;
+      split = before;
+      activate(id);
+    });
+  }, wait);
+}
+
+function applyPreset(kind) {
+  const next = Split.preset(kind, [activeId, ...splitIds(), ...tabOrder()]);
+  if (!next) return;
+  split = next;
+  activate(activeId);
+}
+
+function splitMenuItems() {
+  const base = splitBase();
+  const ids = Split.paneIds(base);
+  const next = Split.nextChat(tabOrder(), base, activeId);
+  const off = ids.length >= Split.MAX_PANES ? t('split.limit') : next ? '' : t('split.none-left');
+  const current = Split.layoutName(base);
+  return [
+    { label: t('split.right'), icon: 'layout-cols', kbd: 'Ctrl+\\', off, run: () => splitWith('right', next) },
+    { label: t('split.down'), icon: 'layout-rows', off, run: () => splitWith('bottom', next) },
+    { separator: true },
+    { head: t('split.layout') },
+    ...Object.keys(Split.PRESETS).map((kind) => ({
+      label: t(`split.layout.${kind}`),
+      icon: `layout-${kind}`,
+      checked: current === kind,
+      off: Split.preset(kind, [activeId, ...ids, ...tabOrder()]) ? '' : t('split.layout.more'),
+      run: () => applyPreset(kind),
+    })),
+  ];
+}
+
+// The split entries of a tab's context menu. On the active chat they split with the next tab that has no pane.
+function tabSplitItems(chat) {
+  const base = splitBase();
+  if (!base) return [];
+  const ids = Split.paneIds(base);
+  const number = ids.indexOf(chat.id) + 1;
+  const self = chat.id === activeId;
+  const other = self ? Split.nextChat(tabOrder(), base, activeId) : chat.id;
+  const off = number && !(self && other) ? (split ? t('split.in-pane', { number }) : t('split.none-left'))
+    : !number && ids.length >= Split.MAX_PANES ? t('split.limit')
+    : self && ids.length >= Split.MAX_PANES ? t('split.limit') : '';
+  return [
+    { label: t('split.right'), icon: 'layout-cols', off, run: () => splitWith('right', other) },
+    { label: t('split.down'), icon: 'layout-rows', off, run: () => splitWith('bottom', other) },
+    ...(split ? [
+      { label: t('split.open-here'), icon: 'layout-one', off: self ? t('split.in-focused') : '', run: () => splitWith('center', chat.id) },
+      { label: t('split.close-pane'), icon: 'x', off: number ? '' : t('split.close-pane.not-in'), run: () => closePane(chat.id) },
+    ] : []),
+    { separator: true },
+  ];
+}
+
+$('split-view').onclick = () => {
+  const button = $('split-view');
+  if (button.ariaExpanded === 'true') return menu.hidePopover();
+  const { right, bottom } = button.getBoundingClientRect();
+  openMenu(right, bottom + 4, splitMenuItems(), button);
+  menu.style.left = `${Math.max(8, right - menu.offsetWidth)}px`;
+};
+
+for (const radio of document.querySelectorAll('input[name="split-details"]')) {
+  radio.checked = radio.value === splitMode();
+  radio.onchange = () => {
+    localStorage.setItem('splitDetails', radio.value);
+    paneDetails.clear();
+    render();
+  };
+}
+
+new ResizeObserver(() => {
+  if (!split || splitFrame) return;
+  splitFrame = requestAnimationFrame(() => {
+    splitFrame = 0;
+    if (!split) return;
+    const area = $('term-area');
+    if ((area.clientWidth > 0 && area.clientWidth < Split.NARROW_PANE) !== splitCollapsed) render();
+    else {
+      layoutPanes();
+      syncPaneDetailsClock();
+    }
+  });
+}).observe($('term-area'));
+
+// Drop zones: a tab or a sidebar chat dragged over the stage splits the pane under the pointer, or opens in it.
+const dropBox = node('div', 'drop');
+const ZONE_LABELS = { left: 'split.zone.left', right: 'split.right', top: 'split.zone.top', bottom: 'split.down', center: 'split.zone.center' };
+dropBox.append(...Split.ZONES.map((zone) => {
+  const span = node('span', 'zone');
+  span.dataset.z = zone;
+  return span;
+}));
+$('term-area').append(dropBox);
+let dropAt = null;
+function endPaneDrop() {
+  dropBox.classList.remove('is-on');
+  dropAt = null;
+}
+function draggedChatId() {
+  return draggedTab?.chat?.id ?? draggedChat?.id ?? null;
+}
+function paneDropAt(event) {
+  const area = $('term-area').getBoundingClientRect();
+  const boxes = split ? [...paneEls].map(([id, el]) => [id, el.getBoundingClientRect()]) : [[activeId, area]];
+  for (const [target, rect] of boxes) {
+    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) continue;
+    return { target, zone: Split.zoneAt((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height), box: { left: rect.left - area.left, top: rect.top - area.top, width: rect.width, height: rect.height } };
+  }
+  return null;
+}
+$('term-area').addEventListener('dragover', (event) => {
+  const id = draggedChatId();
+  if (!id || !chats.has(activeId)) return;
+  event.preventDefault();
+  const at = paneDropAt(event);
+  if (!at) return endPaneDrop();
+  const base = splitBase();
+  event.dataTransfer.dropEffect = Split.refusal(base, id, at.target, at.zone) ? 'none' : 'move';
+  dropAt = { ...at, id, chat: draggedTab ? null : draggedChat };
+  Object.assign(dropBox.style, { left: `${at.box.left}px`, top: `${at.box.top}px`, width: `${at.box.width}px`, height: `${at.box.height}px` });
+  for (const zone of dropBox.children) {
+    const why = Split.refusal(base, id, at.target, zone.dataset.z);
+    zone.textContent = t(why === 'same' ? 'split.zone.same' : why ? 'split.zone.max' : ZONE_LABELS[zone.dataset.z]);
+    zone.classList.toggle('is-no', Boolean(why));
+    zone.classList.toggle('is-over', zone.dataset.z === at.zone);
+  }
+  dropBox.classList.add('is-on');
+}, true);
+$('term-area').addEventListener('dragleave', (event) => {
+  if (!$('term-area').contains(event.relatedTarget)) endPaneDrop();
+});
+$('term-area').addEventListener('drop', (event) => {
+  if (!draggedChatId()) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const at = dropAt;
+  endPaneDrop();
+  if (!at || !chats.has(activeId)) return;
+  if (chats.has(at.id)) return splitWith(at.zone, at.id, at.target);
+  if (!at.chat) return;
+  if (Split.refusal(splitBase(), at.id, at.target, at.zone)) return showUndo(t('split.limit'), null, true);
+  pendingDrop = { id: at.id, target: at.target, zone: at.zone };
+  resumeSession(at.chat);
+}, true);
+// A refused zone gets no drop event, so it says why here.
+document.addEventListener('dragend', () => {
+  const at = dropAt;
+  endPaneDrop();
+  if (!at || !chats.has(activeId)) return;
+  const why = Split.refusal(splitBase(), at.id, at.target, at.zone);
+  if (why) showUndo(t(why === 'limit' ? 'split.limit' : 'split.zone.same'), null, true);
+}, true);
+
+// Capture phase: xterm must never see these keys. With one chat on screen, only Ctrl+\ is taken from the terminal.
+window.addEventListener('keydown', (event) => {
+  if (recordingShortcut || !chats.has(activeId) || document.querySelector('dialog:modal')) return;
+  if (event.target.closest?.('input, textarea:not(.xterm-helper-textarea), select, [contenteditable="true"]')) return;
+  const shortcut = Split.paneShortcut(event, split ? splitIds().length : 1);
+  if (!shortcut) {
+    if (split && event.target === document.body && Split.typesText(event)) chats.get(activeId).term.focus();
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.repeat) return;
+  if (shortcut.action === 'focus') activate(splitIds()[shortcut.index]);
+  else if (shortcut.action === 'close') closePane(activeId);
+  else splitWith('right', Split.nextChat(tabOrder(), splitBase(), activeId));
+}, true);
+
 function markActiveSession() {
+  paintPaneBadges();
   for (const button of $('groups').querySelectorAll('[data-session][aria-current]')) {
     if (button.dataset.session !== activeId) button.removeAttribute('aria-current');
   }
@@ -2112,6 +2764,11 @@ function activate(id) {
   deck.debugLog('ui', `activate ${id}`);
   const previous = chats.get(activeId);
   const chat = chats.get(id);
+  const wasShown = paneEls.has(id);
+  if (chat) {
+    split = splitFor(chat);
+    flushLow(chat);
+  }
   if (previous !== chat && previous) {
     // A hidden history chat keeps how far it was from the bottom.
     if (previous.shell) previous.fromBottom = fromEnd(previous.shell);
@@ -2126,19 +2783,40 @@ function activate(id) {
   setAttention(chat, false);
   closeChatNotices(chat.id);
   if (chat.status === 'replied') setStatus(chat, null);
-  if (chat.shell) chat.shell.scrollTop = chat.shell.scrollHeight - chat.shell.clientHeight - (chat.fromBottom ?? 0);
+  if (chat.shell && !wasShown) chat.shell.scrollTop = chat.shell.scrollHeight - chat.shell.clientHeight - (chat.fromBottom ?? 0);
   syncTerminalButton();
   syncSize(chat);
   chat.term.focus();
 }
 
+// ConPTY repaints the whole screen after every resize, so a chat takes its new size once, when it has stopped changing.
+const RESIZE_SETTLE_MS = 150;
+
 function syncSize(chat) {
+  clearTimeout(chat.sizeTimer);
   if (document.hidden || chat.root.hidden) return;
-  chat.fit.fit();
-  if (chat.state === 'error' || (chat.term.cols === chat.cols && chat.term.rows === chat.rows)) return;
-  chat.cols = chat.term.cols;
-  chat.rows = chat.term.rows;
-  deck.resize(chat.id, chat.cols, chat.rows);
+  if (!chat.cols) return applySize(chat);
+  const size = chat.fit.proposeDimensions();
+  if (!size || (size.cols === chat.term.cols && size.rows === chat.term.rows && size.cols === chat.cols && size.rows === chat.rows)) return;
+  chat.sizeTimer = setTimeout(() => applySize(chat), RESIZE_SETTLE_MS);
+}
+
+function applySize(chat) {
+  if (document.hidden || chat.root.hidden || chats.get(chat.id) !== chat) return;
+  const apply = () => {
+    if (document.hidden || chat.root.hidden || chats.get(chat.id) !== chat) return;
+    chat.fit.fit();
+    if (chat.state === 'error' || (chat.term.cols === chat.cols && chat.term.rows === chat.rows)) return;
+    chat.cols = chat.term.cols;
+    chat.rows = chat.term.rows;
+    deck.resize(chat.id, chat.cols, chat.rows);
+  };
+  const cols = chat.fit.proposeDimensions()?.cols;
+  if (!cols || cols === chat.cols || chat.state !== 'running' || chat.held || chat.term.buffer.active.type !== 'normal') return apply();
+  // Before a width change the screen is erased: xterm would rewrap Claude Code's frame and push a stale copy of it into
+  // the scrollback, above the repaint. frugal: history rows that no longer fit the screen at the new width are not kept.
+  flushLow(chat);
+  chat.term.write('\x1b[m\x1b[H\x1b[2J', apply);
 }
 
 // Ctrl+_ is the undo key of the Claude Code prompt; its TUI has no redo action (2.1.287).
@@ -3967,13 +4645,21 @@ for (const id of INFO_SECTIONS) {
 
 function syncInfoPanel() {
   const chat = chats.get(activeId);
-  const open = infoPanelOpen && Boolean(chat);
+  const perPane = Boolean(split) && splitMode() === 'pane';
+  const open = infoPanelOpen && Boolean(chat) && !perPane;
   $('info-panel').hidden = !open;
   $('info-resize').hidden = !open;
-  const label = open ? t('info.hide') : t('info.show');
+  const shown = perPane ? Boolean(paneDetails.get(activeId)?.open) : open;
+  const label = shown ? t('info.hide') : t('info.show');
   $('info-toggle').dataset.tip = label;
   $('info-toggle').setAttribute('aria-label', label);
-  $('info-toggle').setAttribute('aria-expanded', String(open));
+  $('info-toggle').setAttribute('aria-expanded', String(shown));
+  const paneLine = $('info-pane');
+  paneLine.hidden = !split || !chat;
+  if (split && chat) {
+    paneLine.firstElementChild.textContent = splitIds().indexOf(chat.id) + 1;
+    paneLine.lastElementChild.textContent = chat.name;
+  }
   if (open) drawInfo(chat);
   const id = open ? chat.id : null;
   if (infoChatId === id) return;
@@ -4029,11 +4715,13 @@ function syncInfoPanel() {
 }
 
 $('info-toggle').onclick = () => {
+  if (split && splitMode() === 'pane') return togglePaneDetails(activeId);
   infoPanelOpen = !infoPanelOpen;
   try {
     localStorage.setItem('infoPanel', infoPanelOpen ? 'open' : 'closed');
   } catch {}
   syncInfoPanel();
+  paintPanes();
 };
 syncInfoPanel();
 
@@ -4659,6 +5347,7 @@ function drawMic(chat, running) {
 // Output is held while the prompt editor is open, so the terminal keeps its last screen under the panel.
 // A Ctrl+G that opens no editor releases it after a moment.
 function holdOutput(chat, timeout = 1500) {
+  flushLow(chat);
   chat.held ??= [];
   clearTimeout(chat.holdTimer);
   chat.holdTimer = timeout ? setTimeout(() => releaseOutput(chat), timeout) : null;
@@ -4816,8 +5505,8 @@ function promptPanel(chat, text) {
   form.append(area, actions);
   drawFiles();
   chat.editPanel = form;
-  form.hidden = chat.id !== activeId;
-  $('editor-slot').append(form);
+  form.hidden = chat.id !== activeId && !paneEls.has(chat.id);
+  (paneFoot(chat.id) ?? $('editor-slot')).append(form);
   drawChat(chat);
   area.focus();
 }
@@ -6333,6 +7022,8 @@ async function closeChat(id, force = false) {
   clearTimeout(chat.trustTimer);
   chat.earlier?.observer.disconnect();
   chat.earlier?.resize.disconnect();
+  clearTimeout(chat.lowTimer);
+  const heir = splitWithout(chat);
   chat.term.dispose();
   chat.root.remove();
   chat.dock?.remove();
@@ -6340,15 +7031,14 @@ async function closeChat(id, force = false) {
   if (![...chats.values()].some((other) => other !== chat && other.tab === chat.tab)) fadeOut(chat.tab); // A handoff in progress shares its tab.
   chats.delete(id);
   sendAttention();
-  if (activeId === id) activate([...chats.keys()].pop() ?? null);
+  if (activeId === id) activate((chats.has(heir) ? heir : null) ?? [...chats.keys()].pop() ?? null);
   else render();
 }
 
 deck.onData((id, data) => {
   const chat = chats.get(id);
   if (!chat) return;
-  if (chat.held) chat.held.push(data);
-  else chat.term.write(data, () => answerTrustPrompt(chat));
+  writeOutput(chat, data);
   if (chat.state === 'starting') {
     chat.state = 'running';
     chat.startedAt ??= Date.now();
@@ -6569,6 +7259,9 @@ deck.onMeters((id, meters) => {
 deck.onRestarting((id) => {
   const chat = chats.get(id);
   if (!chat) return;
+  clearTimeout(chat.lowTimer);
+  chat.low = null;
+  chat.lowTimer = 0;
   chat.term.reset();
   resetStatus(chat);
   chat.state = 'starting';
@@ -6744,7 +7437,7 @@ function saveOpenChats() {
     const rank = (chat) => (tabs.includes(chat.tab) ? tabs.indexOf(chat.tab) : tabs.length);
     const open = [...chats.values()].sort((a, b) => rank(a) - rank(b));
     const chains = Object.fromEntries(open.filter((chat) => chat.chain).map((chat) => [chat.id, chat.chain]));
-    const saved = JSON.stringify({ ids: open.map((chat) => chat.id), chains, active: activeId });
+    const saved = JSON.stringify({ ids: open.map((chat) => chat.id), chains, active: activeId, split: split ? { tree: split, focus: activeId } : undefined });
     if (localStorage.getItem('openChats') !== saved) localStorage.setItem('openChats', saved);
   } catch {}
 }
@@ -6780,7 +7473,11 @@ async function restoreChats(index) {
     const chain = saved.chains?.[id];
     if (session) resumeSession(session, Array.isArray(chain) ? chain.filter((earlier) => typeof earlier === 'string') : undefined);
   }
-  if (chats.has(active)) activate(active);
+  const layout = Split.restoreLayout(saved.split, (id) => chats.has(id));
+  if (layout) {
+    split = layout.tree;
+    activate(splitIds().includes(active) ? active : layout.focus);
+  } else if (chats.has(active)) activate(active);
   restored = true;
   saveOpenChats();
 }
@@ -8213,8 +8910,9 @@ function openMenu(x, y, items, source) {
   // A menu inside a modal must be its descendant to receive focus and clicks.
   const parent = source?.closest('dialog') ?? document.body;
   if (menu.parentElement !== parent) parent.append(menu);
-  menu.replaceChildren(...items.map(({ label, run, danger, checked, icon: glyph, separator, depth, tip }) => {
+  menu.replaceChildren(...items.map(({ label, run, danger, checked, icon: glyph, separator, depth, tip, head, off, kbd }) => {
     if (separator) return Object.assign(node('div', 'menu__separator'), { role: 'separator' });
+    if (head) return node('p', 'menu__head', head);
     const item = document.createElement('button');
     item.type = 'button';
     item.className = 'menu__item';
@@ -8224,8 +8922,14 @@ function openMenu(x, y, items, source) {
     item.textContent = label;
     if (tip) item.dataset.tip = tip;
     if (glyph) item.prepend(icon(glyph));
+    if (kbd) item.append(node('kbd', 'menu__kbd', kbd));
+    if (off) {
+      item.setAttribute('aria-disabled', 'true');
+      item.dataset.tip = off;
+    }
     if (depth) item.style.setProperty('--menu-depth', depth);
     item.onclick = () => {
+      if (off) return;
       menu.hidePopover();
       run();
     };

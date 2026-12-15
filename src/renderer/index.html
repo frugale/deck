@@ -116,12 +116,19 @@
   <symbol id="i-rec" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2.5" fill="currentColor"/></symbol>
   <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 2.5 14 13H2z"/><path d="M8 6.5v3M8 11.2v.1"/></symbol>
   <symbol id="i-chev" viewBox="0 0 16 16"><path d="m6.5 4.5 3.5 3.5-3.5 3.5"/></symbol>
+  <symbol id="i-layout-one" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/></symbol>
+  <symbol id="i-layout-cols" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M8 3v10"/></symbol>
+  <symbol id="i-layout-rows" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2 8h12"/></symbol>
+  <symbol id="i-layout-three" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M8.5 3v10M8.5 8H14"/></symbol>
+  <symbol id="i-layout-grid" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M8 3v10M2 8h12"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M10 3v10"/></symbol>
 </svg>
 <div class="app">
 <header class="bar" data-tauri-drag-region>
   <span class="brand" data-tauri-drag-region><svg class="icon" aria-hidden="true"><use href="#i-logo"/></svg>Frugal Deck</span>
   <nav id="tabs" class="tabs" data-tauri-drag-region aria-label="Open chats" data-i18n-aria-label="bar.tabs.label"></nav>
   <div class="bar__end">
+    <button id="split-view" class="btn btn--icon" type="button" aria-label="Split view" aria-haspopup="menu" aria-expanded="false" data-tip="Split view" data-kbd="Ctrl+\" data-i18n-aria-label="split.button.label" data-i18n-tip="split.button.label"><svg class="icon" aria-hidden="true"><use href="#i-layout-cols"/></svg></button>
     <span class="split">
       <button id="new" class="btn btn--icon" type="button" aria-label="New chat" data-tip="Start a new chat in the default folder" data-i18n-aria-label="bar.new.label" data-i18n-tip="bar.new.tip"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
       <button id="new-more" class="btn btn--icon" type="button" aria-label="New chat options" aria-haspopup="menu" aria-expanded="false" data-tip="New chat options" data-i18n-aria-label="bar.new.more" data-i18n-tip="bar.new.more"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
@@ -188,6 +195,7 @@
     <div id="editor-slot"></div>
     <div id="readout" class="foot" hidden>
       <button id="path" class="path" type="button" data-tip="Open this folder" data-i18n-tip="readout.folder.tip"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span></span></button>
+      <p id="split-keys" class="foot__keys" hidden><span><kbd>Ctrl</kbd> <kbd>1–4</kbd> <span data-i18n="split.keys.focus">focus</span></span><span><kbd>Ctrl</kbd> <kbd>\</kbd> <span data-i18n="split.keys.split">split</span></span><span><kbd>Ctrl</kbd> <kbd>W</kbd> <span data-i18n="split.keys.close">close pane</span></span></p>
       <div class="foot__end">
         <button id="usage-open" class="ctx" type="button" popovertarget="usage" hidden></button>
         <button id="info-toggle" class="btn btn--icon btn--ghost" type="button" aria-label="Show details" aria-controls="info-panel" aria-expanded="false" data-tip="Show details"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button>
@@ -201,6 +209,7 @@
   </div>
 </main>
 <aside id="info-panel" class="info" aria-label="Chat details" hidden data-i18n-aria-label="info.title">
+  <div id="info-pane" class="info__pane" hidden><span class="pane-num is-on"></span><b></b></div>
   <details id="info-chat" class="sec sec--chat" open>
     <summary data-i18n="task.chat"><svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg>Chat<svg class="icon icon--sm chev" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
     <dl id="info-details" class="kv"></dl>
@@ -670,7 +679,7 @@
 </div>
         </div>
         <div class="pv-panel" data-subp="details">
-          <div class="group" data-group="details"><h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-info"/></svg></span><span data-i18n="settings.chats.details.title">Chat details</span></h3><div class="group__rows"><div class="row"><div class="row__text"><label class="row__label" for="settings-details-refresh" data-i18n="settings.chats.details.refresh.label">Refresh chat details</label><p class="row__hint" data-i18n="settings.chats.details.refresh.hint">Less often uses fewer resources.</p></div><div class="row__ctl"><select id="settings-details-refresh"><button><selectedcontent></selectedcontent></button><option value="live" data-i18n="settings.chats.details.live">Live</option><option value="2" data-i18n="settings.chats.details.2">Every 2 s</option><option value="5" data-i18n="settings.chats.details.5">Every 5 s</option><option value="10" data-i18n="settings.chats.details.10">Every 10 s</option><option value="30" data-i18n="settings.chats.details.30">Every 30 s</option></select></div></div></div></div>
+          <div class="group" data-group="details"><h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-info"/></svg></span><span data-i18n="settings.chats.details.title">Chat details</span></h3><div class="group__rows"><div class="row"><div class="row__text"><label class="row__label" for="settings-details-refresh" data-i18n="settings.chats.details.refresh.label">Refresh chat details</label><p class="row__hint" data-i18n="settings.chats.details.refresh.hint">Less often uses fewer resources.</p></div><div class="row__ctl"><select id="settings-details-refresh"><button><selectedcontent></selectedcontent></button><option value="live" data-i18n="settings.chats.details.live">Live</option><option value="2" data-i18n="settings.chats.details.2">Every 2 s</option><option value="5" data-i18n="settings.chats.details.5">Every 5 s</option><option value="10" data-i18n="settings.chats.details.10">Every 10 s</option><option value="30" data-i18n="settings.chats.details.30">Every 30 s</option></select></div></div><div class="row" role="group" aria-labelledby="settings-split-details-title"><div class="row__text"><span id="settings-split-details-title" class="row__label" data-i18n="settings.chats.details.split.label">Chat details in split view</span><p class="row__hint" data-i18n="settings.chats.details.split.hint">Follows focus: one panel on the right shows the chat you are working in. Per pane: each pane keeps its own details, in a drawer when the pane is narrow.</p></div><div class="row__ctl"><div class="seg" role="radiogroup" aria-labelledby="settings-split-details-title"><label><input type="radio" name="split-details" value="focus"><span data-i18n="settings.chats.details.split.focus">Follows focus</span></label><label><input type="radio" name="split-details" value="pane"><span data-i18n="settings.chats.details.split.pane">Per pane</span></label></div></div></div></div></div>
         </div>
         <div class="pv-panel" data-subp="frugal">
           <div class="group" data-group="frugal"><h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-frugal"/></svg></span><span data-i18n="settings.frugal.title">Frugal</span></h3><div class="group__rows"></div></div>

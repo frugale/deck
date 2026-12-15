@@ -45,4 +45,6 @@
   --size-rec: 56px; --size-tile: 72px; --size-cam: 112px; --rec-side: 22rem;
   --dur-settings-flash: 2.4s;
   --dur-tally: 1600ms;
+  --shadow-focus-pane: inset 0 0 0 1.5px var(--color-accent); --shadow-rest-pane: inset 0 0 0 1px var(--color-rule);
+  --pane-info-w: 14rem; --inner-radius: max(calc(var(--radius-card) / 2), calc(var(--radius-card) - var(--space-2xs)));
 }
