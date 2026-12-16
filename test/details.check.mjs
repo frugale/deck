@@ -106,7 +106,7 @@ const stubs = {
   compact: { format: String }, currentIndex: null, TASK_STATUS: {}, shownInFull: new Set(),
 };
 const code = [
-  ...['isLocal', 'taskAccount', 'fitKey', 'rooms', 'quietAbout', 'wrapped', 'fitted', 'titled', 'commandTitle', 'activityTitle', 'activityAbout', 'isFailed', 'checkFailed', 'taskStatus', 'timedOut', 'stateLabel'].map(line),
+  ...['isLocal', 'taskAccount', 'fitKey', 'rooms', 'quietAbout', 'wrapped', 'fitted', 'titled', 'commandTitle', 'activityTitle', 'activityAbout', 'triesOf', 'isFailed', 'checkFailed', 'taskStatus', 'timedOut', 'stateLabel'].map(line),
   ...['node', 'taskState', 'summaryTitle', 'fitTitles', 'originalButton', 'originalLink', 'summaryBlock', 'cardBlock', 'drawCard', 'patchChildren', 'whyFailed', 'actRow', 'taskRow'].map(fn),
   'let cardRow = null; let cardPinned = true; let fitTimer = 0;',
   'return { fitTitles, taskRow, open: (row) => { cardRow = row; drawCard(); }, refresh: (row) => { cardRow.card = row.card; drawCard(); } };',
@@ -257,4 +257,29 @@ assert.equal(heading().textContent, `unsigned ${title}`);
 assert.ok(heading().classList.contains('is-line'));
 assert.deepEqual(errors, ['Not logged in']);
 assert.match(read('../src/renderer/app.css'), /\.card__title\.is-line \{[^}]*white-space: nowrap;[^}]*text-overflow: ellipsis/);
+// The end line of a jobs.jsonl job that logged its failed tries as a count, as job_task passes it on: it draws like any failed job.
+const counted = JSON.parse('{"id":"job-1","session":"s","kind":"review","brief":"Review the limiter for races","account":"a","status":"failed","start":1,"end":5,"tokens":0,"failures":1,"cause":"usage limit","result":"account a hit its usage limit"}');
+for (const failures of [counted.failures, 'x', {}, [null]]) {
+  const row = taskRow({ ...counted, key: 'chat:job-1', name: counted.id, description: counted.brief, failures }, true);
+  open(row);
+  assert.ok(why()?.includes('task.why-failed\naccount a hit its usage limit'), `failures ${JSON.stringify(failures)}: ${why()}`);
+}
+
+// An edit or search job is named by its brief even when its result quotes a check; only a run job by its command.
+const e2e = { description: 'Check the footer links at 360 px\nand report', check: 'npm run test:e2e', status: 'failed', result: 'the check `npm run test:e2e` exited 1' };
+for (const [kind, expected] of [['edit', 'Check the footer links at 360 px'], ['search', 'Check the footer links at 360 px'], ['run', 'npm run test:e2e']]) {
+  assert.equal(taskRow({ ...e2e, kind, key: `chat:e2e-${kind}`, name: 'job-n4' }, true).summary[1], expected, kind);
+}
+
+// A row that throws is left out and logged; the other rows of the section are drawn.
+{
+  const drawn = [], logged = [];
+  const stub = { $: () => ({ closest: () => ({ open: true }) }), ACTIVITY_SHOWN: 5, activityMore: () => {},
+    replaceRows: (list, rows) => drawn.push(...rows), listItem: (row) => row, deck: { debugLog: (...args) => logged.push(args) } };
+  const draw = new Function(...Object.keys(stub), `${fn('drawActivitySection')}\nreturn drawActivitySection;`)(...Object.values(stub));
+  draw('info-tasks', [1, 2, 3], false, (item) => { if (item === 2) throw new TypeError('odd entry'); return item; }, '');
+  assert.deepEqual(drawn, [1, 3]);
+  assert.equal(logged.length, 1);
+}
+
 console.log('details ok');

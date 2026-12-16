@@ -422,7 +422,7 @@ const failedCommand = (command) => command.status === 'failed' || command.status
 function taskFailure(chat, task) {
   const type = task.key.includes(':agent-') && task.key.endsWith('.jsonl') ? 'subagent' : task.kind === 'run' ? 'run' : 'delegate';
   const title = activityTitle(task);
-  const reason = task.failures?.at(-1)?.reason || task.result || '';
+  const reason = triesOf(task).at(-1)?.reason || task.result || '';
   return {
     key: `failed:${chat.id}:${task.key}`,
     kind: 'failed',
@@ -2979,10 +2979,12 @@ const taskSpan = (seconds) => (seconds == null ? '' : seconds < 60 ? tp('time.se
 const commandTitle = (check) => check.split(/;|&&/).map((part) => part.trim()).filter((part) => part && !/^(set|export|cd|taskkill)\b|^\w+=/.test(part)).join(' && ') || check;
 // The one title a task, delegate, command or monitor shows: list row, card heading, its tip, notices and the token estimate.
 // From what the item was asked to do, never its result, so every place summarizes the same text.
-const activityTitle = (entry) => ('shell' in entry ? entry.description || commandTitle(entry.command) : entry.check ? commandTitle(entry.check) : entry.description || entry.name);
+const activityTitle = (entry) => ('shell' in entry ? entry.description || commandTitle(entry.command) : entry.kind === 'run' && entry.check ? commandTitle(entry.check) : String(entry.description || entry.name).trim().split(/\r?\n/)[0]);
 // The text its description says what it is about.
 const activityAbout = (entry) => ('shell' in entry ? entry.command || entry.description : entry.check || entry.description || entry.name);
 
+// jobs.jsonl is written by other programs: `failures` may be a count or anything else instead of the list of tries.
+const triesOf = (task) => (Array.isArray(task.failures) ? task.failures.filter((entry) => entry && typeof entry === 'object') : []);
 const isFailed = (task) => task.status === 'failed' || task.status === 'not delegated';
 // An edit whose check failed with no error, or the same way twice: the check or the brief was wrong, the changes stay in the tree.
 const checkFailed = (task) => task.status === 'failed' && task.kind === 'edit' && task.cause === 'brief';
@@ -2991,14 +2993,14 @@ const TASK_CAUSES = ['account', 'env', 'brief', 'code', 'frugal'];
 const timedOut = (text) => /timed out/i.test(text ?? '');
 // Earlier failed tries make a running task retrying and a finished one done after retries; a failure that left changes in the tree is its own state.
 function taskState(task) {
-  const retries = task.failures?.length;
+  const retries = triesOf(task).length;
   if (task.running) return retries ? 'retrying' : 'running';
   if (task.status === 'cancelled') return 'cancelled';
   if (!isFailed(task)) return retries ? 'retried' : 'done';
   if (checkFailed(task) || /after changing/.test(task.result ?? '')) return 'changed';
-  return timedOut(task.result) || timedOut(task.failures?.at(-1)?.reason) ? 'timeout' : 'failed';
+  return timedOut(task.result) || timedOut(triesOf(task).at(-1)?.reason) ? 'timeout' : 'failed';
 }
-const stateLabel = (state, task) => (state === 'retried' ? tp('info.status.retried', task.failures.length) : TASK_STATUS[state]);
+const stateLabel = (state, task) => (state === 'retried' ? tp('info.status.retried', triesOf(task).length) : TASK_STATUS[state]);
 const STATUS_MARK = { running: 'working', live: 'live', done: 'check', retried: 'check-retry', changed: 'alert', timeout: 'clock', failed: 'x', cancelled: 'cancel', interrupted: 'cancel', stopped: 'cancel', killed: 'cancel', retrying: 'retry', background: 'moon' };
 const TASK_RANK = { running: 0, retrying: 0, failed: 1, changed: 1, timeout: 1, cancelled: 2, done: 2, retried: 2 };
 function statusMark(state, label) {
@@ -3213,8 +3215,8 @@ async function openChatTexts() {
       const delegate = !/:agent-[^:]+\.jsonl$/.test(task.key) && task.kind !== 'run';
       pairs.push([taskItem(task, delegate), activityTitle(task)]);
       pairs.push(['descriptions', activityAbout(task)]);
-      for (const f of task.failures ?? []) pairs.push([f.cause === 'account' ? 'errors' : 'failures', f.reason]);
-      if (!task.failures?.length && task.result && ['failed', 'not delegated', 'cancelled', 'interrupted'].includes(task.status)) {
+      for (const f of triesOf(task)) pairs.push([f.cause === 'account' ? 'errors' : 'failures', f.reason]);
+      if (!triesOf(task).length && task.result && ['failed', 'not delegated', 'cancelled', 'interrupted'].includes(task.status)) {
         pairs.push([task.cause === 'account' ? 'errors' : 'failures', task.result]);
       }
       pairs.push([task.cause === 'account' && isFailed(task) ? 'errors' : 'results', task.result]);
@@ -4218,7 +4220,7 @@ function taskCauseChip(cause) {
 
 // Every failed try, from frugal 0.28.6 on; a job with no end logged was marked failed after 35 minutes.
 function whyFailed(task) {
-  const tries = task.failures ?? [];
+  const tries = triesOf(task);
   const stopped = task.status === 'cancelled' || task.status === 'interrupted';
   if (!isFailed(task) && !tries.length && !(stopped && task.result)) return '';
   if (!tries.length && !task.result) return t('task.no-end');
@@ -4304,7 +4306,7 @@ function taskRow(task, twoLine = false) {
       about: activityAbout(task),
       cmd: task.check,
       rows: [
-        [t('info.task'), !task.check && task.description !== title && task.description],
+        [t('info.task'), (task.kind !== 'run' || !task.check) && task.description !== title && task.description],
         [t('mcp.add.type.label'), task.kind],
         [t('task.level'), task.level],
         [t('clean.col.account'), task.kind === 'run' && !task.account ? t('task.ran-here') : account],
@@ -4415,7 +4417,15 @@ function drawActivitySection(id, items, expanded, row, label) {
   const list = $(`${id}-list`);
   const section = list.closest('details');
   section.hidden = !items.length;
-  if (section.open) replaceRows(list, items.slice(0, expanded ? items.length : ACTIVITY_SHOWN).map((item) => listItem(row(item))));
+  if (section.open) replaceRows(list, items.slice(0, expanded ? items.length : ACTIVITY_SHOWN).flatMap((item) => {
+    // One entry that cannot be drawn is left out, never the whole section.
+    try {
+      return [listItem(row(item))];
+    } catch (error) {
+      deck.debugLog('details', `${id}: could not draw a row: ${error}`);
+      return [];
+    }
+  }));
   activityMore(id, items.length - ACTIVITY_SHOWN, expanded, label);
 }
 
