@@ -14,7 +14,7 @@
 
 Open-source desktop client for the official Claude Code CLI. It runs the real terminal and adds what the CLI lacks: session history, attachments, voice, several accounts, usage limits, and automatic handoff with [Frugal](https://github.com/frugal-hq/frugal).
 
-![Frugal Deck: demo sessions grouped by folder, and an earlier session shown as a chat above the terminal](docs/screenshots/main.png)
+![Frugal Deck: demo sessions grouped by folder, two chats side by side in split view, and the details of the focused chat with its tasks and failed delegates](docs/screenshots/main.png)
 
 ## How it fits together
 
@@ -57,9 +57,9 @@ All captured from the release build with demo sessions.
 
 ![Chat details panel with tasks and commands, and the card of a failed delegate with its failure reason](docs/screenshots/details.png)
 
-**Notifications.** Summary progress, a chat that finished, and a failed delegate, in the corner of the window.
+**Notifications.** Failed delegates, finished chats, summary progress and updates, in the corner of the window you pick.
 
-![Notification stack in the bottom-right corner: summary progress, a finished chat and a failed delegate](docs/screenshots/notifications.png)
+![Notification stack in the bottom-left corner: two failed delegates, each with its reason and a See details button](docs/screenshots/notifications.png)
 
 **Search.** Finds chats by title and message; Ask AI searches by description.
 
