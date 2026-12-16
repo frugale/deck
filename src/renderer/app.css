@@ -1398,7 +1398,7 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 #settings-dialog .main__head { display: flex; align-items: center; gap: var(--space-sm); min-height: calc(var(--size-chrome) + var(--space-sm)); padding-inline: var(--space-xl) var(--space-sm); }
 #settings-dialog .main__head h2 { font-size: var(--text-md); }
 #settings-dialog .main__head .btn { margin-inline-start: auto; }
-#settings-dialog .body { overflow-y: auto; margin-block-start: calc(-1 * var(--space-xs)); padding: var(--space-xs) var(--space-xl) var(--space-xl); scrollbar-color: var(--color-control) transparent; }
+#settings-dialog .body { overflow-y: auto; scroll-padding-block-start: var(--space-md); margin-block-start: calc(-1 * var(--space-xs)); padding: var(--space-xs) var(--space-xl) var(--space-xl); scrollbar-color: var(--color-control) transparent; }
 #settings-dialog .section { display: grid; gap: var(--space-lg); }
 #settings-dialog .section > h2 { display: none; }
 #settings-dialog .lead { max-width: 60ch; color: var(--color-muted); }
