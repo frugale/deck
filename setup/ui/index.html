@@ -9,50 +9,91 @@
 <link rel="stylesheet" href="fonts/host-grotesk/500.css">
 <style>
   html, body { height: 100%; }
-  body { display: grid; grid-template-rows: 36px 1fr; overflow: hidden; font-size: var(--text-sm); user-select: none; }
+  body { display: grid; grid-template-columns: 232px minmax(0, 1fr); overflow: hidden; font-size: var(--text-sm); user-select: none; }
   [hidden] { display: none !important; }
-  /* While the setup loads its language, only the progress bar shows. */
-  body:not([data-view]) [data-views]:not(.progress) { display: none; }
-  body:not([data-view]) :is(.bar, .hero) { visibility: hidden; }
-  .bar { display: flex; align-items: center; padding-inline: var(--space-sm) 0; -webkit-app-region: drag; }
-  .bar button { -webkit-app-region: no-drag; }
-  .mark { display: inline-flex; align-items: center; gap: var(--space-2xs); font-weight: 500; }
-  .mark svg, .hero svg { color: var(--color-accent); }
-  .mark svg { width: 18px; height: 18px; }
-  .close { display: grid; place-items: center; width: 46px; height: 36px; margin-inline-start: auto; border: 0; background: transparent; color: var(--color-muted); transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
-  .close:hover { background: var(--color-bad); color: var(--color-paper-3); }
+  /* While the setup loads its language, only the frame shows. */
+  body:not([data-view]) :is([data-views], .steps, .head > *) { visibility: hidden; }
   .icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-  main { display: grid; grid-template-rows: auto 1fr auto; gap: var(--space-md); min-height: 0; padding: var(--space-md) var(--space-lg) var(--space-lg); }
-  .hero { display: flex; align-items: center; gap: var(--space-md); }
-  .hero svg { width: 48px; height: 48px; flex: none; }
-  h1 { font-size: var(--text-xl); font-weight: 500; }
+
+  .rail { display: flex; flex-direction: column; padding: var(--space-lg) var(--space-md) var(--space-md); background: var(--color-paper-3); border-inline-end: var(--rule-hair) solid var(--color-rule); -webkit-app-region: drag; }
+  .lockup { display: flex; align-items: center; gap: var(--space-sm); font-size: var(--text-md); font-weight: 500; }
+  .lockup svg { width: 32px; height: 32px; color: var(--color-accent); }
+  .steps { display: grid; margin: var(--space-xl) 0 0; padding: 0; list-style: none; }
+  .steps li { position: relative; display: flex; align-items: center; gap: var(--space-sm); min-height: 44px; padding-inline: var(--space-xs); color: var(--color-muted); }
+  .steps li:not(:last-child)::after { content: ""; position: absolute; inset-inline-start: 17px; top: 34px; width: 4px; height: 14px; background: var(--color-rule-2); }
+  .steps li.done:not(:last-child)::after { background: var(--color-accent); }
+  .steps .node { width: 18px; height: 18px; flex: none; border-radius: 5px 5px 5px 0; box-shadow: inset 0 0 0 3px var(--color-rule-2); }
+  .steps .done { color: var(--color-ink-2); }
+  .steps .done .node { box-shadow: inset 0 0 0 9px var(--color-accent); }
+  .steps .now { color: var(--color-ink); }
+  .steps .now .node { box-shadow: inset 0 0 0 3px var(--color-accent); }
+  .ver { margin-top: auto; padding-inline: var(--space-xs); color: var(--color-muted); font-size: var(--text-xs); }
+
+  main { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+  .head { position: relative; padding: var(--space-lg) var(--space-xl) var(--space-md); -webkit-app-region: drag; }
+  .head::before { content: ""; position: absolute; inset-inline-start: 0; top: var(--space-lg); width: 6px; height: 52px; background: var(--color-accent); }
+  .head h1 { max-width: none; font-size: var(--text-display); }
+  .head p { margin-top: var(--space-xs); color: var(--color-ink-2); }
+  .close { position: absolute; top: var(--space-xs); inset-inline-end: var(--space-xs); z-index: var(--z-raised); display: grid; place-items: center; width: 40px; height: 36px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--color-muted); -webkit-app-region: no-drag; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
+  .close:hover { background: var(--color-bad); color: var(--color-paper-3); }
+  body:is([data-view="installing"], [data-view="removing"]) .close { visibility: hidden; }
+  .body { display: grid; gap: var(--space-sm); align-content: start; grid-auto-rows: max-content; min-height: 0; padding: var(--space-3xs) var(--space-xl) var(--space-lg); overflow-y: auto; }
+  .body > [data-views] { display: grid; gap: var(--space-sm); align-content: start; }
+  .foot { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-xs); padding: var(--space-sm) var(--space-lg) var(--space-md) var(--space-xl); border-top: var(--rule-hair) solid var(--color-rule); }
+  .foot .left { margin-inline-end: auto; color: var(--color-muted); font-size: var(--text-xs); }
   .muted { color: var(--color-muted); }
-  .content { display: grid; gap: var(--space-sm); align-content: start; min-height: 0; overflow-y: auto; }
-  .content p { margin: 0; }
-  .note { padding: var(--space-sm) var(--space-md); border-radius: 12px; background: var(--color-paper-2); }
-  .note strong { display: block; margin-bottom: 2px; font-weight: 500; }
-  .note--found { background: color-mix(in oklab, var(--color-ok-soft) 70%, var(--color-paper-2)); }
-  .field { display: flex; align-items: center; gap: var(--space-sm); }
+  .warn { color: var(--color-bad); }
+  .body p { margin: 0; }
+  code { font-family: var(--font-outlier); font-size: 0.9em; overflow-wrap: anywhere; user-select: text; }
+
+  .note { position: relative; display: grid; gap: 2px; padding: var(--space-sm) var(--space-md) var(--space-sm) var(--space-lg); border-radius: 12px; background: var(--color-paper-2); color: var(--color-ink-2); overflow: hidden; }
+  .note::before { content: ""; position: absolute; inset-inline-start: 0; top: 12px; width: 6px; height: 24px; background: var(--color-accent); }
+  .note strong { color: var(--color-ink); font-weight: 500; }
+  .note--bad { background: var(--color-bad-soft); color: var(--color-ink); }
+  .note--bad::before { background: var(--color-bad); }
+  .note--warn::before { background: var(--color-warn); }
+  .note .acts { display: flex; gap: var(--space-xs); margin-top: var(--space-xs); }
   select { min-height: 32px; padding-inline: var(--space-sm); border: 0; border-radius: var(--radius-pill); background: var(--color-paper-3); color: var(--color-ink); font: inherit; }
-  .choice { display: grid; grid-template-columns: 16px 1fr; gap: 2px var(--space-sm); padding: var(--space-sm) var(--space-md); border: var(--rule-hair) solid var(--color-rule); border-radius: 12px; background: var(--color-paper-2); cursor: pointer; transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out); }
+
+  .choice { position: relative; display: grid; grid-template-columns: 16px 1fr; gap: 2px var(--space-sm); padding: var(--space-sm) var(--space-md); border: var(--rule-hair) solid var(--color-rule); border-radius: 12px; background: var(--color-paper-2); cursor: pointer; transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out); }
   .choice:hover { border-color: var(--color-rule-2); }
   .choice:has(input:checked) { border-color: var(--color-accent); background: color-mix(in oklab, var(--color-accent-soft) 45%, var(--color-paper-2)); }
   .choice--danger:has(input:checked) { border-color: var(--color-bad); background: color-mix(in oklab, var(--color-bad-soft) 70%, var(--color-paper-2)); }
-  .choice input { appearance: none; width: 16px; height: 16px; margin: 3px 0 0; border-radius: 50%; background: var(--color-paper-3); box-shadow: inset 0 0 0 1px var(--color-rule-2); }
+  .choice:has(input:disabled) { opacity: 0.55; cursor: not-allowed; }
+  .choice input, .check input, .row input { appearance: none; width: 16px; height: 16px; margin: 3px 0 0; border-radius: 50%; background: var(--color-paper-3); box-shadow: inset 0 0 0 1px var(--color-rule-2); }
   .choice input:checked { background: radial-gradient(var(--color-accent-ink) 30%, var(--color-accent) 34%); box-shadow: none; }
-  .choice input[type="checkbox"] { border-radius: 4px; }
-  .choice input[type="checkbox"]:checked, .check input:checked { background: var(--color-accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23231a0c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.5 8.5 3 3 6-7'/%3E%3C/svg%3E") center / 12px no-repeat; box-shadow: none; }
+  .choice input[type="checkbox"], .check input, .row input { border-radius: 4px; }
+  :is(.choice, .check, .row) input[type="checkbox"]:checked { background: var(--color-accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23231a0c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.5 8.5 3 3 6-7'/%3E%3C/svg%3E") center / 12px no-repeat; box-shadow: none; }
   .choice--danger input[type="checkbox"]:checked { background-color: var(--color-bad); }
-  .choice span:not(:first-of-type) { grid-column: 2; }
-  .warn { color: var(--color-bad); }
+  .choice > :not(input) { grid-column: 2; }
+  .choice b { font-weight: 500; }
+  .check { display: flex; align-items: center; gap: var(--space-xs); cursor: pointer; }
+  .check input { margin: 0; }
+  .field { display: flex; align-items: center; gap: var(--space-sm); }
   .folder { display: flex; align-items: center; gap: var(--space-sm); }
-  .folder .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .folder .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+  .langs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-xs); }
+  .langs .choice { align-items: center; padding-block: var(--space-xs); }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-xs); min-height: 36px; padding: var(--space-2xs) var(--space-md); border: 0; border-radius: var(--radius-pill); background: linear-gradient(180deg, var(--color-control), var(--color-control-2)); box-shadow: inset 0 1px 0 var(--color-highlight); color: var(--color-ink); font-weight: 500; cursor: pointer; -webkit-app-region: no-drag; transition: filter var(--dur-micro) var(--ease-out), scale var(--dur-micro) var(--ease-out), opacity var(--dur-micro) var(--ease-out); }
+  .btn:hover { filter: brightness(1.14); }
+  .btn:active { filter: brightness(0.92); scale: 0.97; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; pointer-events: none; }
+  .btn--small { min-height: 28px; padding-inline: var(--space-sm); font-size: var(--text-xs); }
+  .btn--primary { background: linear-gradient(180deg, color-mix(in oklab, var(--color-accent) 90%, var(--color-ink)), var(--color-accent)); color: var(--color-accent-ink); }
+  .btn--danger { background: var(--color-bad); color: var(--color-paper-3); }
+  .btn[aria-busy="true"]::after { content: ""; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin var(--dur-loop) linear infinite; }
+  @keyframes spin { to { rotate: 1turn; } }
   .presets { display: flex; gap: var(--space-xs); }
+
+  .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border-bottom: var(--rule-hair) solid var(--color-rule); }
+  .tabs button { min-height: 40px; padding: var(--space-2xs); border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--color-muted); font: inherit; font-size: var(--text-xs); font-weight: 500; cursor: pointer; }
+  .tabs button:hover { color: var(--color-ink); background: var(--color-paper-2); }
+  .tabs button[aria-selected="true"] { color: var(--color-ink); border-bottom-color: var(--color-accent); }
   .inventory { width: 100%; border-collapse: collapse; table-layout: fixed; overflow-wrap: anywhere; }
-  .inventory caption { margin-bottom: var(--space-2xs); text-align: start; font-weight: 500; }
-  .inventory caption .warn { display: block; font-weight: 400; }
   .inventory th, .inventory td { padding: var(--space-2xs); border-bottom: var(--rule-hair) solid var(--color-rule); vertical-align: top; text-align: start; }
   .inventory th { font-weight: 500; font-size: var(--text-xs); }
+  .inventory td { white-space: pre-line; }
   .inventory td:last-child select { width: 100%; min-width: 0; padding-inline: var(--space-xs); }
   .inventory th:last-child { width: 104px; }
   #clean-plugins th:nth-child(1) { width: 17%; }
@@ -60,140 +101,216 @@
   #clean-plugins th:nth-child(3) { width: 24%; }
   #clean-plugins th:nth-child(4) { width: 14%; }
   #clean-plugins th:nth-child(5) { width: 14%; }
-  .inventory td { white-space: pre-line; }
-  .check { display: flex; align-items: center; gap: var(--space-xs); cursor: pointer; }
-  .check input { appearance: none; display: grid; place-content: center; width: 16px; height: 16px; margin: 0; border-radius: 4px; background: var(--color-paper-3); }
-  .actions { display: flex; justify-content: end; align-items: center; gap: var(--space-xs); }
-  .actions .check, .actions .muted { margin-inline-end: auto; }
-  .btn { display: inline-flex; align-items: center; min-height: 36px; padding: var(--space-2xs) var(--space-md); border: 0; border-radius: var(--radius-pill); background: linear-gradient(180deg, var(--color-control), var(--color-control-2)); box-shadow: inset 0 1px 0 var(--color-highlight); color: var(--color-ink); font-weight: 500; cursor: pointer; transition: filter var(--dur-micro) var(--ease-out), scale var(--dur-micro) var(--ease-out); }
-  .btn:hover { filter: brightness(1.14); }
-  .btn:active { filter: brightness(0.92); scale: 0.97; }
-  .btn--small { min-height: 28px; padding-inline: var(--space-sm); font-size: var(--text-xs); }
-  .btn--primary { background: linear-gradient(180deg, color-mix(in oklab, var(--color-accent) 90%, var(--color-ink)), var(--color-accent)); color: var(--color-accent-ink); }
-  .btn--danger { background: var(--color-bad); color: var(--color-paper-3); }
-  .progress { position: relative; height: 6px; overflow: hidden; border-radius: 3px; background: var(--color-paper-3); align-self: center; }
-  .progress::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 35%; border-radius: inherit; background: var(--color-accent); animation: slide 1.4s var(--ease-in-out) infinite; }
-  @keyframes slide { from { translate: -100% 0; } to { translate: 290% 0; } }
-  body:is([data-view="installing"], [data-view="removing"]) .close { visibility: hidden; }
+
+  .list { display: grid; border: var(--rule-hair) solid var(--color-rule); border-radius: 12px; overflow: hidden; }
+  .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-xs) var(--space-md); align-items: center; padding: var(--space-sm) var(--space-md); }
+  .row + .row { border-top: var(--rule-hair) solid var(--color-rule); }
+  .row:hover { background: var(--color-paper-2); }
+  .row small { display: block; color: var(--color-muted); font-size: var(--text-xs); }
+  .row b { font-weight: 500; }
+  .row input { margin: 0; }
+  .row input:disabled { opacity: 1; }
+  .lock { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: var(--color-ink); color: var(--color-paper); cursor: help; }
+  .lock .icon { width: 14px; height: 14px; }
+  .lockbox { display: flex; gap: var(--space-2xs); align-items: center; }
+  .badge { display: inline-block; margin-inline-start: var(--space-xs); padding: 1px var(--space-xs); border-radius: 6px; background: var(--color-paper-3); color: var(--color-ink-2); font-size: var(--text-xs); font-weight: 500; white-space: nowrap; }
+  .badge--ok { background: var(--color-accent-soft); color: var(--color-accent); }
+  .st { min-width: 150px; text-align: end; font-size: var(--text-xs); font-weight: 500; }
+  .st--inst { color: var(--color-ink-2); } .st--add { color: var(--color-accent); } .st--no { color: var(--color-muted); }
+  .group-h { display: flex; align-items: baseline; justify-content: space-between; margin-top: var(--space-xs); }
+  .group-h h2 { font-size: var(--text-section); }
+  .group-h span { color: var(--color-muted); font-size: var(--text-xs); }
+  .fold { border-top: var(--rule-hair) solid var(--color-rule); }
+  .sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-sm); }
+  .sum div { padding-top: var(--space-xs); border-top: 6px solid var(--color-ink); }
+  .sum div:nth-child(2) { border-top-color: var(--color-accent); }
+  .sum b { display: block; font-size: 1.3rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .sum span { color: var(--color-ink-2); font-size: var(--text-xs); }
+  .bar { position: relative; height: 12px; background: var(--color-paper-3); overflow: hidden; }
+  .bar i { position: absolute; inset: 0; background: var(--color-accent); transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform var(--dur-short) var(--ease-out); }
+  .bar--fail i { background: var(--color-bad); }
+  .tasks { display: grid; gap: var(--space-2xs); margin: 0; padding: 0; list-style: none; }
+  .tasks li { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-xs) var(--space-2xs); color: var(--color-muted); }
+  .tasks li::before { content: ""; width: 16px; height: 16px; flex: none; border-radius: 5px 5px 5px 0; box-shadow: inset 0 0 0 3px var(--color-rule-2); }
+  .tasks .run { color: var(--color-ink); } .tasks .run::before { box-shadow: inset 0 0 0 3px var(--color-accent); animation: pulse var(--dur-loop) var(--ease-out) infinite alternate; }
+  .tasks .ok { color: var(--color-ink-2); } .tasks .ok::before { box-shadow: inset 0 0 0 8px var(--color-accent); }
+  .tasks .bad { color: var(--color-bad); } .tasks .bad::before { box-shadow: inset 0 0 0 8px var(--color-bad); }
+  @keyframes pulse { to { opacity: 0.4; } }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-sm); }
+  .col { padding: var(--space-sm) var(--space-md); border: var(--rule-hair) solid var(--color-rule); border-radius: 12px; }
+  .col h3 { margin-bottom: var(--space-xs); padding-top: var(--space-xs); border-top: 6px solid var(--color-accent); }
+  .col--rm h3 { border-top-color: var(--color-bad); }
+  .col ul { display: grid; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; color: var(--color-ink-2); }
+  .col li b { display: block; color: var(--color-ink); font-weight: 500; }
+  .col li small { font-size: var(--text-xs); }
+  dialog { width: min(440px, calc(100% - 32px)); padding: var(--space-lg); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-paper-2); color: var(--color-ink); box-shadow: var(--shadow-card); }
+  dialog::backdrop { background: var(--color-scrim); }
+  dialog h2 { margin-bottom: var(--space-xs); }
+  dialog p { color: var(--color-ink-2); }
+  dialog .acts { display: flex; justify-content: flex-end; gap: var(--space-xs); margin-top: var(--space-lg); }
   #message, #opencode-warn { white-space: pre-line; overflow-wrap: anywhere; user-select: text; }
 </style>
 </head>
 <body>
 <svg width="0" height="0" aria-hidden="true" style="position: absolute">
   <symbol id="logo" viewBox="36 35.5 184 184"><path fill="currentColor" fill-rule="evenodd" d="M101 54L70 54A24 24 0 0 0 46 78L46 177A24 24 0 0 0 70 201L101 201ZM65.5 89L85.5 89A5.5 5.5 0 0 1 85.5 100L65.5 100A5.5 5.5 0 0 1 65.5 89ZM65.5 122L85.5 122A5.5 5.5 0 0 1 85.5 133L65.5 133A5.5 5.5 0 0 1 65.5 122ZM65.5 155L85.5 155A5.5 5.5 0 0 1 85.5 166L65.5 166A5.5 5.5 0 0 1 65.5 155ZM109 54L186 54A24 24 0 0 1 210 78L210 177A24 24 0 0 1 186 201L109 201ZM140 166L140 132.5L132 132.5A9.5 9.5 0 0 1 132 113.5L140 113.5L140 111A31 31 0 0 1 171 80L177 80A9 9 0 0 1 177 98L171 98A13 13 0 0 0 158 111L158 113.5L162 113.5A9.5 9.5 0 0 1 162 132.5L158 132.5L158 166A9 9 0 0 1 140 166ZM179 122A9 9 0 1 0 197 122A9 9 0 1 0 179 122Z"/></symbol>
+  <symbol id="lock" viewBox="0 0 16 16"><path d="M3.5 7.5h9v6h-9zM5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></symbol>
 </svg>
-<header class="bar">
-  <span id="mark" class="mark" data-i18n="setup.title"><svg aria-hidden="true"><use href="#logo"/></svg>Frugal Deck Setup</span>
-  <button id="close" class="close" type="button" aria-label="Close" data-i18n-aria-label="setup.close"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"/></svg></button>
-</header>
+
+<aside class="rail">
+  <div class="lockup"><svg aria-hidden="true"><use href="#logo"/></svg><span>Frugal Deck</span></div>
+  <ol id="steps" class="steps"></ol>
+  <p id="ver" class="ver"></p>
+</aside>
+
 <main>
-  <div class="hero">
-    <svg aria-hidden="true"><use href="#logo"/></svg>
-    <div>
-      <h1 id="title" data-i18n="setup.install.title">Install Frugal Deck</h1>
-      <span id="start-failed-title" hidden data-i18n="setup.error.start">The setup could not start</span>
-      <p id="subtitle" class="muted"></p>
-    </div>
+  <button id="close" class="close" type="button" aria-label="Close" data-i18n-aria-label="setup.close"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"/></svg></button>
+  <div class="head">
+    <h1 id="title" data-i18n="setup.install.title">Install Frugal Deck</h1>
+    <span id="start-failed-title" hidden data-i18n="setup.error.start">The setup could not start</span>
+    <p id="subtitle"></p>
   </div>
 
-  <div class="content">
-    <div class="content" data-views="about">
-      <p data-i18n="setup.about.description">Frugal Deck is a desktop client for Claude Code, built around the Frugal skill. It runs Claude Code's own terminal with tabs, groups and search, delegates work to your other accounts so your limits last longer, and leaves out the noise of Claude Desktop.</p>
-      <p class="note" data-i18n="setup.about.privacy"><strong data-i18n="setup.about.privacy-title">Everything stays on this computer</strong>Frugal Deck has no servers and collects nothing. Your sessions, groups and settings live in your user folder. Claude Code talks to Anthropic as it always does.</p>
-      <p id="found" class="note note--found" hidden></p>
-      <div id="external-field" hidden>
-        <label class="check"><input id="external" type="checkbox" checked><span id="external-label"></span></label>
-        <p class="muted" data-i18n="setup.about.external-hint">They stay where they are; Frugal Deck only lists them. You can change this later in Settings.</p>
-      </div>
-      <label id="language-field" class="field" hidden data-i18n="setup.about.language">Language
-        <select id="language"></select>
-      </label>
+  <div class="body">
+    <!-- Install: Language -->
+    <div data-views="language">
+      <div id="languages" class="langs" role="radiogroup" aria-label="Language" data-i18n-aria-label="setup.about.language"></div>
     </div>
 
-    <form id="form" class="content" data-views="choose">
-      <label class="choice" id="choice-user"><input type="radio" name="mode" value="user"><span data-i18n="setup.install.user">Just for me</span><span class="muted" data-i18n="setup.install.user-hint">In your user folder. No administrator permission needed. Administrator chats ask for permission every time.</span></label>
-      <label class="choice" id="choice-machine"><input type="radio" name="mode" value="machine" checked><span data-i18n="setup.install.machine">Everyone on this PC</span><span class="muted" data-i18n="setup.install.machine-hint">In Program Files. Windows asks for administrator permission.</span></label>
+    <!-- Install: Welcome -->
+    <div data-views="welcome">
+      <p data-i18n="setup.about.description">Frugal Deck is a desktop client for Claude Code.</p>
+      <p class="note"><strong data-i18n="setup.about.privacy-title">Everything stays on this computer</strong><span data-i18n="setup.about.privacy">Frugal Deck has no servers and collects nothing.</span></p>
+      <p id="found" class="note" hidden></p>
+      <label id="external-field" class="choice" hidden><input id="external" type="checkbox" checked><b id="external-label"></b><span class="muted" data-i18n="setup.about.external-hint">They stay where they are; Frugal Deck only lists them.</span></label>
+    </div>
+
+    <!-- Install: Location -->
+    <form id="form" data-views="location">
+      <label class="choice" id="choice-user"><input type="radio" name="mode" value="user"><b data-i18n="setup.install.user">Just for me</b><span class="muted" data-i18n="setup.install.user-hint">In your user folder.</span></label>
+      <label class="choice" id="choice-machine"><input type="radio" name="mode" value="machine" checked><b data-i18n="setup.install.machine">Everyone on this PC</b><span class="muted" data-i18n="setup.install.machine-hint">In Program Files.</span></label>
       <div id="folder-row" class="folder"><span data-i18n="setup.install.folder">Install in</span><span id="folder-path" class="path muted"></span><button id="folder-change" class="btn btn--small" type="button" data-i18n="setup.install.change-folder">Change…</button></div>
-      <p id="folder-warn" class="warn" hidden data-i18n="setup.install.folder-warning">Administrator chats are safest in a folder only administrators can change, like Program Files.</p>
-      <label class="choice" id="opencode-field" hidden><input id="opencode" type="checkbox"><span data-i18n="setup.opencode.install">Install OpenCode for free delegation</span><span class="muted" data-i18n="setup.opencode.hint">Free models, no sign-in. Frugal hands them light tasks.</span></label>
+      <p id="folder-warn" class="note note--warn" hidden data-i18n="setup.install.folder-warning">Administrator chats are safest in a folder only administrators can change, like Program Files.</p>
+      <label class="check"><input id="open" type="checkbox" checked><span data-i18n="setup.install.open">Open Frugal Deck when done</span></label>
     </form>
 
-    <div class="content" data-views="clean" hidden>
-      <p data-i18n="setup.clean.description">Frugal Deck keeps one copy of each plugin and MCP server and shares it with every Claude account. Pick what to import, keep or remove.</p>
+    <!-- Install: Import and clean -->
+    <div data-views="clean">
       <div class="presets">
         <button id="clean-recommended" class="btn btn--small" type="button" data-i18n="setup.clean.recommended">Recommended</button>
         <button id="clean-keep" class="btn btn--small" type="button" data-i18n="setup.keep-everything">Keep everything</button>
       </div>
-      <p class="muted" data-i18n="setup.clean.backup-hint">Everything changed is backed up first; uninstalling can restore it. Old plugin copies are not backed up: Claude Code downloads them again if needed.</p>
+      <div id="clean-tabs" class="tabs" role="tablist"></div>
+      <p id="clean-note" class="note" hidden></p>
       <table id="clean-plugins" class="inventory" hidden>
-        <caption data-i18n="setup.clean.plugins">Plugins and MCP servers</caption>
         <thead><tr><th scope="col" data-i18n="setup.clean.col.name">Name</th><th scope="col" data-i18n="setup.clean.col.kind">Kind</th><th scope="col" data-i18n="setup.clean.col.where">Where</th><th scope="col" data-i18n="setup.clean.col.store-version">Store version</th><th scope="col" data-i18n="setup.clean.col.status">Status</th><th scope="col" data-i18n="setup.clean.col.action">Action</th></tr></thead>
         <tbody></tbody>
       </table>
       <table id="clean-accounts" class="inventory" hidden>
-        <caption data-i18n="setup.clean.accounts">Accounts</caption>
         <thead><tr><th scope="col" data-i18n="setup.clean.col.account">Account</th><th scope="col" data-i18n="setup.clean.col.action">Action</th></tr></thead>
         <tbody></tbody>
       </table>
       <table id="clean-copies" class="inventory" hidden>
-        <caption data-i18n="setup.clean.copies">Old plugin copies</caption>
         <thead><tr><th scope="col" data-i18n="setup.clean.col.account">Account</th><th scope="col" data-i18n="setup.clean.col.path">Path</th><th scope="col" data-i18n="setup.clean.col.action">Action</th></tr></thead>
         <tbody></tbody>
       </table>
       <table id="clean-sessions" class="inventory" hidden>
-        <caption data-i18n="setup.clean.sessions">Sessions <span class="warn" data-i18n="setup.clean.sessions-warning">Removed sessions go to the backup zip.</span></caption>
         <thead><tr><th scope="col" data-i18n="setup.clean.col.account">Account</th><th scope="col" data-i18n="setup.clean.col.count">Count</th><th scope="col" data-i18n="setup.clean.col.size">Size</th><th scope="col" data-i18n="setup.clean.col.action">Action</th></tr></thead>
         <tbody></tbody>
       </table>
+      <p class="note"><strong data-i18n="setup.clean.backed-up-title">Backed up first</strong><span data-i18n="setup.clean.backup-hint">Everything changed is backed up first.</span></p>
     </div>
 
-    <form id="remove-form" class="content" data-views="remove">
+    <!-- Install: Components -->
+    <div data-views="components">
+      <div id="offline" class="note note--warn" hidden><strong data-i18n="setup.offline.title">You seem to be offline</strong><span data-i18n="setup.offline.text">You can still review the list. Downloads need a connection.</span></div>
+      <div id="summary" class="sum" aria-live="polite"></div>
+      <div class="group-h"><h2 data-i18n="setup.group.required">Required for Frugal Deck</h2><span data-i18n="setup.group.required-hint">Installed only if missing</span></div>
+      <div id="list-required" class="list"></div>
+      <div id="optional-group" hidden>
+        <div class="group-h"><h2 data-i18n="setup.group.optional">Optional</h2><span data-i18n="setup.group.optional-hint">Uncheck what you don't want</span></div>
+        <div id="list-optional" class="list"></div>
+      </div>
+      <section class="list" aria-labelledby="rec-heading">
+        <div class="row" style="grid-template-columns: minmax(0, 1fr) auto">
+          <div><h2 id="rec-heading" style="display: inline; font-size: var(--text-section)" data-i18n="setup.group.recommended">Recommended</h2><span id="rec-count" class="badge"></span><small data-i18n="setup.group.recommended-hint">Suggested plugins come from Anthropic's official plugin marketplace.</small></div>
+          <button id="rec-toggle" class="btn btn--small" type="button" aria-expanded="false" aria-controls="list-recommended" aria-describedby="rec-heading"></button>
+        </div>
+        <div id="list-recommended" class="fold" hidden></div>
+      </section>
+    </div>
+
+    <!-- Progress, shared by install and uninstall -->
+    <div data-views="installing removing">
+      <div id="bar" class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Working" data-i18n-aria-label="setup.working"><i></i></div>
+      <ul id="tasks" class="tasks"></ul>
+    </div>
+
+    <!-- Finish and failure -->
+    <div data-views="done failed removed">
+      <div id="summary-done" class="sum" hidden></div>
+      <p id="message" class="muted" role="status"></p>
+      <p id="opencode-warn" class="note note--bad" role="alert" hidden></p>
+    </div>
+
+    <!-- Uninstall: Your data -->
+    <form id="remove-form" data-views="data">
       <div class="presets">
         <button id="keep-all" class="btn btn--small" type="button" data-i18n="setup.keep-everything">Keep everything</button>
         <button id="delete-all" class="btn btn--small" type="button" data-i18n="setup.remove.delete-everything">Delete everything</button>
       </div>
-      <label class="choice" id="row-deck"><input type="checkbox" name="deck"><span data-i18n="setup.remove.delete-deck">Delete sessions started in Frugal Deck</span><span class="muted" id="size-deck"></span></label>
-      <label class="choice choice--danger" id="row-claude"><input type="checkbox" name="claude"><span data-i18n="setup.remove.delete-claude">Delete Claude Code CLI and Claude Desktop sessions</span><span class="muted" id="size-claude"></span><span class="warn" data-i18n="setup.remove.claude-warning">Claude Code and Claude Desktop lose them too.</span></label>
-      <label class="choice" id="row-groups"><input type="checkbox" name="groups"><span data-i18n="setup.remove.delete-groups">Delete groups, workspaces and the index</span><span class="muted" id="size-groups"></span></label>
-      <label class="choice" id="row-settings"><input type="checkbox" name="settings"><span data-i18n="setup.remove.delete-settings">Delete Frugal Deck settings</span><span class="muted" data-i18n="setup.remove.settings-hint">Your choices in Settings, the chats left open, and downloaded voice models.</span></label>
-      <label class="check" data-i18n="setup.remove.backup"><input id="backup" type="checkbox"> Save a backup (.zip) in Documents first</label>
-      <label id="restore-field" class="check" hidden data-i18n="setup.remove.restore"><input id="restore" type="checkbox" checked> Restore my original Claude configuration (from the Import and clean backup)</label>
+      <label class="choice" id="row-deck"><input type="checkbox" name="deck"><b data-i18n="setup.remove.delete-deck">Delete sessions started in Frugal Deck</b><span class="muted" id="size-deck"></span></label>
+      <label class="choice choice--danger" id="row-claude"><input type="checkbox" name="claude"><b data-i18n="setup.remove.delete-claude">Delete Claude Code CLI and Claude Desktop sessions</b><span class="muted" id="size-claude"></span><span class="warn" data-i18n="setup.remove.claude-warning">Claude Code and Claude Desktop lose them too.</span></label>
+      <label class="choice" id="row-groups"><input type="checkbox" name="groups"><b data-i18n="setup.remove.delete-groups">Delete groups, workspaces and the index</b><span class="muted" id="size-groups"></span></label>
+      <label class="choice" id="row-settings"><input type="checkbox" name="settings"><b data-i18n="setup.remove.delete-settings">Delete Frugal Deck settings</b><span class="muted" data-i18n="setup.remove.settings-hint">Your choices in Settings, the chats left open, and downloaded voice models.</span></label>
+      <p class="note"><strong data-i18n="setup.remove.accounts-title">Account folders are never deleted</strong><span data-i18n="setup.remove.accounts-text">Your ~/.claude-&lt;id&gt; folders and their sign-ins stay where they are.</span></p>
     </form>
 
-    <div class="progress" role="progressbar" aria-label="Working" data-i18n-aria-label="setup.working" data-views="installing removing"></div>
-    <p id="message" class="muted" role="status" data-views="done failed removed"></p>
-    <p id="opencode-warn" class="warn" role="alert" hidden></p>
+    <!-- Uninstall: Review -->
+    <div data-views="review">
+      <div class="cols">
+        <div class="col col--rm"><h3 data-i18n="setup.review.removed">Will be removed</h3><ul id="review-removed"></ul></div>
+        <div class="col"><h3 data-i18n="setup.review.kept">Will be kept</h3><ul id="review-kept"></ul></div>
+      </div>
+      <p class="note"><strong data-i18n="setup.review.shared-title">Shared session folders stay intact</strong><span data-i18n="setup.review.shared-text">The junctions from each account folder to ~/.claude/projects are not removed or broken. Only session files you chose to delete are removed.</span></p>
+      <label class="choice"><input id="restore" type="checkbox" checked><b data-i18n="setup.review.restore">Restore my original Claude configuration</b><span id="restore-hint" class="muted"></span></label>
+      <label class="choice"><input id="backup" type="checkbox"><b data-i18n="setup.remove.backup">Save a backup (.zip) in Documents first</b><span class="muted" data-i18n="setup.review.backup-hint">The zip holds the Deck's folder and any sessions being deleted. If the backup fails, nothing is deleted.</span></label>
+    </div>
   </div>
 
-  <div class="actions">
-    <label class="check" data-views="choose" data-i18n="setup.install.open"><input id="open" type="checkbox" checked> Open Frugal Deck when done</label>
-    <span class="muted" data-views="remove" data-i18n="setup.remove.closes-deck">Frugal Deck closes if it is open.</span>
-    <button id="cancel" class="btn" type="button" data-views="about choose remove" data-i18n="setup.cancel">Cancel</button>
-    <button id="continue" class="btn btn--primary" type="button" data-views="about" data-i18n="setup.continue">Continue</button>
-    <button id="install" class="btn btn--primary" type="submit" form="form" data-views="choose" data-i18n="setup.install.action">Install</button>
-    <button id="clean-back" class="btn" type="button" data-views="clean" hidden data-i18n="setup.back">Back</button>
-    <button id="clean-skip" class="btn" type="button" data-views="clean" hidden data-i18n="setup.clean.skip">Skip</button>
-    <button id="clean-apply" class="btn btn--primary" type="button" data-views="clean" hidden data-i18n="setup.clean.apply">Apply and continue</button>
-    <button id="uninstall" class="btn btn--primary" type="submit" form="remove-form" data-views="remove" data-i18n="setup.remove.action">Uninstall</button>
-    <button id="retry" class="btn" type="button" data-views="failed" data-i18n="setup.retry">Try again</button>
-    <button id="reveal" class="btn" type="button" data-views="removed" hidden data-i18n="setup.remove.show-backup">Show backup</button>
+  <div class="foot">
+    <span id="foot-note" class="left"></span>
+    <button id="cancel" class="btn" type="button" data-views="language welcome location data" data-i18n="setup.cancel">Cancel</button>
+    <button id="back" class="btn" type="button" data-views="welcome location clean components review" data-i18n="setup.back">Back</button>
+    <button id="skip" class="btn" type="button" data-views="clean" data-i18n="setup.clean.skip">Skip</button>
+    <button id="next" class="btn btn--primary" type="button" data-views="language welcome location clean components data" data-i18n="setup.continue">Continue</button>
+    <button id="uninstall" class="btn btn--primary" type="button" data-views="review" data-i18n="setup.remove.action">Uninstall</button>
+    <button id="busy" class="btn btn--primary" type="button" data-views="installing removing" disabled aria-busy="true"></button>
+    <button id="bad-back" class="btn" type="button" data-views="failed" hidden></button>
+    <button id="alt" class="btn" type="button" data-views="failed" hidden></button>
+    <button id="retry" class="btn btn--primary" type="button" data-views="failed" data-i18n="setup.retry">Try again</button>
+    <button id="reveal" class="btn" type="button" data-views="done removed" hidden data-i18n="setup.remove.show-backup">Show backup</button>
     <button id="finish" class="btn btn--primary" type="button" data-views="done failed removed" data-i18n="setup.close">Close</button>
   </div>
 </main>
+
+<dialog id="dialog" aria-labelledby="dialog-title">
+  <h2 id="dialog-title"></h2><p id="dialog-text"></p>
+  <div class="acts"><button id="dialog-no" class="btn" type="button" autofocus></button><button id="dialog-yes" class="btn btn--danger" type="button"></button></div>
+</dialog>
+
 <script type="module">
   import { applyI18n, currentLanguage, languages, loadLocale, pickLanguage, t, tp } from './i18n.mjs';
 
   const { invoke } = window.__TAURI__.core;
   const { listen } = window.__TAURI__.event;
   const $ = (id) => document.getElementById(id);
-  // #reveal is shown only after a backup, on top of its view.
-  let revealPath = null;
-  const show = (view, title, message = '') => {
-    document.body.dataset.view = view;
-    for (const element of document.querySelectorAll('[data-views]')) element.hidden = !element.dataset.views.split(' ').includes(view);
-    $('reveal').hidden = view !== 'removed' || !revealPath;
-    $('title').textContent = title;
-    $('message').textContent = message;
+  const esc = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  const setLanguage = async (tag) => {
+    await loadLocale(tag);
+    applyI18n();
+    await invoke('set_language', { language: currentLanguage() });
   };
   const bytes = (n) => {
     const units = ['b', 'kb', 'mb', 'gb', 'tb'];
@@ -203,22 +320,50 @@
   };
   const sessions = (count) => tp('setup.sessions', count);
   const quit = () => invoke('quit');
+  const ask = (title, text, no, yes) => new Promise((resolve) => {
+    const dialog = $('dialog');
+    $('dialog-title').textContent = title; $('dialog-text').textContent = text;
+    $('dialog-no').textContent = no; $('dialog-yes').textContent = yes;
+    $('dialog-no').onclick = () => { dialog.close(); resolve(false); };
+    $('dialog-yes').onclick = () => { dialog.close(); resolve(true); };
+    dialog.oncancel = () => resolve(false);
+    dialog.showModal();
+  });
+
+  // The rail's steps; each view belongs to one.
+  const STEPS = {
+    install: ['language', 'welcome', 'location', 'clean', 'components', 'install', 'finish'],
+    uninstall: ['data', 'review', 'remove', 'finish'],
+  };
+  const VIEW_STEP = { language: 'language', welcome: 'welcome', location: 'location', clean: 'clean', components: 'components', installing: 'install', done: 'finish', data: 'data', review: 'review', removing: 'remove', removed: 'finish' };
+  let flow = 'install';
+  let revealPath = null;
+  let failedStep = null;
+  const show = (view, title, message = '') => {
+    document.body.dataset.view = view;
+    for (const element of document.querySelectorAll('[data-views]')) element.hidden = !element.dataset.views.split(' ').includes(view);
+    const names = STEPS[flow], at = names.indexOf(VIEW_STEP[view] ?? failedStep);
+    $('steps').innerHTML = names.map((name, i) => `<li class="${i < at ? 'done' : i === at ? 'now' : ''}"${i === at ? ' aria-current="step"' : ''}><span class="node"></span>${esc(t(`setup.step.${name}`))}</li>`).join('');
+    if (VIEW_STEP[view]) failedStep = VIEW_STEP[view];
+    $('reveal').hidden = !['done', 'removed'].includes(view) || !revealPath;
+    $('title').textContent = title;
+    $('message').textContent = message;
+    $('subtitle').textContent = '';
+    $('summary-done').hidden = true;
+    $('foot-note').textContent = '';
+    $('alt').hidden = $('bad-back').hidden = true;
+    $('next').textContent = t('setup.continue');
+    $('retry').textContent = t('setup.retry');
+    document.querySelector('.body').scrollTop = 0;
+  };
   $('close').onclick = quit;
   $('cancel').onclick = quit;
   $('finish').onclick = quit;
 
-  const setLanguage = async (tag) => {
-    await loadLocale(tag);
-    applyI18n();
-    await invoke('set_language', { language: currentLanguage() });
-  };
   let info;
   try {
     info = await invoke('info').catch((error) => ({ error }));
-    if (info.uninstall) {
-      $('mark').dataset.i18n = 'setup.remove.title';
-      document.querySelector('title').dataset.i18n = 'setup.remove.title';
-    }
+    document.title = info.uninstall ? t('setup.remove.title') : t('setup.title');
     await setLanguage(info.data?.language || pickLanguage(null));
     if ('error' in info) throw info.error;
   } catch (error) {
@@ -226,14 +371,15 @@
     $('retry').hidden = true;
     throw error;
   }
-  const { version, installed, uninstall, data, folders, consolidation, opencode } = info;
+  const { version, installed, uninstall, data, folders, consolidation, opencode, components } = info;
+  flow = uninstall ? 'uninstall' : 'install';
+  const showVersion = () => { $('ver').textContent = uninstall ? t('setup.version.deck', { version }) : t('setup.version.setup', { version }); };
+  showVersion();
 
   if (uninstall) {
-    // Uninstaller: what to keep. Rows with nothing on disk are left out.
-    const choose = () => {
-      show('remove', t('setup.remove.title'));
-      $('subtitle').textContent = t('setup.remove.description');
-    };
+    const deleteBoxes = () => [...$('remove-form').querySelectorAll('.choice:not([hidden]) input')];
+    const picked = () => Object.fromEntries(['deck', 'claude', 'groups', 'settings'].map((name) => [name, !$(`row-${name}`).hidden && $('remove-form').elements[name].checked]));
+    const anyPicked = () => Object.values(picked()).some(Boolean);
     $('row-deck').hidden = !data?.deck.count;
     $('size-deck').textContent = data ? t('setup.remove.deck-size', { sessions: sessions(data.deck.count), size: bytes(data.deck.bytes) }) : '';
     $('row-claude').hidden = !data?.claude.count;
@@ -241,45 +387,159 @@
     $('row-groups').hidden = !data?.groups;
     $('size-groups').textContent = data?.groups ? t('setup.remove.groups-size', { size: bytes(data.groups.bytes) }) : '';
     $('row-settings').hidden = !data?.settings;
-    $('restore-field').hidden = !consolidation;
-    const boxes = () => [...$('remove-form').querySelectorAll('.choice:not([hidden]) input')];
-    const update = () => {
-      const deleting = boxes().some((box) => box.checked);
-      $('uninstall').textContent = deleting ? t('setup.remove.delete-action') : t('setup.remove.action');
-      $('uninstall').classList.toggle('btn--danger', deleting);
-      $('uninstall').classList.toggle('btn--primary', !deleting);
+    $('keep-all').onclick = () => { for (const box of deleteBoxes()) box.checked = false; };
+    $('delete-all').onclick = () => { for (const box of deleteBoxes()) box.checked = true; };
+    $('restore').disabled = !consolidation;
+    $('restore').checked = !!consolidation;
+    $('restore-hint').textContent = consolidation ? t('setup.review.restore-hint') : t('setup.review.restore-none');
+
+    const choose = () => { show('data', t('setup.data.title'), ''); $('subtitle').textContent = t('setup.remove.description'); $('foot-note').textContent = t('setup.remove.closes-deck'); };
+    const review = () => {
+      const p = picked();
+      const li = (name, small = '') => `<li><b>${esc(name)}</b>${small ? `<small>${small}</small>` : ''}</li>`;
+      const rows = [['deck', 'setup.review.deck'], ['claude', 'setup.review.claude'], ['groups', 'setup.review.groups'], ['settings', 'setup.review.settings']];
+      const hidden = { deck: $('row-deck').hidden, claude: $('row-claude').hidden, groups: $('row-groups').hidden, settings: $('row-settings').hidden };
+      $('review-removed').innerHTML = li(t('setup.review.program'), esc(t('setup.review.program-text')))
+        + li(t('setup.review.transcripts'), esc(t('setup.review.transcripts-text')))
+        + rows.filter(([name]) => p[name]).map(([, key]) => li(t(key))).join('')
+        + (p.deck && p.claude ? li(t('setup.review.archive'), '<code>~/.frugal-deck/archive</code>') : '');
+      $('review-kept').innerHTML = rows.filter(([name]) => !p[name] && !hidden[name]).map(([, key]) => li(t(key))).join('')
+        + (p.deck && p.claude ? '' : li(t('setup.review.archive')))
+        + li(t('setup.review.accounts'), '<code>~/.claude-&lt;id&gt;</code>')
+        + li(t('setup.review.tools'), esc(t('setup.review.tools-text')));
+      $('uninstall').textContent = anyPicked() ? t('setup.remove.delete-action') : t('setup.remove.action');
+      $('uninstall').className = `btn ${anyPicked() ? 'btn--danger' : 'btn--primary'}`;
+      show('review', t('setup.review.title'));
+      $('subtitle').textContent = t('setup.review.subtitle');
     };
-    $('remove-form').onchange = update;
-    $('keep-all').onclick = () => { for (const box of boxes()) box.checked = false; update(); };
-    $('delete-all').onclick = () => { for (const box of boxes()) box.checked = true; update(); };
-    $('retry').onclick = choose;
-    const steps = { close: 'setup.remove.step.close', backup: 'setup.remove.step.backup', program: 'setup.remove.step.program', data: 'setup.remove.step.data' };
+    $('next').onclick = review;
+    $('back').onclick = choose;
+
+    // The uninstall steps, in the order the backend runs them; its "step" events say which one is under way.
+    let tasks = [], at = 0;
+    const paint = (failed = false) => {
+      $('tasks').innerHTML = tasks.map((task, i) => `<li class="${i < at ? 'ok' : i === at ? (failed ? 'bad' : 'run') : ''}">${esc(task.text)}</li>`).join('');
+      $('bar').firstElementChild.style.setProperty('--p', at / tasks.length);
+      $('bar').classList.toggle('bar--fail', failed);
+      $('bar').setAttribute('aria-valuenow', Math.round(at / tasks.length * 100));
+      $('subtitle').textContent = t('setup.progress.step', { n: Math.min(at + 1, tasks.length), total: tasks.length });
+    };
     await listen('step', (event) => {
-      $('subtitle').textContent = Object.hasOwn(steps, event.payload) ? t(steps[event.payload]) : '';
+      const found = tasks.findIndex((task) => task.id === event.payload);
+      if (found >= 0) { at = found; paint(); }
     });
-    $('remove-form').onsubmit = async (event) => {
-      event.preventDefault();
-      const form = $('remove-form').elements;
-      const picked = Object.fromEntries(['deck', 'claude', 'groups', 'settings'].map((name) => [name, !$(`row-${name}`).hidden && form[name].checked]));
+    const run = async () => {
+      const p = picked(), restore = !!consolidation && $('restore').checked, backup = $('backup').checked;
+      tasks = [
+        { id: 'close', text: t('setup.task.close') },
+        backup && { id: 'backup', text: t('setup.task.backup') },
+        { id: 'program', text: t('setup.task.program') },
+        restore && { id: 'restore', text: t('setup.task.restore') },
+        { id: 'data', text: anyPicked() ? t('setup.task.data') : t('setup.task.transcripts') },
+      ].filter(Boolean);
+      at = 0;
       show('removing', t('setup.remove.uninstalling'));
+      $('busy').textContent = t('setup.busy.uninstalling');
+      $('foot-note').textContent = t('setup.progress.keep-open');
+      paint();
       try {
-        const result = await invoke('uninstall', { ...picked, backup: $('backup').checked, restore: !!consolidation && $('restore').checked });
+        const result = await invoke('uninstall', { ...p, backup, restore });
         revealPath = result.backup;
-        const kept = !Object.values(picked).some(Boolean);
-        const lines = [kept ? t('setup.remove.kept') : t('setup.remove.deleted')];
+        const lines = [anyPicked() ? t('setup.remove.deleted') : t('setup.remove.kept')];
+        if (restore) lines.push(t('setup.done.restored'));
         if (result.backup) lines.push(t('setup.backup-location', { path: result.backup }));
         if (result.errors.length) lines.push(t('setup.remove.errors', { errors: result.errors.slice(0, 5).join('\n') }));
         show('removed', t('setup.remove.done'), lines.join('\n\n'));
-        $('subtitle').textContent = '';
       } catch (error) {
         show('failed', t('setup.error.uninstall'), String(error));
-        $('subtitle').textContent = '';
+        $('retry').onclick = review;
       }
+    };
+    $('uninstall').onclick = async () => {
+      if (picked().claude && !await ask(t('setup.confirm.claude-title'), t('setup.confirm.claude-text', { sessions: sessions(data.claude.count), backup: t($('backup').checked ? 'setup.confirm.backup-yes' : 'setup.confirm.backup-no') }), t('setup.confirm.back'), t('setup.confirm.delete'))) return;
+      run();
     };
     $('reveal').onclick = () => invoke('reveal', { path: revealPath });
     choose();
-    update();
   } else {
+    // ---- Install ----
+    const operation = installed ? (installed.version === version ? 'reinstall' : 'update') : 'install';
+    const title = () => t(`setup.${operation}.title`);
+    const versionLine = () => installed
+      ? t(installed.mode === 'machine' ? 'setup.version.machine' : 'setup.version.user', { installed: installed.version, version })
+      : t('setup.version', { version });
+    const count = (data?.deck.count ?? 0) + (data?.claude.count ?? 0);
+    // A fresh Deck with sessions from Claude Code or Claude Desktop asks whether to list them; the count is in that question.
+    const askExternal = data?.claude.count > 0 && !data.settings;
+    const languageKnown = !!data?.language;
+    let mode = 'machine', picked = null, cleanActions = [], cleanSeen = false, hasClean = false;
+
+    // Language: asked once.
+    if (!languageKnown) {
+      $('languages').innerHTML = languages.map((tag) => {
+        const name = new Intl.DisplayNames([tag], { type: 'language' }).of(tag);
+        return `<label class="choice"><input type="radio" name="lang" value="${tag}"><b>${esc(name[0].toLocaleUpperCase(tag) + name.slice(1))}</b></label>`;
+      }).join('');
+      $('languages').querySelector(`[value="${currentLanguage()}"]`).checked = true;
+      $('languages').onchange = async (event) => {
+        for (const box of $('languages').querySelectorAll('input')) box.disabled = true;
+        $('next').disabled = true;
+        try { await setLanguage(event.target.value); } catch (error) { show('failed', t('setup.error.language-change'), String(error)); $('retry').onclick = goLanguage; }
+        for (const box of $('languages').querySelectorAll('input')) box.disabled = false;
+        $('next').disabled = false;
+        showVersion();
+        if (document.body.dataset.view === 'language') goLanguage();
+      };
+    }
+    const language = () => $('languages').querySelector('input:checked')?.value ?? currentLanguage();
+    const goLanguage = () => { show('language', t('setup.language.title')); $('subtitle').textContent = t('setup.language.subtitle'); };
+
+    const goWelcome = () => {
+      show('welcome', title());
+      $('subtitle').textContent = versionLine();
+      const found = [
+        count && !askExternal ? sessions(count) : '',
+        data?.groups ? t('setup.about.found-groups') : '',
+        data?.settings ? t('setup.about.found-settings') : '',
+      ].filter(Boolean);
+      $('found').hidden = !found.length;
+      if (found.length) {
+        let items = found[0];
+        if (found.length > 1) {
+          const last = found.pop();
+          items = t('setup.about.found-list-and', { first: found.reduce((first, next) => t('setup.about.found-list-comma', { first, last: next })), last });
+        }
+        $('found').innerHTML = `<strong>${esc(t('setup.welcome.found-title'))}</strong><span>${esc(t('setup.about.found', { items }))}</span>`;
+      }
+      $('external-field').hidden = !askExternal;
+      if (askExternal) $('external-label').textContent = tp('setup.about.external', data.claude.count);
+      $('back').hidden = languageKnown;
+    };
+
+    // Location. An update stays where the installed copy is.
+    if (installed) {
+      $(`choice-${installed.mode === 'machine' ? 'user' : 'machine'}`).hidden = true;
+      $('form').elements.mode.value = installed.mode;
+    }
+    const folderNow = () => picked ?? folders[$('form').elements.mode.value === 'machine' ? 'machine' : 'user'];
+    const folderUpdate = () => {
+      mode = $('form').elements.mode.value;
+      $('folder-row').hidden = !!installed;
+      const folder = folderNow() ?? '';
+      $('folder-path').textContent = folder;
+      $('folder-path').title = folder;
+      const programFiles = (folders.programFiles ?? '').toLowerCase();
+      $('folder-warn').hidden = !!installed || mode !== 'machine' || !programFiles || folder.toLowerCase().startsWith(programFiles + '\\');
+    };
+    $('form').onchange = folderUpdate;
+    $('folder-change').onclick = async () => { picked = (await invoke('pick_folder')) ?? picked; folderUpdate(); };
+    folderUpdate();
+    const goLocation = () => {
+      show('location', installed ? t('setup.location.title-update') : t('setup.location.title'));
+      $('subtitle').textContent = installed ? t('setup.location.subtitle-update') : t('setup.location.subtitle');
+    };
+
+    // Import and clean: the inventory in tabs; what is picked is applied at the start of the install.
     const choices = [];
     const accountName = (account) => account === 'Deck store' ? t('setup.clean.deck-store') : account;
     const scopeName = (scope) => {
@@ -296,7 +556,6 @@
     const fill = (id, items, cells, actions) => {
       const table = $(id);
       const body = table.tBodies[0];
-      table.hidden = !items.length;
       body.replaceChildren();
       for (const item of items) {
         const row = body.insertRow();
@@ -307,183 +566,238 @@
         select.value = item.action;
         row.insertCell().append(select);
         choices.push({ item, select });
+        select.onchange = changes;
       }
+      return items.length;
     };
-    $('clean-recommended').onclick = () => { for (const { item, select } of choices) select.value = item.action; };
-    $('clean-keep').onclick = () => { for (const { select } of choices) select.value = 'keep'; };
-    // Fills Import and clean from the inventory and shows it; false when there is nothing to show.
+    const TABS = [['clean-plugins', 'setup.clean.plugins'], ['clean-accounts', 'setup.clean.accounts'], ['clean-copies', 'setup.clean.copies'], ['clean-sessions', 'setup.clean.sessions']];
+    const counts = {};
+    let tab = 'clean-plugins';
+    const pickedActions = () => choices.filter(({ select }) => select.value !== 'keep').map(({ item, select }) => ({ kind: item.kind, name: item.name, action: select.value }));
+    function changes() {
+      const n = pickedActions().length;
+      $('foot-note').textContent = t('setup.clean.changes', { count: n });
+    }
+    const paintTabs = () => {
+      $('clean-tabs').innerHTML = TABS.filter(([id]) => counts[id]).map(([id, label]) => `<button type="button" role="tab" data-tab="${id}" aria-selected="${id === tab}">${esc(t(label))} (${counts[id]})</button>`).join('');
+      for (const [id] of TABS) $(id).hidden = id !== tab || !counts[id];
+      $('clean-note').hidden = !['clean-sessions', 'clean-copies'].includes(tab);
+      $('clean-note').className = `note ${tab === 'clean-sessions' ? 'note--bad' : 'note--warn'}`;
+      $('clean-note').innerHTML = tab === 'clean-sessions'
+        ? `<strong>${esc(t('setup.clean.sessions-title'))}</strong><span>${esc(t('setup.clean.sessions-warning'))}</span>`
+        : `<span>${esc(t('setup.clean.copies-note'))}</span>`;
+    };
+    $('clean-tabs').onclick = (event) => { const button = event.target.closest('[data-tab]'); if (button) { tab = button.dataset.tab; paintTabs(); } };
+    $('clean-recommended').onclick = () => { for (const { item, select } of choices) select.value = item.action; changes(); };
+    $('clean-keep').onclick = () => { for (const { select } of choices) select.value = 'keep'; changes(); };
+    // Fills Import and clean from the inventory; false when there is nothing to show.
     const scan = async () => {
       const inventory = await invoke('inventory');
       if (!Object.values(inventory).some((items) => items.length)) return false;
       choices.length = 0;
-      fill('clean-plugins', [...inventory.plugins, ...inventory.mcp], (item) => [
+      counts['clean-plugins'] = fill('clean-plugins', [...inventory.plugins, ...inventory.mcp], (item) => [
         item.name, t(`setup.clean.kind.${item.kind}`),
         item.places.map((place) => [accountName(place.account), scopeName(place.scope), place.version].filter(Boolean).join(' / ')).join('\n'),
         item.store_version ?? '—', t(statuses[item.status]),
       ], (item) => item.kind === 'mcp' && item.places.some((place) => place.scope === 'desktop')
         && item.places.every((place) => place.scope === 'desktop' || place.account === 'Deck store')
         ? ['keep', 'import'] : ['import', 'keep', 'remove']);
-      fill('clean-accounts', inventory.accounts, (item) => [accountName(item.account)], () => ['import', 'keep']);
-      fill('clean-copies', inventory.copies, (item) => [accountName(item.account), item.name], () => ['remove', 'keep']);
-      fill('clean-sessions', inventory.sessions, (item) => [accountName(item.account), item.count, bytes(item.bytes)], () => ['keep', 'remove']);
-      show('clean', t('setup.clean.title'));
-      $('subtitle').textContent = '';
+      counts['clean-accounts'] = fill('clean-accounts', inventory.accounts, (item) => [accountName(item.account)], () => ['import', 'keep']);
+      counts['clean-copies'] = fill('clean-copies', inventory.copies, (item) => [accountName(item.account), item.name], () => ['remove', 'keep']);
+      counts['clean-sessions'] = fill('clean-sessions', inventory.sessions, (item) => [accountName(item.account), item.count, bytes(item.bytes)], () => ['keep', 'remove']);
+      tab = TABS.find(([id]) => counts[id])[0];
       return true;
     };
-    const pickedActions = () => choices
-      .filter(({ select }) => select.value !== 'keep')
-      .map(({ item, select }) => ({ kind: item.kind, name: item.name, action: select.value }));
-    // Backs up and applies the picked actions; the lines name the backup and any errors.
-    const consolidate = async (actions) => {
-      const lines = [];
-      if (!actions.length) return lines;
-      try {
-        const { zip, errors } = await invoke('consolidate', { actions });
-        if (zip) lines.push(t('setup.backup-location', { path: zip }));
-        if (errors.length) lines.push(t('setup.clean.errors', { errors: errors.join('\n') }));
-      } catch (error) {
-        lines.push(t('setup.error.clean', { error }));
-      }
-      return lines;
+    const goClean = () => {
+      show('clean', t('setup.clean.title'));
+      $('subtitle').textContent = t('setup.clean.description');
+      $('next').textContent = t('setup.clean.apply');
+      paintTabs();
+      changes();
     };
 
-    const operation = installed ? (installed.version === version ? 'reinstall' : 'update') : 'install';
-    const title = () => t(`setup.${operation}.title`);
-    const versionLine = () => installed
-      ? t(installed.mode === 'machine' ? 'setup.version.machine' : 'setup.version.user', { installed: installed.version, version })
-      : t('setup.version', { version });
-    const choose = () => { show('choose', title()); $('subtitle').textContent = versionLine(); };
-    // Data from an earlier install: the Deck reads it again on start, so nothing needs restoring.
-    const count = (data?.deck.count ?? 0) + (data?.claude.count ?? 0);
-    // A fresh Deck with sessions from Claude Code or Claude Desktop asks whether to list them; the count is in that question.
-    const askExternal = data?.claude.count > 0 && !data.settings;
-    const about = () => {
-      $('install').textContent = t(`setup.${operation}.action`);
-      $('retry').onclick = choose;
-      const found = [
-        count && !askExternal ? sessions(count) : '',
-        data?.groups ? t('setup.about.found-groups') : '',
-        data?.settings ? t('setup.about.found-settings') : '',
-      ].filter(Boolean);
-      if (found.length) {
-        let items = found[0];
-        if (found.length > 1) {
-          const last = found.pop();
-          const first = found.reduce((first, last) => t('setup.about.found-list-comma', { first, last }));
-          items = t('setup.about.found-list-and', { first, last });
-        }
-        $('found').hidden = false;
-        $('found').textContent = t('setup.about.found', { items });
+    // Components. Required ones are installed only when missing; the rest is up to the user.
+    const have = (id) => ({ claude: components.claude, node: components.node, webview: components.webview, frugal: components.plugins['frugal@frugal'] ?? null })[id]
+      ?? components.plugins[`${id}@claude-plugins-official`] ?? null;
+    const REQUIRED = ['deck', 'claude', 'node', 'webview', 'frugal'];
+    const RECOMMENDED = ['lsf', 'tasteskill', 'frontend-design', 'code-review', 'commit-commands', 'security-guidance'];
+    // lsf and tasteskill have no install source in this setup yet.
+    const UNAVAILABLE = new Set(['lsf', 'tasteskill']);
+    const OFFICIAL = new Set(['frontend-design', 'code-review', 'commit-commands', 'security-guidance']);
+    const wanted = Object.fromEntries(RECOMMENDED.map((id) => [id, false]));
+    wanted.opencode = !opencode.installed;
+    let recOpen = false;
+    const status = (id) => {
+      if (id === 'deck') {
+        if (!installed) return ['add', t('setup.status.will-install-v', { version })];
+        return installed.version === version ? ['add', t('setup.status.will-reinstall', { version })] : ['add', t('setup.status.will-update', { from: installed.version, to: version })];
       }
-      if (askExternal) {
-        const count = data.claude.count;
-        $('external-field').hidden = false;
-        $('external-label').textContent = tp('setup.about.external', count);
-      }
-      show('about', title());
-      $('subtitle').textContent = versionLine();
+      const current = id === 'opencode' ? null : have(id);
+      if (current !== null && current !== undefined) return ['inst', current ? t('setup.status.installed-v', { version: current }) : t('setup.status.installed')];
+      if (UNAVAILABLE.has(id)) return ['no', t('setup.status.unavailable')];
+      const locked = REQUIRED.includes(id);
+      return locked || wanted[id] ? ['add', t('setup.status.will-install')] : ['no', t('setup.status.not-selected')];
     };
-    // The language is asked only once; after that it changes in Settings.
-    if (data && !data.language) {
-      const language = $('language');
-      language.append(...languages.map((tag) => {
-        const name = new Intl.DisplayNames([tag], { type: 'language' }).of(tag);
-        return new Option(name[0].toLocaleUpperCase(tag) + name.slice(1), tag);
-      }));
-      language.value = currentLanguage();
-      $('language-field').hidden = false;
-      language.onchange = async () => {
-        language.disabled = $('continue').disabled = true;
-        try {
-          await setLanguage(language.value);
-          about();
-        } catch (error) {
-          language.value = currentLanguage();
-          $('subtitle').textContent = '';
-          show('failed', t('setup.error.language-change'), String(error));
-          $('retry').onclick = about;
-        } finally {
-          language.disabled = $('continue').disabled = false;
-        }
-      };
-    }
-    // An update stays where the installed copy is.
-    if (installed) {
-      $(`choice-${installed.mode === 'machine' ? 'user' : 'machine'}`).hidden = true;
-      $('form').elements.mode.value = installed.mode;
-    }
-    // The folder follows the mode until the user picks one; an update keeps the installed folder.
-    let picked = null;
-    const mode = () => $('form').elements.mode.value;
-    const folderNow = () => picked ?? folders[mode() === 'machine' ? 'machine' : 'user'];
-    const folderUpdate = () => {
-      $('folder-row').hidden = !!installed;
-      const folder = folderNow() ?? '';
-      $('folder-path').textContent = folder;
-      $('folder-path').title = folder;
-      const programFiles = (folders.programFiles ?? '').toLowerCase();
-      $('folder-warn').hidden = !!installed || mode() !== 'machine' || !programFiles || folder.toLowerCase().startsWith(programFiles + '\\');
+    const name = (id) => ({ deck: 'Frugal Deck', claude: 'Claude Code CLI', node: 'Node.js + npm', webview: 'WebView2 Runtime', frugal: 'frugal plugin', opencode: 'OpenCode', lsf: 'lsf-logo-geometry-system skill', tasteskill: 'tasteskill' })[id] ?? id;
+    const row = (id, locked) => {
+      const [kind, text] = status(id);
+      const done = kind === 'inst';
+      const box = locked
+        ? `<span class="lockbox"><input type="checkbox" checked disabled aria-label="${esc(name(id))}"><button type="button" class="lock" title="${esc(t('setup.lock'))}" aria-label="${esc(name(id))}: ${esc(t('setup.lock'))}"><svg class="icon" aria-hidden="true"><use href="#lock"/></svg></button></span>`
+        : `<input type="checkbox" data-pick="${id}" aria-label="${esc(name(id))}" ${wanted[id] || done ? 'checked' : ''} ${done || UNAVAILABLE.has(id) ? 'disabled' : ''}>`;
+      const badge = id === 'frugal' ? `<span class="badge">${esc(t('setup.badge.required'))}</span>` : OFFICIAL.has(id) ? `<span class="badge badge--ok">${esc(t('setup.badge.suggested'))}</span>` : '';
+      return `<div class="row">${box}<div><b>${esc(name(id))}</b>${badge}<small>${esc(t(`setup.comp.${id}`))}</small></div><span class="st st--${kind}">${esc(text)}</span></div>`;
     };
-    $('form').onchange = folderUpdate;
-    $('folder-change').onclick = async () => { picked = (await invoke('pick_folder')) ?? picked; folderUpdate(); };
-    folderUpdate();
-    // Offered unless OpenCode already delegates; checked only when it is missing.
-    $('opencode-field').hidden = opencode.installed && opencode.accounts;
-    $('opencode').checked = !opencode.installed;
-    $('continue').onclick = choose;
-    about();
+    const wantsInstall = (id) => status(id)[0] === 'add';
+    const paintComponents = () => {
+      const all = [...REQUIRED, ...(opencode.installed && opencode.accounts ? [] : ['opencode']), ...RECOMMENDED];
+      const already = all.filter((id) => status(id)[0] === 'inst').length;
+      const toInstall = all.filter(wantsInstall).length;
+      const picks = RECOMMENDED.filter((id) => wanted[id] && !UNAVAILABLE.has(id) && !have(id)).length;
+      $('summary').innerHTML = [[already, 'setup.sum.installed'], [toInstall, 'setup.sum.to-install'], [picks, 'setup.sum.recommended']].map(([n, key]) => `<div><b>${n}</b><span>${esc(t(key))}</span></div>`).join('');
+      $('list-required').innerHTML = REQUIRED.map((id) => row(id, true)).join('');
+      $('optional-group').hidden = opencode.installed && opencode.accounts;
+      $('list-optional').innerHTML = row('opencode', false);
+      $('list-recommended').innerHTML = RECOMMENDED.map((id) => row(id, false)).join('');
+      $('list-recommended').hidden = !recOpen;
+      $('rec-toggle').textContent = t(recOpen ? 'setup.rec.hide' : 'setup.rec.show');
+      $('rec-toggle').setAttribute('aria-expanded', recOpen);
+      $('rec-count').textContent = t('setup.rec.count', { picked: RECOMMENDED.filter((id) => wanted[id] || (have(id) && !UNAVAILABLE.has(id))).length, total: RECOMMENDED.length });
+      $('foot-note').textContent = '';
+    };
+    $('rec-toggle').onclick = () => { recOpen = !recOpen; paintComponents(); };
+    document.addEventListener('change', (event) => {
+      const id = event.target.dataset?.pick;
+      if (id) { wanted[id] = event.target.checked; paintComponents(); }
+    });
+    const goComponents = () => {
+      show('components', t('setup.components.title'));
+      $('subtitle').textContent = t('setup.components.subtitle');
+      $('offline').hidden = navigator.onLine;
+      $('next').textContent = t(`setup.${operation}.action`);
+      paintComponents();
+    };
 
-    $('clean-back').onclick = choose;
-
-    // A failure here leaves the install done and shows a warning row instead.
+    // Install: each task runs once; "Try again" resumes at the one that failed.
+    let tasks = [], at = 0;
+    const paint = (failed = false) => {
+      $('tasks').innerHTML = tasks.map((task, i) => `<li class="${i < at ? 'ok' : i === at ? (failed ? 'bad' : 'run') : ''}">${esc(task.text)}</li>`).join('');
+      $('bar').firstElementChild.style.setProperty('--p', at / tasks.length);
+      $('bar').classList.toggle('bar--fail', failed);
+      $('bar').setAttribute('aria-valuenow', Math.round(at / tasks.length * 100));
+    };
+    const buildTasks = (actions) => {
+      const list = [];
+      if (actions.length) list.push({ id: 'clean', text: t('setup.task.clean') });
+      for (const id of ['node', 'claude', 'frugal']) if (wantsInstall(id)) list.push({ id, text: t('setup.task.install', { name: name(id) }) });
+      for (const id of RECOMMENDED) if (wanted[id] && wantsInstall(id) && !UNAVAILABLE.has(id)) list.push({ id, text: t('setup.task.install', { name: name(id) }) });
+      if (!$('optional-group').hidden && wanted.opencode && wantsInstall('opencode')) list.push({ id: 'opencode', text: t('setup.task.opencode') });
+      list.push({ id: 'settings', text: t('setup.task.settings') });
+      list.push({ id: 'deck', text: mode === 'machine' && !installed ? t('setup.task.deck-all') : t('setup.task.deck') });
+      return list;
+    };
+    const notes = [];
+    let open = true, finished = new Set();
     const setupOpencode = async () => {
-      $('subtitle').textContent = t('setup.opencode.progress');
       try {
         const { added, accounts } = await invoke('install_opencode');
         if (!accounts) throw t('setup.opencode.no-models');
-        return added.length ? [t('setup.opencode.added', { accounts: added.join(', ') })] : [];
+        if (added.length) notes.push(t('setup.opencode.added', { accounts: added.join(', ') }));
       } catch (error) {
         $('opencode-warn').textContent = t('setup.opencode.failed', { error });
         $('opencode-warn').hidden = false;
-        return [];
       }
     };
-    const install = async (actions = []) => {
-      const open = $('open').checked;
-      const withOpencode = !$('opencode-field').hidden && $('opencode').checked;
-      show('installing', installed ? t('setup.update.progress') : t('setup.install.progress'));
-      if (actions.length) $('subtitle').textContent = t('setup.clean.backing-up');
-      const cleanLines = await consolidate(actions);
-      $('subtitle').textContent = t('setup.install.permission');
-      try {
-        if (data && !data.language) await invoke('set_ui', { key: 'language', value: $('language').value });
+    const perform = async (id) => {
+      if (id === 'clean') {
+        try {
+          const { zip, errors } = await invoke('consolidate', { actions: cleanActions });
+          if (zip) { notes.push(t('setup.backup-location', { path: zip })); revealPath = zip; }
+          if (errors.length) notes.push(t('setup.clean.errors', { errors: errors.join('\n') }));
+        } catch (error) { notes.push(t('setup.error.clean', { error })); }
+      } else if (id === 'opencode') await setupOpencode();
+      else if (id === 'settings') {
+        if (!languageKnown) await invoke('set_ui', { key: 'language', value: language() });
         if (!$('external-field').hidden && !$('external').checked) await invoke('set_ui', { key: 'showExternal', value: 'false' });
-        await invoke('install', { everyone: mode() === 'machine', open, folder: installed ? null : folderNow() });
-        const opencodeLines = withOpencode ? await setupOpencode() : [];
-        show('done', t('setup.install.done'), [open ? t('setup.install.opening') : t('setup.install.start-menu'), ...cleanLines, ...opencodeLines].join('\n\n'));
-        // The Deck is already starting, so the setup steps aside.
-        if (open && !cleanLines.length && $('opencode-warn').hidden) setTimeout(quit, 1500);
-      } catch (error) {
-        show('failed', t('setup.error.install'), [String(error), ...cleanLines].join('\n\n'));
-      }
-      $('subtitle').textContent = t('setup.version', { version });
+      } else if (id === 'deck') await invoke('install', { everyone: mode === 'machine', open, folder: installed ? null : folderNow() });
+      else await invoke('install_component', { id });
     };
-    $('clean-skip').onclick = () => install();
-    $('clean-apply').onclick = () => install(pickedActions());
-    $('form').onsubmit = async (event) => {
-      event.preventDefault();
-      const button = $('install');
-      if (button.disabled) return;
-      button.disabled = true;
+    const runInstall = async () => {
+      open = $('open').checked;
+      show('installing', installed ? t('setup.update.progress') : t('setup.install.progress'));
+      $('busy').textContent = t(installed ? 'setup.busy.updating' : 'setup.busy.installing');
+      $('foot-note').textContent = t('setup.progress.keep-open');
+      paint();
+      for (; at < tasks.length; at++) {
+        paint();
+        $('subtitle').textContent = t('setup.progress.step', { n: at + 1, total: tasks.length });
+        try {
+          await perform(tasks[at].id);
+        } catch (error) {
+          paint(true);
+          show('failed', t('setup.failed.title'), String(error));
+          $('foot-note').textContent = '';
+          $('bad-back').hidden = false; $('bad-back').textContent = t('setup.failed.back');
+          $('bad-back').onclick = goComponents;
+          // A refused administrator prompt: install for this user only instead.
+          const refused = tasks[at].id === 'deck' && mode === 'machine' && !installed;
+          $('alt').hidden = !refused;
+          $('alt').textContent = t('setup.failed.just-me');
+          $('alt').onclick = () => { $('form').elements.mode.value = 'user'; picked = null; folderUpdate(); tasks = buildTasks(cleanActions); at = tasks.length - 1; runInstall(); };
+          $('retry').onclick = runInstall;
+          $('retry').textContent = t('setup.retry');
+          return;
+        }
+      }
+      at = tasks.length;
+      paint();
+      const kept = [open ? t('setup.install.opening') : t('setup.install.start-menu'), ...notes];
+      show('done', installed ? t('setup.done.title-update') : t('setup.install.done'), kept.join('\n\n'));
+      $('subtitle').textContent = t('setup.version', { version });
+      const installedNow = tasks.filter((task) => !['clean', 'settings'].includes(task.id)).length;
+      const inPlace = [...REQUIRED, ...RECOMMENDED].filter((id) => status(id)[0] === 'inst').length;
+      $('summary-done').hidden = false;
+      $('summary-done').innerHTML = [[version, 'setup.done.deck'], [installedNow, 'setup.done.installed'], [inPlace, 'setup.done.in-place']].map(([n, key]) => `<div><b>${esc(n)}</b><span>${esc(t(key))}</span></div>`).join('');
+      // The Deck is already starting, so the setup steps aside.
+      if (open && !notes.length && $('opencode-warn').hidden) setTimeout(quit, 1500);
+    };
+    const startInstall = () => { tasks = buildTasks(cleanActions); at = 0; notes.length = 0; $('opencode-warn').hidden = true; runInstall(); };
+    $('reveal').onclick = () => invoke('reveal', { path: revealPath });
+
+    // Navigation.
+    const toClean = async () => {
+      $('next').disabled = true;
       try {
-        if (!await scan()) await install();
+        if (!cleanSeen) { hasClean = await scan(); cleanSeen = true; }
+        hasClean ? goClean() : goComponents();
       } catch (error) {
         show('failed', t('setup.error.inventory'), String(error));
-        $('subtitle').textContent = '';
-      } finally {
-        button.disabled = false;
-      }
+        $('retry').onclick = goLocation;
+      } finally { $('next').disabled = false; }
     };
+    const withActions = (actions) => { cleanActions = actions; goComponents(); };
+    $('next').onclick = async () => {
+      const view = document.body.dataset.view;
+      if (view === 'language') goWelcome();
+      else if (view === 'welcome') goLocation();
+      else if (view === 'location') toClean();
+      else if (view === 'clean') {
+        const actions = pickedActions();
+        const removing = choices.filter(({ item, select }) => item.kind === 'sessions' && select.value === 'remove').length;
+        if (removing && !await ask(t('setup.confirm.sessions-title'), t('setup.confirm.sessions-text', { count: removing }), t('setup.confirm.back'), t('setup.confirm.remove'))) return;
+        withActions(actions);
+      } else if (view === 'components') startInstall();
+    };
+    $('skip').onclick = () => withActions([]);
+    $('back').onclick = () => {
+      const view = document.body.dataset.view;
+      if (view === 'welcome') goLanguage();
+      else if (view === 'location') goWelcome();
+      else if (view === 'clean') goLocation();
+      else if (view === 'components') hasClean ? goClean() : goLocation();
+    };
+    $('retry').onclick = goLocation;
+    languageKnown ? goWelcome() : goLanguage();
   }
 </script>
 </body>

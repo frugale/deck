@@ -158,6 +158,7 @@ async fn info() -> Value {
         "data": home.as_ref().map(|h| data(h)),
         "folders": folders(),
         "consolidation": home.as_ref().is_some_and(|h| consolidation_file(h).is_file()),
+        "components": components(home.as_deref()),
         "opencode": {
             "installed": find_cli("opencode").is_some(),
             "accounts": home.as_ref().is_some_and(|h| frugal_accounts(h).iter().any(|a| a["kind"] == "opencode")),
@@ -175,6 +176,111 @@ fn find_cli(name: &str) -> Option<PathBuf> {
 
 fn frugal_accounts(home: &Path) -> Vec<Value> {
     read_json(&home.join(".frugal/accounts.json")).and_then(|data| data["accounts"].as_array().cloned()).unwrap_or_default()
+}
+
+// The first line of `<tool> --version` as a bare version ("v24.1.0" and "2.1.5 (Claude Code)" both give the number).
+fn version_of(tool: &Path) -> Option<String> {
+    let mut child = Command::new(tool).arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(NO_WINDOW).spawn().ok()?;
+    let start = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().ok()? { break status; }
+        if start.elapsed() > Duration::from_secs(10) { let _ = child.kill(); return None; }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut child.stdout.take()?, &mut text).ok()?;
+    let version = text.lines().next()?.split_whitespace().next()?.trim_start_matches('v').to_owned();
+    (status.success() && !version.is_empty()).then_some(version)
+}
+
+// Same places as the Deck's chat.rs find_claude: PATH, then the native installer's folder; the npm shim covers a PATH this process predates.
+fn claude_cli() -> Option<PathBuf> {
+    find_cli("claude").or_else(|| {
+        let native = PathBuf::from(std::env::var_os("USERPROFILE")?).join(r".local\bin\claude.exe");
+        let npm = PathBuf::from(std::env::var_os("APPDATA")?).join(r"npm\claude.cmd");
+        [native, npm].into_iter().find(|path| path.is_file())
+    })
+}
+
+fn store_dir(home: &Path) -> PathBuf {
+    home.join(".frugal-deck").join("store")
+}
+
+// Plugin id -> installed version in the Deck's store (what the Deck's plugin store installs into).
+fn store_plugins(home: &Path) -> Value {
+    let installed = read_json(&store_dir(home).join("plugins/installed_plugins.json")).unwrap_or_else(|| json!({}));
+    let plugins = installed["plugins"].as_object().into_iter().flatten().filter(|(_, entries)| entries.as_array().is_some_and(|list| !list.is_empty()));
+    Value::Object(plugins.map(|(id, entries)| (id.clone(), entries[0]["version"].clone())).collect())
+}
+
+// What is already on this PC, with versions: null when missing.
+fn components(home: Option<&Path>) -> Value {
+    let node = find_cli("node").zip(find_cli("npm")).and_then(|(node, _)| version_of(&node));
+    json!({
+        "claude": claude_cli().and_then(|claude| version_of(&claude)),
+        "node": node,
+        "webview": tauri::webview_version().ok(),
+        "plugins": home.map(store_plugins).unwrap_or_else(|| json!({})),
+    })
+}
+
+// frugal, and Anthropic's official plugins: (plugin id, marketplace name, marketplace source) as the Deck's plugin store adds them (update.rs FRUGAL_REPO).
+fn plugin_source(id: &str) -> Option<(String, &'static str, &'static str)> {
+    match id {
+        "frugal" => Some(("frugal@frugal".into(), "frugal", "frugal-hq/frugal")),
+        "frontend-design" | "code-review" | "commit-commands" | "security-guidance" => Some((format!("{id}@claude-plugins-official"), "claude-plugins-official", "anthropics/claude-plugins-official")),
+        _ => None,
+    }
+}
+
+fn add_to_path(dir: PathBuf) {
+    let mut paths: Vec<PathBuf> = std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect()).unwrap_or_default();
+    if paths.contains(&dir) { return; }
+    paths.insert(0, dir);
+    if let Ok(path) = std::env::join_paths(paths) { std::env::set_var("PATH", path); }
+}
+
+fn install_node() -> Result<(), String> {
+    if find_cli("node").is_some() && find_cli("npm").is_some() { return Ok(()); }
+    let winget = find_cli("winget").ok_or_else(|| i18n::t("setup.error.no-winget", &[]))?;
+    logged(Command::new(winget).args(["install", "--id", "OpenJS.NodeJS.LTS", "-e", "--silent", "--accept-package-agreements", "--accept-source-agreements"]), Duration::from_secs(900))?;
+    // A running process keeps the PATH it started with, and the later steps need npm.
+    if let Some(dir) = std::env::var_os("ProgramFiles") { add_to_path(PathBuf::from(dir).join("nodejs")); }
+    find_cli("npm").map(|_| ()).ok_or_else(|| i18n::t("error.install-node-first", &[]))
+}
+
+fn install_claude() -> Result<(), String> {
+    if claude_cli().is_some() { return Ok(()); }
+    let npm = find_cli("npm").ok_or_else(|| i18n::t("error.install-node-first", &[]))?;
+    logged(Command::new(npm).args(["install", "-g", "@anthropic-ai/claude-code"]), Duration::from_secs(600))?;
+    if let Some(dir) = std::env::var_os("APPDATA") { add_to_path(PathBuf::from(dir).join("npm")); }
+    Ok(())
+}
+
+// Installs into the Deck's store like its plugin store does: `claude plugin install` with the store as the config folder.
+fn install_plugin(id: &str) -> Result<(), String> {
+    let (plugin, market, source) = plugin_source(id).ok_or_else(|| i18n::t("setup.error.unknown-component", &[]))?;
+    let home = home()?;
+    if store_plugins(&home).get(&plugin).is_some() { return Ok(()); }
+    let claude = claude_cli().ok_or_else(|| i18n::t("error.no-claude", &[]))?;
+    let store = store_dir(&home);
+    std::fs::create_dir_all(&store).map_err(|error| error.to_string())?;
+    let step = |args: &[&str]| logged(Command::new(&claude).args(args).env("CLAUDE_CONFIG_DIR", &store).current_dir(&home), Duration::from_secs(300));
+    let known = read_json(&store.join("plugins/known_marketplaces.json")).is_some_and(|known| known.get(market).is_some());
+    if !known { step(&["plugin", "marketplace", "add", source])?; }
+    step(&["plugin", "install", &plugin]).map(|_| ())
+}
+
+// One piece of the Components step; the window calls these in order and shows each as a task.
+#[tauri::command]
+async fn install_component(id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || match id.as_str() {
+        "node" => install_node(),
+        "claude" => install_claude(),
+        id => install_plugin(id),
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 // Models that may train on data; frugal blocks them unless training is turned on (server.py TRAINING_MODELS).
@@ -365,12 +471,12 @@ async fn uninstall(app: AppHandle, deck: bool, claude: bool, groups: bool, setti
         let _ = Command::new(system32("taskkill.exe")).args(["/F", "/T", "/IM", "frugal-deck.exe"]).creation_flags(NO_WINDOW).status();
         std::thread::sleep(Duration::from_millis(500));
 
-        if restore { restore_config()?; }
-
-        let ids = deck_ids(&home);
-        let doomed: Vec<PathBuf> = sessions(&home).into_iter()
-            .filter(|(id, _)| if ids.contains(id) { deck } else { claude })
-            .flat_map(|(_, paths)| paths).collect();
+        // The sessions to delete, as they are now: the backup below must hold the current configuration, not a restored one.
+        let to_delete = |home: &Path| -> Vec<PathBuf> {
+            let ids = deck_ids(home);
+            sessions(home).into_iter().filter(|(id, _)| if ids.contains(id) { deck } else { claude }).flat_map(|(_, paths)| paths).collect()
+        };
+        let mut doomed = to_delete(&home);
 
         let mut saved = None;
         if backup {
@@ -408,8 +514,19 @@ async fn uninstall(app: AppHandle, deck: bool, claude: bool, groups: bool, setti
             }
         }
 
-        step("data");
+        // Last before the data goes: the backup is saved and the program is removed, so nothing that can stop the uninstall is left.
+        // A failure here is reported with the rest, since the program is already gone and running this again could not finish it.
         let mut errors = Vec::new();
+        if restore {
+            step("restore");
+            match restore_config() {
+                // Restoring can bring back sessions Import and clean had removed; the ones picked for deletion still go.
+                Ok(()) => doomed = to_delete(&home),
+                Err(error) => errors.push(error),
+            }
+        }
+
+        step("data");
         for path in &doomed { remove(path, &mut errors); }
         // Project folders left empty go too; a project's memory/ or other files keep it.
         for dir in claude_dirs(&home) {
@@ -478,7 +595,7 @@ fn main() {
         .setup(move |app| {
             WebviewWindowBuilder::new(app, "setup", WebviewUrl::default())
                 .title(window_title(uninstalling))
-                .inner_size(600.0, 560.0)
+                .inner_size(920.0, 640.0)
                 .resizable(false)
                 .maximizable(false)
                 .decorations(false)
@@ -488,7 +605,7 @@ fn main() {
                 .build()?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![info, consolidation::inventory, consolidation::consolidate, consolidation::restore, set_language, set_ui, pick_folder, install, install_opencode, uninstall_command, reveal, quit])
+        .invoke_handler(tauri::generate_handler![info, consolidation::inventory, consolidation::consolidate, consolidation::restore, set_language, set_ui, pick_folder, install, install_component, install_opencode, uninstall_command, reveal, quit])
         .run(tauri::generate_context!())
         .expect("Frugal Deck Setup failed to start");
 }
