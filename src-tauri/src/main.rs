@@ -20,6 +20,7 @@ mod organizer;
 mod plugins;
 mod os;
 mod procs;
+mod projects_move;
 mod rec_windows;
 mod recorder;
 mod rules;
@@ -263,13 +264,20 @@ fn main() {
             index::sessions_get,
             index::sessions_all,
             index::record_folder_move,
+            projects_move::projects_move,
             index::import_sessions,
             index::sessions_search,
             index::sessions_find,
             index::sessions_organize,
             index::sessions_set_group,
+            index::sessions_set_title,
             index::sessions_set_workspace,
             index::workspaces_set_parent,
+            index::groups_set_parent,
+            index::projects_meta_set,
+            index::projects_convert,
+            index::projects_snapshot,
+            index::projects_restore,
             index::workspaces_rename,
             index::workspaces_delete,
             index::groups_rename,

@@ -446,7 +446,7 @@ fn portable_database(bytes: &[u8], home: &Path, importing: bool) -> Result<Vec<u
     let mut snapshot = open_snapshot(bytes)?;
     let home = home.to_string_lossy().replace('\\', "/");
     let transaction = snapshot.transaction()?;
-    for (table, column) in [("sessions", "file"), ("sessions", "cwd"), ("group_workspace", "workspace"), ("workspace_parent", "name"), ("workspace_parent", "parent")] {
+    for (table, column) in [("sessions", "file"), ("sessions", "cwd"), ("group_workspace", "workspace"), ("workspace_parent", "name"), ("workspace_parent", "parent"), ("project_meta", "folder")] {
         let exists: bool = transaction.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?)", [table], |row| row.get(0),
         )?;

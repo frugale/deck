@@ -1244,7 +1244,7 @@ fn valid_usd(s: &str) -> bool { !s.starts_with(['-', '+']) && s.parse::<f64>().i
 fn valid_period(s: &str) -> bool { matches!(s, "day" | "week" | "month" | "quarter" | "year") }
 fn valid_limit(rest: &[String]) -> bool { match rest { [] => true, [flag, usd, period] => flag == "--limit" && valid_usd(usd) && valid_period(period), _ => false } }
 
-fn frugal_plugin_root(app: &AppHandle) -> Result<PathBuf> {
+pub(crate) fn frugal_plugin_root(app: &AppHandle) -> Result<PathBuf> {
     let accounts = app.state::<Mutex<Accounts>>();
     let a = accounts.lock().unwrap();
     a.chat_frugal_dir(&a.primary()).ok_or_else(|| crate::i18n::t("error.install-frugal-first", &[]).into())

@@ -3,13 +3,13 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use rusqlite::{named_params, params, Connection, OptionalExtension, TransactionBehavior};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use notify::{RecursiveMode, Watcher};
@@ -253,12 +253,15 @@ fn all(db: &Connection, sql: &str, params: impl rusqlite::Params) -> rusqlite::R
 pub fn open_index(file: &str) -> Result<Connection> {
     if let Some(parent) = Path::new(file).parent().filter(|p| !p.as_os_str().is_empty()) { fs::create_dir_all(parent)?; }
     let mut db = Connection::open(file)?;
-    // Another instance may hold deck.db: rusqlite already waits 5 s for its lock; WAL lets readers run beside a writer.
+    // Another connection may hold deck.db: rusqlite already waits 5 s for its lock; WAL lets readers run beside a writer.
+    // Transactions take the write lock at BEGIN: a deferred one that reads and then writes fails at once with SQLITE_BUSY_SNAPSHOT
+    // when another connection committed in between, without waiting.
+    db.set_transaction_behavior(TransactionBehavior::Immediate);
     db.query_row("PRAGMA journal_mode = WAL", [], |r| r.get::<_, String>(0))?;
-    if db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? >= 8 { return Ok(db); }
+    if db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? >= 10 { return Ok(db); }
     let schema = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version = schema.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?;
-    if version >= 8 {
+    if version >= 10 {
         schema.commit()?;
         return Ok(db);
     }
@@ -337,7 +340,17 @@ pub fn open_index(file: &str) -> Result<Connection> {
     if version >= 3 && version < 7 { schema.execute_batch("UPDATE sessions SET mtime = NULL")?; }
     schema.execute_batch("CREATE TABLE IF NOT EXISTS folder_moves (old TEXT PRIMARY KEY, new TEXT NOT NULL, at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS folder_moves_offset (id INTEGER PRIMARY KEY CHECK(id = 1), offset INTEGER NOT NULL);
-        PRAGMA user_version = 8")?;
+        CREATE TABLE IF NOT EXISTS group_parent (name TEXT PRIMARY KEY COLLATE NOCASE, parent TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS project_meta (
+            kind TEXT NOT NULL CHECK(kind IN ('workspace','group','chat')),
+            name TEXT NOT NULL COLLATE NOCASE,
+            description TEXT NOT NULL DEFAULT '',
+            folder TEXT,
+            position INTEGER,
+            PRIMARY KEY(kind, name)
+        );
+        CREATE TABLE IF NOT EXISTS session_title (session_id TEXT PRIMARY KEY, title TEXT NOT NULL);
+        PRAGMA user_version = 10")?;
     schema.commit()?;
     Ok(db)
 }
@@ -593,30 +606,34 @@ fn remove_session(db: &Connection, file: &str, text_rows: Option<&[i64]>) -> Res
     Ok(())
 }
 
-pub fn scan(db: &Connection, roots: &[String], mut on_batch: impl FnMut(usize, usize)) -> Result<bool> {
+pub fn scan(db: &Connection, roots: &[String], on_batch: impl FnMut(usize, usize)) -> Result<bool> {
+    scan_serving(db, roots, on_batch, None)
+}
+
+const SERVE_EVERY: Duration = Duration::from_millis(200);
+// SQLite's lock is not fair: without a gap the scan takes it again before another connection's busy handler retries.
+const YIELD: Duration = Duration::from_millis(30);
+
+// `between` runs with no transaction open, so other writes to the index do not wait for the whole scan.
+fn scan_serving(db: &Connection, roots: &[String], mut on_batch: impl FnMut(usize, usize), mut between: Option<&mut dyn FnMut()>) -> Result<bool> {
     let mut known = db.prepare("SELECT id, file, size, mtime FROM sessions")?;
     let known: HashMap<String, (String, i64, Option<i64>)> = known.query_map([], |row| {
         Ok((row.get(0)?, (row.get(1)?, row.get(2)?, row.get(3)?)))
     })?.collect::<rusqlite::Result<_>>()?;
-    // FTS does not index its session_id column. During migration, read the row IDs once.
-    let text_rows = if known.values().any(|(_, _, mtime)| mtime.is_none()) {
-        let mut rows = HashMap::<String, Vec<i64>>::new();
-        let mut query = db.prepare("SELECT session_id, rowid FROM session_text")?;
-        for row in query.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? {
-            let (id, rowid) = row?;
-            rows.entry(id).or_default().push(rowid);
-        }
-        Some(rows)
-    } else { None };
-    let text_rows_of = |id: &str| text_rows.as_ref().map(|rows| rows.get(id).map(Vec::as_slice).unwrap_or_default());
     let mut seen = HashMap::new();
     let mut files: Vec<(String, fs::DirEntry)> = Vec::new();
+    if let Some(serve) = between.as_mut() { serve(); }
+    let mut served = Instant::now();
     for root in roots.iter().filter(|r| Path::new(r).exists()) {
         for project in fs::read_dir(root)? {
             let project = project?;
             if !project.file_type()?.is_dir() { continue; }
             for entry in fs::read_dir(project.path())? {
                 let entry = entry?;
+                if let Some(serve) = between.as_mut().filter(|_| served.elapsed() >= SERVE_EVERY) {
+                    serve();
+                    served = Instant::now();
+                }
                 let file = entry.path().to_string_lossy().into_owned();
                 if !entry.file_type()?.is_file() || !(file.ends_with(".jsonl") || archive::is_copy(&file)) { continue; }
                 let id = session_id(&file);
@@ -633,9 +650,38 @@ pub fn scan(db: &Connection, roots: &[String], mut on_batch: impl FnMut(usize, u
             }
         }
     }
+    // FTS does not index its session_id column: deleting by it reads the whole table (0.1 s a session on a 225 MB deck.db).
+    // A migration or a removal reads the row IDs once and deletes by rowid.
+    let text_rows = if known.iter().any(|(id, (_, _, mtime))| mtime.is_none() || !seen.contains_key(id)) {
+        let mut rows = HashMap::<String, Vec<i64>>::new();
+        let mut after = i64::MIN;
+        loop {
+            let mut more = false;
+            // The statement is closed before serving, and the next one resumes after the last row read.
+            {
+                let mut query = db.prepare_cached("SELECT session_id, rowid FROM session_text WHERE rowid > ? ORDER BY rowid")?;
+                let mut found = query.query([after])?;
+                while let Some(row) = found.next()? {
+                    after = row.get(1)?;
+                    rows.entry(row.get(0)?).or_default().push(after);
+                    if between.is_some() && served.elapsed() >= SERVE_EVERY {
+                        more = true;
+                        break;
+                    }
+                }
+            }
+            if !more { break; }
+            if let Some(serve) = between.as_mut() { serve(); }
+            served = Instant::now();
+        }
+        Some(rows)
+    } else { None };
+    let text_rows_of = |id: &str| text_rows.as_ref().map(|rows| rows.get(id).map(Vec::as_slice).unwrap_or_default());
     let total = files.len();
     on_batch(0, total);
     let mut changed = false;
+    if let Some(serve) = between.as_mut() { serve(); }
+    served = Instant::now();
     let mut tx = db.unchecked_transaction()?;
     for (i, (file, entry)) in files.into_iter().enumerate() {
         if let Ok((size, mtime)) = entry.metadata().and_then(|metadata| Ok((metadata.len(), modified(&metadata)?))) {
@@ -644,6 +690,14 @@ pub fn scan(db: &Connection, roots: &[String], mut on_batch: impl FnMut(usize, u
                 path == &file && u64::try_from(*old_size).ok() == Some(size) && *old_mtime == Some(mtime)
             });
             if !same {
+                // A slow transcript must not start on a budget the files before it already spent.
+                if let Some(serve) = between.as_mut().filter(|_| served.elapsed() >= SERVE_EVERY) {
+                    tx.commit()?;
+                    serve();
+                    thread::sleep(YIELD);
+                    served = Instant::now();
+                    tx = db.unchecked_transaction()?;
+                }
                 // The directory entry of a hard link can lag behind the file, so ask the file itself.
                 let (size, mtime) = fs::metadata(&file).and_then(|metadata| Ok((metadata.len(), modified(&metadata)?))).unwrap_or((size, mtime));
                 match sync_transcript(&tx, &file, size, mtime, None, text_rows_of(&id)) {
@@ -654,9 +708,15 @@ pub fn scan(db: &Connection, roots: &[String], mut on_batch: impl FnMut(usize, u
             }
         }
         let done = i + 1;
-        if done.is_multiple_of(BATCH) {
+        let batch = done.is_multiple_of(BATCH);
+        if batch || (between.is_some() && served.elapsed() >= SERVE_EVERY) {
             tx.commit()?;
-            on_batch(done, total);
+            if batch { on_batch(done, total); }
+            if let Some(serve) = between.as_mut() {
+                serve();
+                thread::sleep(YIELD);
+                served = Instant::now();
+            }
             tx = db.unchecked_transaction()?;
         }
     }
@@ -664,6 +724,14 @@ pub fn scan(db: &Connection, roots: &[String], mut on_batch: impl FnMut(usize, u
         if !seen.contains_key(&id) {
             remove_session(&tx, &file, text_rows_of(&id))?;
             changed = true;
+            // Each session is removed whole, so a commit here leaves only whole sessions for the next scan.
+            if let Some(serve) = between.as_mut().filter(|_| served.elapsed() >= SERVE_EVERY) {
+                tx.commit()?;
+                serve();
+                thread::sleep(YIELD);
+                served = Instant::now();
+                tx = db.unchecked_transaction()?;
+            }
         }
     }
     tx.commit()?;
@@ -1031,7 +1099,7 @@ impl FolderMove {
     }
 }
 
-fn project_slug(cwd: &Path) -> String {
+pub(crate) fn project_slug(cwd: &Path) -> String {
     cwd.to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
 }
 
@@ -1289,10 +1357,10 @@ pub fn list_index(db: &Connection) -> Result<Value> {
     let temp = folder_key(&std::env::temp_dir());
     let mut folders = HashMap::new();
     let mut sessions = Vec::new();
-    for mut row in all(db, r#"SELECT id, file, cwd, COALESCE(NULLIF(custom_title, ''), NULLIF(a.title, ''), NULLIF(ai_title, ''), first_prompt, 'Untitled') AS title, last_at AS lastAt, started_at AS startedAt, turns, COALESCE(pinned, 0) AS pinned, space, COALESCE(tags, '[]') AS tags,
-      CASE WHEN g.name = '' THEN NULL ELSE COALESCE(g.name, a.topic) END AS topic, NULLIF(g.name, '') AS userGroup, COALESCE(g.name = '', 0) AS noGroup, a.title AS autoTitle, NULLIF(custom_title, '') AS customTitle, NULLIF(ai_title, '') AS aiTitle, first_prompt AS firstPrompt, summary, code_title AS codeTitle, ar.at AS archivedAt,
+    for mut row in all(db, r#"SELECT id, file, cwd, COALESCE(st.title, NULLIF(custom_title, ''), NULLIF(a.title, ''), NULLIF(ai_title, ''), first_prompt, 'Untitled') AS title, st.title AS deckTitle, last_at AS lastAt, started_at AS startedAt, turns, COALESCE(pinned, 0) AS pinned, space, COALESCE(tags, '[]') AS tags,
+      CASE WHEN g.name = '' THEN NULL ELSE COALESCE(g.name, a.topic) END AS topic, NULLIF(g.name, '') AS userGroup, COALESCE(g.name = '', 0) AS noGroup, a.title AS autoTitle, COALESCE(st.title, NULLIF(custom_title, '')) AS customTitle, NULLIF(ai_title, '') AS aiTitle, first_prompt AS firstPrompt, summary, code_title AS codeTitle, ar.at AS archivedAt,
       EXISTS(SELECT 1 FROM deck_sessions d WHERE d.id = sessions.id) AS deck
-    FROM sessions LEFT JOIN session_org o ON o.session_id = id LEFT JOIN session_auto a ON a.session_id = id LEFT JOIN session_group g ON g.session_id = id LEFT JOIN session_archived ar ON ar.session_id = id
+    FROM sessions LEFT JOIN session_org o ON o.session_id = id LEFT JOIN session_auto a ON a.session_id = id LEFT JOIN session_group g ON g.session_id = id LEFT JOIN session_archived ar ON ar.session_id = id LEFT JOIN session_title st ON st.session_id = id
     WHERE turns > 0 AND cwd IS NOT NULL AND last_at IS NOT NULL AND COALESCE(entrypoint, '') <> 'sdk-cli'
     ORDER BY last_at DESC"#, [])? {
         let cwd = row["cwd"].as_str().unwrap();
@@ -1350,9 +1418,18 @@ pub fn list_index(db: &Connection) -> Result<Value> {
         .map(|r| (r["name"].as_str().unwrap().to_owned(), r["workspace"].clone())).collect();
     let workspace_parents: serde_json::Map<_, _> = all(db, "SELECT name, parent FROM workspace_parent", [])?.into_iter()
         .map(|r| (r["name"].as_str().unwrap().to_owned(), r["parent"].clone())).collect();
+    let group_parents: serde_json::Map<_, _> = all(db, "SELECT name, parent FROM group_parent", [])?.into_iter()
+        .map(|r| (r["name"].as_str().unwrap().to_owned(), r["parent"].clone())).collect();
+    let mut project_meta = json!({"workspace": {}, "group": {}, "chat": {}});
+    for row in all(db, "SELECT kind, name, description, folder, position FROM project_meta", [])? {
+        let (kind, name) = (row["kind"].as_str().unwrap(), row["name"].as_str().unwrap());
+        project_meta[kind][name] = if kind == "chat" { json!({"description": row["description"]}) }
+            else { json!({"description": row["description"], "folder": row["folder"], "position": row["position"]}) };
+    }
     let model_workspaces: i64 = db.query_row("SELECT COUNT(*) AS n FROM group_workspace WHERE origin = 'model'", [], |r| r.get(0))?;
     let model_joins: i64 = db.query_row("SELECT COUNT(*) AS n FROM session_links WHERE origin = 'model'", [], |r| r.get(0))?;
-    let mut index = json!({"workspaces": workspaces, "workspaceParents": workspace_parents, "modelWorkspaces": model_workspaces,
+    let mut index = json!({"workspaces": workspaces, "workspaceParents": workspace_parents, "groupParents": group_parents,
+        "projectMeta": project_meta, "modelWorkspaces": model_workspaces,
         "ambiguous": unresolved, "modelJoins": model_joins});
     let mut icons = json!({"workspace": {}, "group": {}});
     for row in all(db, "SELECT kind, name, icon FROM sidebar_icon", [])? {
@@ -1487,7 +1564,7 @@ fn is_uuid(id: &str) -> bool {
 
 pub fn save_group(db: &Connection, id: &str, name: Option<&str>) -> Result<bool> {
     let clean = trim(name.unwrap_or(""));
-    if !is_uuid(id) || clean.encode_utf16().count() > 40 { return Ok(false); }
+    if !is_uuid(id) || clean.encode_utf16().count() > 500 { return Ok(false); }
     db.execute("INSERT OR REPLACE INTO session_group (session_id, name) VALUES (?, ?)", params![id, clean])?;
     Ok(true)
 }
@@ -1587,6 +1664,27 @@ fn rename_sidebar_icon(db: &Connection, kind: &str, from: &str, to: &str) -> Res
     Ok(())
 }
 
+fn project_exists(db: &Connection, kind: &str, name: &str) -> Result<bool> {
+    Ok(db.query_row(if kind == "workspace" {
+        "SELECT EXISTS(SELECT 1 FROM group_workspace WHERE workspace = ?1 COLLATE NOCASE
+                       UNION ALL SELECT 1 FROM workspace_parent WHERE name = ?1 OR parent = ?1 COLLATE NOCASE
+                       UNION ALL SELECT 1 FROM session_org WHERE space = ?1 COLLATE NOCASE
+                       UNION ALL SELECT 1 FROM project_meta WHERE kind = ?2 AND name = ?1
+                       UNION ALL SELECT 1 FROM sidebar_icon WHERE kind = ?2 AND name = ?1)"
+    } else {
+        "SELECT EXISTS(SELECT 1 FROM sessions s LEFT JOIN session_org o ON o.session_id = s.id
+                       WHERE s.cwd = ?1 COLLATE NOCASE AND NULLIF(o.space, '') IS NULL
+                       UNION ALL SELECT 1 FROM session_group WHERE name = ?1 COLLATE NOCASE
+                       UNION ALL SELECT 1 FROM session_auto a LEFT JOIN session_org o USING(session_id)
+                       WHERE a.topic = ?1 COLLATE NOCASE AND NULLIF(o.space, '') IS NULL
+                         AND NOT EXISTS(SELECT 1 FROM session_group g WHERE g.session_id = a.session_id)
+                       UNION ALL SELECT 1 FROM group_workspace WHERE name = ?1
+                       UNION ALL SELECT 1 FROM group_parent WHERE name = ?1 OR parent = ?1 COLLATE NOCASE
+                       UNION ALL SELECT 1 FROM project_meta WHERE kind = ?2 AND name = ?1
+                       UNION ALL SELECT 1 FROM sidebar_icon WHERE kind = ?2 AND name = ?1)"
+    }, params![name, kind], |row| row.get(0))?)
+}
+
 fn save_sidebar_icon(db: &Connection, dir: &Path, kind: &str, name: &str, icon: Option<Value>, upload: Option<&str>) -> Result<()> {
     let max = match kind { "workspace" => 40, "group" => 500, _ => 0 };
     if name.is_empty() || name.encode_utf16().count() > max {
@@ -1600,16 +1698,7 @@ fn save_sidebar_icon(db: &Connection, dir: &Path, kind: &str, name: &str, icon: 
         return Ok(());
     };
     let invalid = || crate::i18n::t("error.invalid-request", &[]);
-    let exists: bool = tx.query_row(if kind == "workspace" {
-        "SELECT EXISTS(SELECT 1 FROM group_workspace WHERE workspace = ?1 COLLATE NOCASE
-                       UNION ALL SELECT 1 FROM workspace_parent WHERE name = ?1 OR parent = ?1 COLLATE NOCASE
-                       UNION ALL SELECT 1 FROM session_org WHERE space = ?1 COLLATE NOCASE)"
-    } else {
-        "SELECT EXISTS(SELECT 1 FROM sessions WHERE cwd = ?1 COLLATE NOCASE
-                       UNION ALL SELECT 1 FROM session_group WHERE name = ?1 COLLATE NOCASE
-                       UNION ALL SELECT 1 FROM session_auto WHERE topic = ?1 COLLATE NOCASE)"
-    }, [name], |row| row.get(0))?;
-    if !exists { return Err(invalid().into()); }
+    if !project_exists(&tx, kind, name)? { return Err(invalid().into()); }
     let style = icon["type"].as_str().ok_or_else(invalid)?;
     let color = icon["color"].as_str().filter(|color| SIDEBAR_COLORS.contains(color)).ok_or_else(invalid)?;
     let value = icon["value"].as_str().ok_or_else(invalid)?;
@@ -1668,11 +1757,12 @@ fn prune_sidebar_images(app: &AppHandle, db: &Connection) {
         let dir = sidebar_image_dir(app)?;
         if !dir.exists() { return Ok(()); }
         let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
-        let live: HashSet<String> = {
+        let mut live: HashSet<String> = {
             let mut query = tx.prepare("SELECT json_extract(icon, '$.value') FROM sidebar_icon WHERE json_extract(icon, '$.type') = 'image'")?;
             let rows = query.query_map([], |row| row.get(0))?;
             rows.collect::<rusqlite::Result<_>>()?
         };
+        live.extend(app.state::<Index>().project_snapshot_images.lock().unwrap().iter().cloned());
         for entry in fs::read_dir(dir)? {
             let entry = entry?;
             let file = entry.file_name();
@@ -1716,6 +1806,95 @@ pub async fn sidebar_icon_image(app: AppHandle, file: String) -> std::result::Re
     }).await.map_err(|error| error.to_string())?
 }
 
+fn save_session_title(db: &Connection, id: &str, title: Option<&str>) -> Result<()> {
+    if !is_uuid(id) { return Err(crate::i18n::t("error.invalid-request", &[]).into()); }
+    if let Some(title) = title.map(trim) {
+        if title.is_empty() || title.encode_utf16().count() > 120 {
+            return Err(crate::i18n::t("error.invalid-request", &[]).into());
+        }
+        let changed = db.execute("INSERT INTO session_title (session_id, title)
+            SELECT id, ?2 FROM sessions WHERE id = ?1
+            ON CONFLICT(session_id) DO UPDATE SET title = excluded.title", params![id, title])?;
+        if changed == 0 { return Err(crate::i18n::t("error.invalid-request", &[]).into()); }
+    } else {
+        db.execute("DELETE FROM session_title WHERE session_id = ?", [id])?;
+    }
+    Ok(())
+}
+
+fn save_project_meta(db: &Connection, kind: &str, name: &str, description: &str, folder: Option<&str>, position: Option<i64>) -> Result<()> {
+    let name = trim(name);
+    if name.is_empty() || !matches!(kind, "workspace" | "group" | "chat") { return Err("Invalid project kind or name".into()); }
+    if description.is_empty() && folder.is_none() && position.is_none() {
+        db.execute("DELETE FROM project_meta WHERE kind = ? AND name = ?", params![kind, name])?;
+    } else {
+        db.execute("INSERT INTO project_meta (kind, name, description, folder, position) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(kind, name) DO UPDATE SET description = excluded.description, folder = excluded.folder, position = excluded.position",
+            params![kind, name, description, folder, position])?;
+    }
+    Ok(())
+}
+
+fn rename_project_meta(db: &Connection, kind: &str, from: &str, to: &str) -> Result<()> {
+    if db.execute("UPDATE OR IGNORE project_meta SET name = ? WHERE kind = ? AND name = ?", params![to, kind, from])? == 0 {
+        db.execute("DELETE FROM project_meta WHERE kind = ? AND name = ?", params![kind, from])?;
+    }
+    Ok(())
+}
+
+fn group_lineage(db: &Connection, group: &str) -> Result<Vec<String>> {
+    let mut find = db.prepare("SELECT parent FROM group_parent WHERE name = ?")?;
+    let mut seen = HashSet::new();
+    let mut path = Vec::new();
+    let mut at = Some(group.to_owned());
+    while let Some(name) = at {
+        if !seen.insert(name.to_ascii_lowercase()) { return Err("Group nesting would create a cycle".into()); }
+        at = find.query_row([&name], |row| row.get::<_, String>(0)).optional()?;
+        path.push(name);
+    }
+    Ok(path)
+}
+
+fn group_workspace(db: &Connection, group: &str) -> Result<Option<(String, String)>> {
+    Ok(db.query_row("SELECT workspace, origin FROM group_workspace WHERE name = ?", [group],
+        |row| Ok((row.get(0)?, row.get(1)?))).optional()?)
+}
+
+fn set_group_workspace_tree(db: &Connection, group: &str, placement: Option<(&str, &str)>) -> Result<()> {
+    const TREE: &str = "WITH RECURSIVE tree(name) AS (
+        SELECT ?1 COLLATE NOCASE
+        UNION SELECT g.name FROM group_parent g JOIN tree t ON g.parent = t.name COLLATE NOCASE
+    )";
+    if let Some((workspace, origin)) = placement.filter(|(workspace, _)| !workspace.is_empty()) {
+        db.execute(&format!("{TREE} INSERT OR REPLACE INTO group_workspace (name, workspace, origin)
+            SELECT name, ?2, ?3 FROM tree"), params![group, workspace, origin])?;
+    } else {
+        db.execute(&format!("{TREE} DELETE FROM group_workspace WHERE name IN (SELECT name FROM tree)"), [group])?;
+    }
+    Ok(())
+}
+
+fn save_group_parent(db: &Connection, name: &str, parent: Option<&str>) -> Result<()> {
+    let name = trim(name);
+    let parent = parent.map(trim);
+    if name.is_empty() || name.encode_utf16().count() > 500
+        || parent.is_some_and(|parent| parent.is_empty() || parent.encode_utf16().count() > 500) {
+        return Err("Invalid group name".into());
+    }
+    let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    if let Some(parent) = parent {
+        let path = group_lineage(&tx, parent)?;
+        if path.iter().any(|ancestor| ancestor.eq_ignore_ascii_case(name)) { return Err("Group nesting would create a cycle".into()); }
+        let placement = group_workspace(&tx, path.last().unwrap())?;
+        tx.execute("INSERT OR REPLACE INTO group_parent (name, parent) VALUES (?, ?)", params![name, parent])?;
+        set_group_workspace_tree(&tx, name, placement.as_ref().map(|(workspace, origin)| (workspace.as_str(), origin.as_str())))?;
+    } else {
+        tx.execute("DELETE FROM group_parent WHERE name = ?", [name])?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 pub fn rename_workspace(db: &Connection, from: &str, to: &str) -> Result<bool> {
     let (from, to) = (trim(from), trim(to));
     if from.is_empty() || to.is_empty() || from.encode_utf16().count() > 40 || to.encode_utf16().count() > 40 { return Ok(false); }
@@ -1725,6 +1904,7 @@ pub fn rename_workspace(db: &Connection, from: &str, to: &str) -> Result<bool> {
     tx.execute("UPDATE OR REPLACE workspace_parent SET name = ? WHERE name = ? COLLATE NOCASE", params![to, from])?;
     tx.execute("UPDATE workspace_parent SET parent = ? WHERE parent = ? COLLATE NOCASE", params![to, from])?;
     tx.execute("DELETE FROM workspace_parent WHERE name = parent COLLATE NOCASE", [])?;
+    rename_project_meta(&tx, "workspace", from, to)?;
     rename_sidebar_icon(&tx, "workspace", from, to)?;
     tx.commit()?;
     Ok(true)
@@ -1734,16 +1914,22 @@ pub fn delete_workspace(db: &Connection, name: &str) -> Result<bool> {
     let name = trim(name);
     if name.is_empty() || name.encode_utf16().count() > 40 { return Ok(false); }
     let tx = db.unchecked_transaction()?;
-    let up: Option<String> = tx.query_row("SELECT parent FROM workspace_parent WHERE name = ?", [name], |r| r.get(0)).optional()?;
-    if let Some(up) = up.filter(|s| !s.is_empty()) {
-        tx.execute("UPDATE workspace_parent SET parent = ? WHERE parent = ? COLLATE NOCASE", params![up, name])?;
-    } else { tx.execute("DELETE FROM workspace_parent WHERE parent = ? COLLATE NOCASE", [name])?; }
-    tx.execute("DELETE FROM workspace_parent WHERE name = ?", [name])?;
+    remove_workspace_parent(&tx, name)?;
     tx.execute("DELETE FROM group_workspace WHERE workspace = ? COLLATE NOCASE", [name])?;
     tx.execute("UPDATE session_org SET space = NULL WHERE space = ? COLLATE NOCASE", [name])?;
+    tx.execute("DELETE FROM project_meta WHERE kind = 'workspace' AND name = ?", [name])?;
     tx.execute("DELETE FROM sidebar_icon WHERE kind = 'workspace' AND name = ?", [name])?;
     tx.commit()?;
     Ok(true)
+}
+
+fn remove_workspace_parent(db: &Connection, name: &str) -> Result<()> {
+    let up: Option<String> = db.query_row("SELECT parent FROM workspace_parent WHERE name = ?", [name], |r| r.get(0)).optional()?;
+    if let Some(up) = up.filter(|s| !s.is_empty()) {
+        db.execute("UPDATE workspace_parent SET parent = ? WHERE parent = ? COLLATE NOCASE", params![up, name])?;
+    } else { db.execute("DELETE FROM workspace_parent WHERE parent = ? COLLATE NOCASE", [name])?; }
+    db.execute("DELETE FROM workspace_parent WHERE name = ?", [name])?;
+    Ok(())
 }
 
 pub fn save_workspace_parent(db: &Connection, name: &str, parent: &str) -> Result<bool> {
@@ -1767,33 +1953,67 @@ pub fn save_workspace_parent(db: &Connection, name: &str, parent: &str) -> Resul
 
 pub fn rename_group(db: &Connection, ids: &Value, from: &str, to: &str) -> Result<bool> {
     let (from, to) = (trim(from), trim(to));
-    if !valid_ids(ids) || from.is_empty() || from.encode_utf16().count() > 500 || to.is_empty() || to.encode_utf16().count() > 40 { return Ok(false); }
+    if from.is_empty() || from.encode_utf16().count() > 500 || to.is_empty() || to.encode_utf16().count() > 120 { return Ok(false); }
     let tx = db.unchecked_transaction()?;
+    if !valid_group_edit_ids(&tx, ids, from)? { return Ok(false); }
+    tx.execute("UPDATE session_group SET name = ? WHERE name = ? COLLATE NOCASE", params![to, from])?;
     for id in ids.as_array().unwrap() {
         tx.execute("INSERT OR REPLACE INTO session_group (session_id, name) VALUES (?, ?)", params![id.as_str(), to])?;
     }
     if tx.execute("UPDATE OR IGNORE group_workspace SET name = ? WHERE name = ?", params![to, from])? == 0 {
         tx.execute("DELETE FROM group_workspace WHERE name = ?", [from])?;
     }
+    if tx.execute("UPDATE OR IGNORE group_parent SET name = ? WHERE name = ?", params![to, from])? == 0 {
+        tx.execute("DELETE FROM group_parent WHERE name = ?", [from])?;
+    }
+    tx.execute("UPDATE group_parent SET parent = ? WHERE parent = ? COLLATE NOCASE", params![to, from])?;
+    tx.execute("DELETE FROM group_parent WHERE name = ? AND parent = ? COLLATE NOCASE", params![to, to])?;
+    let path = group_lineage(&tx, to)?;
+    let placement = group_workspace(&tx, path.last().unwrap())?;
+    set_group_workspace_tree(&tx, to, placement.as_ref().map(|(workspace, origin)| (workspace.as_str(), origin.as_str())))?;
+    rename_project_meta(&tx, "group", from, to)?;
     rename_sidebar_icon(&tx, "group", from, to)?;
     tx.commit()?;
     Ok(true)
 }
 
+fn valid_group_edit_ids(db: &Connection, ids: &Value, name: &str) -> Result<bool> {
+    if ids.as_array().is_some_and(Vec::is_empty) {
+        return Ok(!db.query_row("SELECT EXISTS(SELECT 1 FROM session_group WHERE name = ? COLLATE NOCASE)", [name],
+            |row| row.get::<_, bool>(0))?);
+    }
+    Ok(valid_ids(ids))
+}
+
 pub fn delete_group(db: &Connection, ids: &Value, group: &str) -> Result<bool> {
     let group = trim(group);
-    if !valid_ids(ids) || group.is_empty() || group.encode_utf16().count() > 500 { return Ok(false); }
+    if group.is_empty() || group.encode_utf16().count() > 500 { return Ok(false); }
     let tx = db.unchecked_transaction()?;
-    let workspace: Option<String> = tx.query_row("SELECT workspace FROM group_workspace WHERE name = ?", [group], |r| r.get(0)).optional()?;
-    for id in ids.as_array().unwrap() {
-        tx.execute("INSERT OR REPLACE INTO session_group (session_id, name) VALUES (?, '')", [id.as_str()])?;
+    if !valid_group_edit_ids(&tx, ids, group)? { return Ok(false); }
+    let parent: Option<String> = tx.query_row("SELECT parent FROM group_parent WHERE name = ?", [group], |r| r.get(0)).optional()?;
+    let ids = ids.to_string();
+    if let Some(parent) = &parent {
+        tx.execute("UPDATE group_parent SET parent = ? WHERE parent = ? COLLATE NOCASE", params![parent, group])?;
+        tx.execute("UPDATE session_org SET space = NULL WHERE session_id IN (
+            SELECT session_id FROM session_group WHERE name = ?1 COLLATE NOCASE UNION SELECT value FROM json_each(?2)
+        )", params![group, ids])?;
+    } else {
+        tx.execute("DELETE FROM group_parent WHERE parent = ? COLLATE NOCASE", [group])?;
+        if let Some((workspace, _)) = group_workspace(&tx, group)?.filter(|(workspace, _)| !workspace.is_empty()) {
+            tx.execute("INSERT INTO session_org (session_id, pinned, space, tags)
+                SELECT session_id, 0, ?3, '[]' FROM (
+                    SELECT session_id FROM session_group WHERE name = ?1 COLLATE NOCASE UNION SELECT value FROM json_each(?2)
+                ) WHERE true
+                ON CONFLICT(session_id) DO UPDATE SET space = excluded.space WHERE session_org.space IS NULL OR session_org.space = ''",
+                params![group, ids, workspace])?;
+        }
     }
-    if let Some(workspace) = workspace.filter(|s| !s.is_empty()) {
-        let mut place = tx.prepare(r#"INSERT INTO session_org (session_id, pinned, space, tags) VALUES (?, 0, ?, '[]')
-    ON CONFLICT(session_id) DO UPDATE SET space = excluded.space WHERE session_org.space IS NULL OR session_org.space = ''"#)?;
-        for id in ids.as_array().unwrap() { place.execute(params![id.as_str(), workspace])?; }
-    }
+    let target = parent.as_deref().unwrap_or("");
+    tx.execute("UPDATE session_group SET name = ? WHERE name = ? COLLATE NOCASE", params![target, group])?;
+    tx.execute("INSERT OR REPLACE INTO session_group (session_id, name) SELECT value, ? FROM json_each(?)", params![target, ids])?;
+    tx.execute("DELETE FROM group_parent WHERE name = ?", [group])?;
     tx.execute("DELETE FROM group_workspace WHERE name = ?", [group])?;
+    tx.execute("DELETE FROM project_meta WHERE kind = 'group' AND name = ?", [group])?;
     tx.execute("DELETE FROM sidebar_icon WHERE kind = 'group' AND name = ?", [group])?;
     tx.commit()?;
     Ok(true)
@@ -1803,21 +2023,31 @@ pub fn save_workspace(db: &Connection, group: Option<&str>, workspace: Option<&s
     let (Some(group), Some(workspace)) = (group, workspace) else { return Ok(false) };
     let (group, workspace) = (trim(group), trim(workspace));
     if group.is_empty() || group.encode_utf16().count() > 500 || workspace.encode_utf16().count() > 40 { return Ok(false); }
-    if workspace.is_empty() { db.execute("DELETE FROM group_workspace WHERE name = ?", [group])?; }
-    else { db.execute("INSERT OR REPLACE INTO group_workspace (name, workspace, origin) VALUES (?, ?, 'user')", params![group, workspace])?; }
+    let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    let path = group_lineage(&tx, group)?;
+    let root = path.last().unwrap();
+    let name: String = if path.len() == 1 { root.clone() } else {
+        tx.query_row("SELECT COALESCE((SELECT name FROM group_workspace WHERE name = ?1), ?1)", [root], |row| row.get(0))?
+    };
+    set_group_workspace_tree(&tx, &name, Some((workspace, "user")))?;
+    tx.commit()?;
     Ok(true)
 }
 
 pub fn save_model_workspaces(db: &Connection, rows: &Value) -> Result<()> {
     let tx = db.unchecked_transaction()?;
     {
-        let mut save = tx.prepare(r#"INSERT INTO group_workspace (name, workspace, origin) VALUES (?, ?, 'model')
-    ON CONFLICT(name) DO UPDATE SET workspace = excluded.workspace WHERE origin = 'model'"#)?;
+        let mut save = tx.prepare(r#"INSERT INTO group_workspace (name, workspace, origin)
+    SELECT ?1, ?2, 'model' WHERE NOT EXISTS(SELECT 1 FROM group_parent WHERE name = ?1)
+    ON CONFLICT(name) DO UPDATE SET workspace = excluded.workspace WHERE origin = 'model'
+    RETURNING name"#)?;
         for row in rows.as_array().ok_or_else(|| crate::i18n::t("error.workspace-rows-not-array", &[]))? {
             let (Some(group), Some(workspace)) = (row["group"].as_str(), row["workspace"].as_str()) else { continue };
             let (group, workspace) = (trim(group), trim(workspace));
             if group.is_empty() || group.encode_utf16().count() > 500 || workspace.is_empty() || workspace.encode_utf16().count() > 40 { continue; }
-            save.execute(params![group, workspace])?;
+            if let Some(name) = save.query_row(params![group, workspace], |row| row.get::<_, String>(0)).optional()? {
+                set_group_workspace_tree(&tx, &name, Some((workspace, "model")))?;
+            }
         }
     }
     tx.commit()?;
@@ -1825,7 +2055,151 @@ pub fn save_model_workspaces(db: &Connection, rows: &Value) -> Result<()> {
 }
 
 pub fn clear_model_workspaces(db: &Connection) -> Result<()> {
-    db.execute("DELETE FROM group_workspace WHERE origin = 'model'", [])?;
+    db.execute("WITH RECURSIVE cleared(name) AS (
+        SELECT w.name FROM group_workspace w WHERE w.origin = 'model'
+        AND NOT EXISTS(SELECT 1 FROM group_parent g WHERE g.name = w.name)
+        UNION SELECT g.name FROM group_parent g JOIN cleared c ON g.parent = c.name COLLATE NOCASE
+    ) DELETE FROM group_workspace WHERE name IN (SELECT name FROM cleared)", [])?;
+    Ok(())
+}
+
+fn convert_project(db: &Connection, kind: &str, name: &str, parent: Option<&str>) -> Result<()> {
+    let name = trim(name);
+    let target = match kind {
+        "group" => "workspace",
+        "workspace" => "group",
+        _ => return Err("Invalid project kind".into()),
+    };
+    if name.is_empty() { return Err("Invalid project name".into()); }
+    let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    if project_exists(&tx, target, name)? { return Err(format!("A {target} named {name} already exists").into()); }
+    if !project_exists(&tx, kind, name)? { return Err(format!("No {kind} named {name} exists").into()); }
+    if kind == "group" {
+        tx.execute("INSERT INTO session_org (session_id, pinned, space, tags)
+            SELECT session_id, 0, ?1, '[]' FROM (
+                SELECT session_id FROM session_group WHERE name = ?1 COLLATE NOCASE
+                UNION SELECT a.session_id FROM session_auto a LEFT JOIN session_org o USING(session_id)
+                    WHERE a.topic = ?1 COLLATE NOCASE AND NULLIF(o.space, '') IS NULL
+                    AND NOT EXISTS(SELECT 1 FROM session_group g WHERE g.session_id = a.session_id)
+            ) WHERE true ON CONFLICT(session_id) DO UPDATE SET space = excluded.space", [name])?;
+        tx.execute("DELETE FROM session_group WHERE name = ? COLLATE NOCASE", [name])?;
+        let children = all(&tx, "SELECT name FROM group_parent WHERE parent = ? COLLATE NOCASE", [name])?;
+        tx.execute("DELETE FROM group_parent WHERE name = ?1 OR parent = ?1 COLLATE NOCASE", [name])?;
+        for child in children {
+            set_group_workspace_tree(&tx, child["name"].as_str().unwrap(), Some((name, "user")))?;
+        }
+        tx.execute("DELETE FROM group_workspace WHERE name = ?", [name])?;
+    } else {
+        let placement = if let Some(parent) = parent.map(trim) {
+            if parent.is_empty() || parent.eq_ignore_ascii_case(name) { return Err("Invalid parent group".into()); }
+            let path = group_lineage(&tx, parent)?;
+            let placement = group_workspace(&tx, path.last().unwrap())?;
+            if placement.as_ref().is_some_and(|(workspace, _)| workspace.eq_ignore_ascii_case(name)) {
+                return Err("Group nesting would create a cycle".into());
+            }
+            tx.execute("INSERT INTO group_parent (name, parent) VALUES (?, ?)", params![name, parent])?;
+            placement
+        } else { None };
+        tx.execute("INSERT OR REPLACE INTO session_group (session_id, name)
+            SELECT session_id, ? FROM session_org WHERE space = ? COLLATE NOCASE", params![name, name])?;
+        tx.execute("UPDATE session_org SET space = NULL WHERE space = ? COLLATE NOCASE", [name])?;
+        tx.execute("INSERT INTO group_parent (name, parent)
+            SELECT w.name, ?1 FROM group_workspace w WHERE w.workspace = ?1 COLLATE NOCASE
+            AND NOT EXISTS(SELECT 1 FROM group_parent p WHERE p.name = w.name)", [name])?;
+        set_group_workspace_tree(&tx, name, placement.as_ref().map(|(workspace, origin)| (workspace.as_str(), origin.as_str())))?;
+        remove_workspace_parent(&tx, name)?;
+    }
+    tx.execute("UPDATE project_meta SET kind = ? WHERE kind = ? AND name = ?", params![target, kind, name])?;
+    tx.execute("UPDATE sidebar_icon SET kind = ? WHERE kind = ? AND name = ?", params![target, kind, name])?;
+    if !project_exists(&tx, target, name)? {
+        tx.execute("INSERT INTO project_meta (kind, name) VALUES (?, ?)", params![target, name])?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+const PROJECT_TABLES: &[(&str, &[&str])] = &[
+    ("session_org", &["session_id", "space"]),
+    ("session_group", &["session_id", "name"]),
+    ("group_workspace", &["name", "workspace", "origin"]),
+    ("workspace_parent", &["name", "parent"]),
+    ("group_parent", &["name", "parent"]),
+    ("project_meta", &["kind", "name", "description", "folder", "position"]),
+    ("sidebar_icon", &["kind", "name", "icon"]),
+];
+
+fn snapshot_projects(db: &Connection) -> Result<Value> {
+    let tx = db.unchecked_transaction()?;
+    let mut snapshot = json!({});
+    for &(table, columns) in PROJECT_TABLES {
+        let columns = columns.join(", ");
+        snapshot[table] = Value::Array(all(&tx, &format!("SELECT {columns} FROM {table} ORDER BY {columns}"), [])?);
+    }
+    tx.commit()?;
+    Ok(snapshot)
+}
+
+fn restore_projects(db: &Connection, snapshot: &Value) -> Result<()> {
+    use rusqlite::types::Value as SqlValue;
+
+    let invalid = || "Invalid Projects snapshot";
+    let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    for &(table, columns) in PROJECT_TABLES {
+        let rows = snapshot[table].as_array().ok_or_else(invalid)?;
+        let insert = if table == "session_org" {
+            // Undo placement while retaining pin and tag edits.
+            let rows = snapshot[table].to_string();
+            tx.execute("DELETE FROM session_org WHERE pinned = 0 AND tags = '[]'
+                AND session_id NOT IN (SELECT json_extract(value, '$.session_id') FROM json_each(?))", [&rows])?;
+            tx.execute("UPDATE session_org SET space = NULL
+                WHERE session_id NOT IN (SELECT json_extract(value, '$.session_id') FROM json_each(?))", [&rows])?;
+            "INSERT INTO session_org (session_id, space, pinned, tags) VALUES (?, ?, 0, '[]')
+                ON CONFLICT(session_id) DO UPDATE SET space = excluded.space".to_owned()
+        } else {
+            tx.execute(&format!("DELETE FROM {table}"), [])?;
+            let bindings = vec!["?"; columns.len()].join(", ");
+            format!("INSERT INTO {table} ({}) VALUES ({bindings})", columns.join(", "))
+        };
+        let mut insert = tx.prepare(&insert)?;
+        let mut session_ids = HashSet::new();
+        for row in rows {
+            if !row.as_object().is_some_and(|fields| fields.len() == columns.len()) { return Err(invalid().into()); }
+            let mut values = Vec::with_capacity(columns.len());
+            for &column in columns {
+                let value = row.get(column).ok_or_else(invalid)?;
+                values.push(match (column, value) {
+                    ("position", Value::Number(number)) => SqlValue::Integer(number.as_i64().ok_or_else(invalid)?),
+                    ("space" | "folder" | "position", Value::Null) => SqlValue::Null,
+                    ("icon", Value::String(raw)) => {
+                        let icon: Value = serde_json::from_str(raw)?;
+                        let color = icon["color"].as_str().ok_or_else(invalid)?;
+                        let value = icon["value"].as_str().ok_or_else(invalid)?;
+                        let valid = match icon["type"].as_str() {
+                            Some("icon") => SIDEBAR_ICONS.contains(&value),
+                            Some("emoji") => SIDEBAR_EMOJI.contains(&value),
+                            Some("image") => sidebar_image_ext(value).is_some(),
+                            _ => false,
+                        };
+                        if !valid || !SIDEBAR_COLORS.contains(&color) { return Err(invalid().into()); }
+                        SqlValue::Text(raw.clone())
+                    }
+                    (column, Value::String(value)) if !matches!(column, "position" | "icon") => SqlValue::Text(value.clone()),
+                    _ => return Err(invalid().into()),
+                });
+            }
+            if table == "session_org" && !session_ids.insert(row["session_id"].as_str().unwrap()) { return Err(invalid().into()); }
+            insert.execute(rusqlite::params_from_iter(values))?;
+        }
+    }
+    for row in snapshot["group_parent"].as_array().unwrap() {
+        group_lineage(&tx, row["name"].as_str().unwrap())?;
+    }
+    let inconsistent: bool = tx.query_row("SELECT EXISTS(
+        SELECT 1 FROM group_parent g LEFT JOIN group_workspace child ON child.name = g.name
+        LEFT JOIN group_workspace parent ON parent.name = g.parent WHERE child.workspace IS NOT parent.workspace
+    )", [], |row| row.get(0))?;
+    if inconsistent { return Err("Inconsistent group workspaces in Projects snapshot".into()); }
+    tx.commit()?;
     Ok(())
 }
 
@@ -1850,12 +2224,15 @@ pub struct Index {
     state: Mutex<Value>,
     jobs: Mutex<Option<mpsc::Sender<Msg>>>,
     sidebar_days: AtomicU64,
+    // Undo can restore image references after they disappear from sidebar_icon.
+    project_snapshot_images: Mutex<HashSet<String>>,
 }
 
 impl Default for Index {
     fn default() -> Self {
-        let state = json!({ "indexing": true, "sessions": [], "error": null, "ambiguous": [], "modelJoins": 0, "workspaces": {}, "workspaceParents": {}, "modelWorkspaces": 0 });
-        Index { state: Mutex::new(state), jobs: Mutex::new(None), sidebar_days: AtomicU64::new(0) }
+        let state = json!({ "indexing": true, "sessions": [], "error": null, "ambiguous": [], "modelJoins": 0, "workspaces": {},
+            "workspaceParents": {}, "groupParents": {}, "projectMeta": {"workspace": {}, "group": {}, "chat": {}}, "modelWorkspaces": 0 });
+        Index { state: Mutex::new(state), jobs: Mutex::new(None), sidebar_days: AtomicU64::new(0), project_snapshot_images: Mutex::new(HashSet::new()) }
     }
 }
 
@@ -2030,46 +2407,64 @@ fn index_loop(app: &AppHandle, jobs: mpsc::Sender<Msg>, inbox: mpsc::Receiver<Ms
     }
 
     let started = Instant::now();
+    let mut last_link = None;
+    let mut held = VecDeque::new();
     let db = until_free(|| {
-        let db = open_index(&file)?;
-        prune_sidebar_images(app, &db);
-        let moves = match ingest_folder_moves(&db, &all_roots, &journal) {
-            Err(error) if is_busy(&*error) => return Err(error),
-            result => result,
-        };
-        publish(app, listed(&db, true)?);
-        crate::debug_log!("index", "Cached sidebar ready in {:?}", started.elapsed());
+        let mut moves = Ok(false);
+        let db = open_serving(&file, &mut [
+            &mut |db| { prune_sidebar_images(app, db); Ok(()) },
+            &mut |db| {
+                moves = match ingest_folder_moves(db, &all_roots, &journal) {
+                    Err(error) if is_busy(&*error) => return Err(error),
+                    result => result,
+                };
+                Ok(())
+            },
+            &mut |db| {
+                publish(app, listed(db, true)?);
+                crate::debug_log!("index", "Cached sidebar ready in {:?}", started.elapsed());
+                Ok(())
+            },
+        ], |db| serve_jobs(db, &inbox, &mut held, &mut last_link, |next| report(app, next)))?;
         let mut last = Instant::now();
-        let changed = scan(&db, &names, |done, total| {
+        let changed = scan_serving(&db, &names, |done, total| {
             if last.elapsed() >= Duration::from_secs(1) && done < total {
                 last = Instant::now();
                 let progress = json!({ "done": done, "total": total });
                 app.state::<Index>().state.lock().unwrap()["progress"] = progress.clone();
                 let _ = app.emit("sessions:progress", [progress]);
             }
-        })?;
+        }, Some(&mut || serve_jobs(&db, &inbox, &mut held, &mut last_link, |next| report(app, next))))?;
         if changed { publish(app, listed(&db, false)?); }
         else { publish(app, json!({ "indexing": false, "progress": null })); }
         if let Err(error) = moves { report(app, Err(error)); }
         Ok(db)
-    }, |error| publish(app, json!({ "indexing": true, "error": error.to_string() })), RETRY)?;
+    }, |error| {
+        crate::debug_log!("index", "Waiting for deck.db: {error}");
+        publish(app, json!({ "indexing": true }));
+    }, RETRY)?;
     crate::debug_log!("index", "Startup scan and sidebar ready in {:?}", started.elapsed());
 
     // Subagent transcripts live one level deeper and are not sessions.
     let session_file = |path: &Path| path.to_string_lossy().ends_with(".jsonl") && roots.iter().any(|root| path.strip_prefix(root).is_ok_and(|rel| rel.components().count() == 2));
-    let refresh_moves = || -> Result<Option<Value>> {
+    let rescan = |held: &mut VecDeque<Msg>, last_link: &mut Option<LastLink>| {
+        scan_serving(&db, &names, |_, _| {}, Some(&mut || serve_jobs(&db, &inbox, held, last_link, |next| {
+            report(app, next.map(|mut next| { next["indexing"] = json!(false); next }))
+        })))
+    };
+    let refresh_moves = |held: &mut VecDeque<Msg>, last_link: &mut Option<LastLink>| -> Result<Option<Value>> {
         if !ingest_folder_moves(&db, &all_roots, &journal)? { return Ok(None); }
-        scan(&db, &names, |_, _| {})?;
+        rescan(held, last_link)?;
         Ok(Some(listed(&db, false)?))
     };
 
-    let mut last_link = None;
     let mut pending = HashSet::new();
     let mut due: Option<Instant> = None;
     loop {
-        let msg = match due {
-            Some(at) => inbox.recv_timeout(at.saturating_duration_since(Instant::now())),
-            None => inbox.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        let msg = match (held.pop_front(), due) {
+            (Some(msg), _) => Ok(msg),
+            (None, Some(at)) => inbox.recv_timeout(at.saturating_duration_since(Instant::now())),
+            (None, None) => inbox.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
         match msg {
             Ok(Msg::Job(job)) => match job(&db, &mut last_link) {
@@ -2079,7 +2474,7 @@ fn index_loop(app: &AppHandle, jobs: mpsc::Sender<Msg>, inbox: mpsc::Receiver<Ms
             },
             Ok(Msg::Move(from, to, reply)) => {
                 let refreshed = (|| -> Result<Value> {
-                    if move_and_ingest(&db, &all_roots, &journal, from, to)? { scan(&db, &names, |_, _| {})?; }
+                    if move_and_ingest(&db, &all_roots, &journal, from, to)? { rescan(&mut held, &mut last_link)?; }
                     listed(&db, false)
                 })();
                 let result = refreshed.as_ref().map(|_| ()).map_err(|error| error.to_string());
@@ -2087,13 +2482,13 @@ fn index_loop(app: &AppHandle, jobs: mpsc::Sender<Msg>, inbox: mpsc::Receiver<Ms
                 let _ = reply.try_send(result);
             }
             Ok(Msg::RefreshMoves(reply)) => {
-                let result = refresh_moves();
+                let result = refresh_moves(&mut held, &mut last_link);
                 let ready = result.as_ref().map(|_| ()).map_err(|error| error.to_string());
                 if let Some(next) = result.transpose() { report(app, next); }
                 let _ = reply.send(ready);
             }
             Ok(Msg::Changed(path)) if path == journal => {
-                if let Some(next) = refresh_moves().transpose() { report(app, next); }
+                if let Some(next) = refresh_moves(&mut held, &mut last_link).transpose() { report(app, next); }
             }
             Ok(Msg::Changed(path)) if session_file(&path) => {
                 pending.insert(path);
@@ -2128,6 +2523,33 @@ fn index_loop(app: &AppHandle, jobs: mpsc::Sender<Msg>, inbox: mpsc::Receiver<Ms
                 report(app, swept.and_then(|()| listed(&db, false)));
             }
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
+        }
+    }
+}
+
+type StartupStep<'a> = &'a mut dyn FnMut(&Connection) -> Result<()>;
+
+// `serve` runs as soon as the schema is ready and after each step, so edits do not wait for the whole startup.
+fn open_serving(file: &str, steps: &mut [StartupStep], mut serve: impl FnMut(&Connection)) -> Result<Connection> {
+    let db = open_index(file)?;
+    serve(&db);
+    for step in steps {
+        step(&db)?;
+        serve(&db);
+    }
+    Ok(db)
+}
+
+// Edits run during a full scan, in arrival order; every other message waits in `held` until it ends.
+fn serve_jobs(db: &Connection, inbox: &mpsc::Receiver<Msg>, held: &mut VecDeque<Msg>, last_link: &mut Option<LastLink>, mut publish: impl FnMut(Result<Value>)) {
+    for msg in inbox.try_iter() {
+        match msg {
+            Msg::Job(job) => match job(db, last_link) {
+                Ok(true) => publish(listed(db, true)),
+                Ok(false) => {}
+                Err(error) => publish(Err(error)),
+            },
+            other => held.push_back(other),
         }
     }
 }
@@ -2225,8 +2647,13 @@ pub fn sessions_set_group(index: State<Index>, id: String, name: Option<String>)
 }
 
 #[tauri::command]
-pub fn sessions_set_workspace(index: State<Index>, group: Option<String>, workspace: Option<String>) {
-    index.run(move |db, _| save_workspace(db, group.as_deref(), workspace.as_deref()));
+pub async fn sessions_set_workspace(app: AppHandle, group: Option<String>, workspace: Option<String>) -> std::result::Result<(), String> {
+    project_job(&app, true, move |db| {
+        if !save_workspace(db, group.as_deref(), workspace.as_deref())? {
+            return Err(crate::i18n::t("error.invalid-request", &[]).into());
+        }
+        Ok(())
+    }).await
 }
 
 #[tauri::command]
@@ -2234,18 +2661,97 @@ pub fn workspaces_set_parent(index: State<Index>, name: String, parent: String) 
     index.run(move |db, _| save_workspace_parent(db, &name, &parent));
 }
 
+// How long a Projects call waits for the index thread to take it, e.g. while another process holds deck.db.
+const JOB_START: Duration = Duration::from_secs(10);
+
+fn queue_job<T: Send + 'static>(index: &Index, job: impl FnOnce(&Connection) -> Result<T> + Send + 'static) -> impl FnOnce(Duration) -> std::result::Result<T, String> {
+    let (reply, result) = mpsc::channel();
+    let claimed = Arc::new(AtomicBool::new(false));
+    let taken = claimed.clone();
+    index.run(move |db, _| {
+        if taken.swap(true, Ordering::SeqCst) { return Ok(false); }
+        let _ = reply.send(job(db).map_err(|error| error.to_string()));
+        Ok(false)
+    });
+    move |wait| {
+        let gone = |_| "Session index is unavailable".to_owned();
+        match result.recv_timeout(wait) {
+            Ok(outcome) => outcome,
+            Err(RecvTimeoutError::Disconnected) => Err(gone(())),
+            // Claiming it here cancels it: a write reported as failed must not land later.
+            Err(RecvTimeoutError::Timeout) if !claimed.swap(true, Ordering::SeqCst) => Err(crate::i18n::t("error.index-busy", &[])),
+            Err(RecvTimeoutError::Timeout) => result.recv().map_err(|_| gone(()))?,
+        }
+    }
+}
+
+async fn project_job<T: Send + 'static>(app: &AppHandle, changed: bool, job: impl FnOnce(&Connection) -> Result<T> + Send + 'static) -> std::result::Result<T, String> {
+    let publish_to = app.clone();
+    let wait = queue_job(&app.state::<Index>(), move |db| {
+        let outcome = job(db)?;
+        if changed {
+            let indexing = publish_to.state::<Index>().get("indexing") == true;
+            report(&publish_to, listed(db, indexing));
+        }
+        Ok(outcome)
+    });
+    tauri::async_runtime::spawn_blocking(move || wait(JOB_START)).await.map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
-pub fn workspaces_rename(app: AppHandle, accounts: State<Mutex<crate::accounts::Accounts>>, index: State<Index>, from: String, to: String) -> std::result::Result<(), String> {
+pub async fn sessions_set_title(app: AppHandle, id: String, title: Option<String>) -> std::result::Result<(), String> {
+    project_job(&app, true, move |db| save_session_title(db, &id, title.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn projects_meta_set(app: AppHandle, kind: String, name: String, description: String, folder: Option<String>, position: Option<i64>) -> std::result::Result<(), String> {
+    project_job(&app, true, move |db| save_project_meta(db, &kind, &name, &description, folder.as_deref(), position)).await
+}
+
+#[tauri::command]
+pub async fn groups_set_parent(app: AppHandle, name: String, parent: Option<String>) -> std::result::Result<(), String> {
+    project_job(&app, true, move |db| save_group_parent(db, &name, parent.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn projects_convert(app: AppHandle, kind: String, name: String, parent: Option<String>) -> std::result::Result<(), String> {
+    project_job(&app, true, move |db| convert_project(db, &kind, &name, parent.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn projects_snapshot(app: AppHandle) -> std::result::Result<Value, String> {
+    let keep_images = app.clone();
+    project_job(&app, false, move |db| {
+        let snapshot = snapshot_projects(db)?;
+        let index = keep_images.state::<Index>();
+        let mut images = index.project_snapshot_images.lock().unwrap();
+        for row in snapshot["sidebar_icon"].as_array().unwrap() {
+            let icon: Value = serde_json::from_str(row["icon"].as_str().unwrap())?;
+            if icon["type"] == "image" {
+                if let Some(file) = icon["value"].as_str() { images.insert(file.to_owned()); }
+            }
+        }
+        Ok(snapshot)
+    }).await
+}
+
+#[tauri::command]
+pub async fn projects_restore(app: AppHandle, snapshot: Value) -> std::result::Result<(), String> {
+    project_job(&app, true, move |db| restore_projects(db, &snapshot)).await
+}
+
+#[tauri::command]
+pub async fn workspaces_rename(app: AppHandle, accounts: State<'_, Mutex<crate::accounts::Accounts>>, from: String, to: String) -> std::result::Result<(), String> {
     if !from.is_empty() && !to.is_empty() {
         let mut a = accounts.lock().unwrap();
         a.rename_mcp_scope("workspace", &from, &to).and_then(|()| crate::accounts::publish(&app, &mut a)).map_err(|e| e.to_string())?;
     }
-    index.run(move |db, _| {
-        let changed = rename_workspace(db, &from, &to)?;
-        if changed { prune_sidebar_images(&app, db); }
-        Ok(changed)
-    });
-    Ok(())
+    let cleanup = app.clone();
+    project_job(&app, true, move |db| {
+        if !rename_workspace(db, &from, &to)? { return Err(crate::i18n::t("error.invalid-request", &[]).into()); }
+        prune_sidebar_images(&cleanup, db);
+        Ok(())
+    }).await
 }
 
 #[tauri::command]
@@ -2258,17 +2764,17 @@ pub fn workspaces_delete(app: AppHandle, index: State<Index>, name: String) {
 }
 
 #[tauri::command]
-pub fn groups_rename(app: AppHandle, accounts: State<Mutex<crate::accounts::Accounts>>, index: State<Index>, ids: Value, from: String, to: String) -> std::result::Result<(), String> {
+pub async fn groups_rename(app: AppHandle, accounts: State<'_, Mutex<crate::accounts::Accounts>>, ids: Value, from: String, to: String) -> std::result::Result<(), String> {
     if !from.is_empty() && !to.is_empty() {
         let mut a = accounts.lock().unwrap();
         a.rename_mcp_scope("group", &from, &to).and_then(|()| crate::accounts::publish(&app, &mut a)).map_err(|e| e.to_string())?;
     }
-    index.run(move |db, _| {
-        let changed = rename_group(db, &ids, &from, &to)?;
-        if changed { prune_sidebar_images(&app, db); }
-        Ok(changed)
-    });
-    Ok(())
+    let cleanup = app.clone();
+    project_job(&app, true, move |db| {
+        if !rename_group(db, &ids, &from, &to)? { return Err(crate::i18n::t("error.invalid-request", &[]).into()); }
+        prune_sidebar_images(&cleanup, db);
+        Ok(())
+    }).await
 }
 
 #[tauri::command]
@@ -2630,6 +3136,34 @@ mod tests {
         other.execute_batch("ROLLBACK").unwrap();
     }
 
+    // A scan or job reads before it writes; a commit from another connection in between must wait, not fail as locked.
+    #[test]
+    fn read_then_write_beside_other_writer() {
+        let dir = TempDir::new();
+        let file = dir.0.join("deck.db").to_string_lossy().into_owned();
+        open_index(&file).unwrap().execute_batch("DROP TABLE group_parent; DROP TABLE project_meta; PRAGMA user_version = 8").unwrap();
+        let db = open_index(&file).unwrap();
+        let tx = db.unchecked_transaction().unwrap();
+        tx.query_row("SELECT count(*) FROM sessions", [], |r| r.get::<_, i64>(0)).unwrap();
+        let (done, finished) = mpsc::channel();
+        let path = file.clone();
+        let other = thread::spawn(move || {
+            let other = open_index(&path).unwrap();
+            let saved = save_deck_sessions(&other, &[id(2)]).map_err(|e| e.to_string());
+            done.send(()).unwrap();
+            saved
+        });
+        // Returns early only if the other connection committed inside this transaction, the case that used to fail.
+        let _ = finished.recv_timeout(Duration::from_millis(500));
+        let reader = Connection::open_with_flags(&file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        reader.busy_timeout(Duration::ZERO).unwrap();
+        reader.query_row("SELECT count(*) FROM sessions", [], |r| r.get::<_, i64>(0)).unwrap();
+        tx.execute("INSERT INTO deck_sessions (id) VALUES ('scan')", []).unwrap();
+        tx.commit().unwrap();
+        other.join().unwrap().unwrap();
+        assert_eq!(db.query_row("SELECT count(*) FROM deck_sessions", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
+    }
+
     #[test]
     fn retry_while_other_instance_locks() {
         let dir = TempDir::new();
@@ -2655,7 +3189,10 @@ mod tests {
         assert!(!save_group(&f.db, "not-a-uuid", Some("Deck")).unwrap());
         // Skipped indexer.check.js:27: numeric ID 1 cannot be passed to &str.
         // Skipped indexer.check.js:28: numeric name 1 cannot be passed to Option<&str>.
-        assert!(!save_group(&f.db, &id(1), Some(&"x".repeat(41))).unwrap());
+        let max_name = "\u{1f680}".repeat(250);
+        assert!(save_group(&f.db, &id(1), Some(&max_name)).unwrap());
+        assert!(!save_group(&f.db, &id(1), Some(&format!("{max_name}x"))).unwrap());
+        assert_eq!(all(&f.db, "SELECT name FROM session_group WHERE session_id = ?", [id(1)]).unwrap()[0]["name"], max_name);
     }
 
     // indexer.check.js:31-38: 4 assertions ported.
@@ -2909,7 +3446,7 @@ mod tests {
         assert_eq!(f.session(2)["parentId"], id(1));
         assert_eq!(session_parent(&f.db, &id(3)).unwrap(), None);
         assert_eq!(all(&f.db, "SELECT origin FROM session_links WHERE session_id = ?", [id(3)]).unwrap()[0]["origin"], "user");
-        assert_eq!(all(&f.db, "PRAGMA user_version", []).unwrap()[0]["user_version"], 8);
+        assert_eq!(all(&f.db, "PRAGMA user_version", []).unwrap()[0]["user_version"], 10);
     }
 
     // indexer.check.js:181-186: 4 assertions ported.
@@ -3029,7 +3566,7 @@ mod tests {
         assert_eq!(f.index()["modelWorkspaces"], 0);
         assert!(save_workspace(&f.db, Some("SUPPORT"), Some("  ")).unwrap());
         assert_eq!(f.index()["workspaces"], json!({"plan": "User"}));
-        assert_eq!(all(&f.db, "PRAGMA user_version", []).unwrap()[0]["user_version"], 8);
+        assert_eq!(all(&f.db, "PRAGMA user_version", []).unwrap()[0]["user_version"], 10);
         f.write("a", &f.user("alpha", "2026-05-01T00:00:00Z"));
         f.write("b", &f.user("beta", "2026-05-02T00:00:00Z"));
         f.write("c", &f.user("gamma", "2026-05-03T00:00:00Z"));
@@ -3127,6 +3664,322 @@ mod tests {
         assert_eq!(gw(), snap.0);
         assert_eq!(sg(), snap.1);
         assert_eq!(so(), snap.2);
+    }
+
+    #[test]
+    fn group_parent_rejects_cycles_and_cascades_workspace() {
+        let f = Fixture::new();
+        save_workspace(&f.db, Some("Root"), Some("Work")).unwrap();
+        save_workspace(&f.db, Some("Child"), Some("Other")).unwrap();
+        save_group_parent(&f.db, "Grandchild", Some("Child")).unwrap();
+        save_group_parent(&f.db, "Child", Some("root")).unwrap();
+        assert_eq!(f.index()["workspaces"], json!({"Root": "Work", "Child": "Work", "Grandchild": "Work"}));
+        let before = snapshot_projects(&f.db).unwrap();
+        assert!(save_group_parent(&f.db, "Root", Some("grandchild")).is_err());
+        assert!(save_group_parent(&f.db, "Child", Some("CHILD")).is_err());
+        assert_eq!(snapshot_projects(&f.db).unwrap(), before);
+
+        save_workspace(&f.db, Some("Grandchild"), Some("Moved")).unwrap();
+        assert_eq!(f.index()["workspaces"], json!({"Root": "Moved", "Child": "Moved", "Grandchild": "Moved"}));
+        save_group_parent(&f.db, "Child", None).unwrap();
+        save_workspace(&f.db, Some("Child"), Some("")).unwrap();
+        assert_eq!(f.index()["workspaces"], json!({"Root": "Moved"}));
+        assert_eq!(f.index()["groupParents"], json!({"Grandchild": "Child"}));
+
+        save_model_workspaces(&f.db, &json!([{"group": "Child", "workspace": "Model"}, {"group": "Grandchild", "workspace": "Ignored"}])).unwrap();
+        assert_eq!(f.index()["workspaces"], json!({"Root": "Moved", "Child": "Model", "Grandchild": "Model"}));
+        clear_model_workspaces(&f.db).unwrap();
+        assert_eq!(f.index()["workspaces"], json!({"Root": "Moved"}));
+    }
+
+    #[test]
+    fn project_rename_and_delete_keep_metadata_and_nesting_consistent() {
+        let f = Fixture::new();
+        f.short();
+        save_workspace(&f.db, Some("Root"), Some("Work")).unwrap();
+        save_workspace_parent(&f.db, "Work", "Outer").unwrap();
+        save_workspace_parent(&f.db, "Inner", "Work").unwrap();
+        save_project_meta(&f.db, "workspace", "Work", "Workspace", Some("C:/work"), Some(4)).unwrap();
+        save_project_meta(&f.db, "group", "Child", "Group", None, None).unwrap();
+        save_group_parent(&f.db, "Child", Some("Root")).unwrap();
+        save_group_parent(&f.db, "Grandchild", Some("Child")).unwrap();
+        save_group(&f.db, &id(1), Some("Child")).unwrap();
+
+        assert!(rename_workspace(&f.db, "work", "New Work").unwrap());
+        assert!(rename_group(&f.db, &json!([id(1)]), "child", "New Child").unwrap());
+        let index = f.index();
+        assert_eq!(index["projectMeta"]["workspace"], json!({"New Work": {"description": "Workspace", "folder": "C:/work", "position": 4}}));
+        assert_eq!(index["projectMeta"]["group"], json!({"New Child": {"description": "Group", "folder": null, "position": null}}));
+        assert_eq!(index["groupParents"], json!({"New Child": "Root", "Grandchild": "New Child"}));
+        assert_eq!(index["workspaceParents"], json!({"New Work": "Outer", "Inner": "New Work"}));
+        assert_eq!(f.session(1)["userGroup"], "New Child");
+
+        assert!(delete_group(&f.db, &json!([id(1)]), "new child").unwrap());
+        assert_eq!(f.index()["groupParents"], json!({"Grandchild": "Root"}));
+        assert_eq!(f.session(1)["userGroup"], "Root");
+        assert!(delete_group(&f.db, &json!([id(1)]), "Root").unwrap());
+        assert_eq!(f.session(1)["space"], "New Work");
+        assert_eq!(f.session(1)["noGroup"], true);
+        assert_eq!(f.index()["workspaces"], json!({"Grandchild": "New Work"}));
+        assert!(delete_workspace(&f.db, "NEW WORK").unwrap());
+        let index = f.index();
+        assert_eq!(index["groupParents"], json!({}));
+        assert_eq!(index["workspaceParents"], json!({"Inner": "Outer"}));
+        assert_eq!(index["workspaces"], json!({}));
+        assert_eq!(index["projectMeta"], json!({"workspace": {}, "group": {}, "chat": {}}));
+    }
+
+    #[test]
+    fn projects_convert_both_directions() {
+        let f = Fixture::new();
+        f.short();
+        save_organization(&f.db, &id(1), &json!({"pinned": true, "space": "", "tags": ["keep"]})).unwrap();
+        save_group(&f.db, &id(1), Some("Project")).unwrap();
+        save_group(&f.db, &id(2), Some("Grandchild")).unwrap();
+        save_workspace(&f.db, Some("Parent"), Some("Work")).unwrap();
+        save_group_parent(&f.db, "Project", Some("Parent")).unwrap();
+        save_group_parent(&f.db, "Child", Some("Project")).unwrap();
+        save_group_parent(&f.db, "Grandchild", Some("Child")).unwrap();
+        save_project_meta(&f.db, "group", "Project", "Description", Some("C:/project"), Some(3)).unwrap();
+        let icon = json!({"type": "icon", "value": "folder", "color": "blue"});
+        save_sidebar_icon(&f.db, &f.dir.0, "group", "Project", Some(icon.clone()), None).unwrap();
+
+        save_project_meta(&f.db, "workspace", "project", "Collision", None, None).unwrap();
+        let before = snapshot_projects(&f.db).unwrap();
+        assert!(convert_project(&f.db, "group", "Project", None).is_err());
+        assert_eq!(snapshot_projects(&f.db).unwrap(), before);
+        save_project_meta(&f.db, "workspace", "Project", "", None, None).unwrap();
+        convert_project(&f.db, "group", "Project", None).unwrap();
+        let index = f.index();
+        assert_eq!(index["groupParents"], json!({"Grandchild": "Child"}));
+        assert_eq!(index["workspaces"], json!({"Parent": "Work", "Child": "Project", "Grandchild": "Project"}));
+        assert_eq!(index["projectMeta"]["workspace"]["Project"], json!({"description": "Description", "folder": "C:/project", "position": 3}));
+        assert_eq!(index["projectMeta"]["group"], json!({}));
+        assert_eq!(index["sidebarIcons"]["workspace"]["Project"], icon);
+        assert_eq!(f.session(1)["space"], "Project");
+        assert_eq!(f.session(1)["userGroup"], Value::Null);
+        assert_eq!(snapshot_projects(&f.db).unwrap()["session_group"], json!([{"session_id": id(2), "name": "Grandchild"}]));
+
+        save_workspace_parent(&f.db, "Project", "Outer").unwrap();
+        save_workspace_parent(&f.db, "Inner", "Project").unwrap();
+        assert!(convert_project(&f.db, "workspace", "Project", Some("Grandchild")).is_err());
+        convert_project(&f.db, "workspace", "Project", Some("Parent")).unwrap();
+        let index = f.index();
+        assert_eq!(index["groupParents"], json!({"Project": "Parent", "Child": "Project", "Grandchild": "Child"}));
+        assert_eq!(index["workspaceParents"], json!({"Inner": "Outer"}));
+        assert_eq!(index["workspaces"], json!({"Parent": "Work", "Project": "Work", "Child": "Work", "Grandchild": "Work"}));
+        assert_eq!(index["projectMeta"]["group"]["Project"], json!({"description": "Description", "folder": "C:/project", "position": 3}));
+        assert_eq!(index["projectMeta"]["workspace"], json!({}));
+        assert_eq!(index["sidebarIcons"]["group"]["Project"], icon);
+        assert_eq!(f.session(1)["userGroup"], "Project");
+        assert_eq!(f.session(1)["space"], Value::Null);
+        assert_eq!(f.session(1)["pinned"], true);
+        assert_eq!(f.session(1)["tags"], json!(["keep"]));
+
+        convert_project(&f.db, "group", "Project", None).unwrap();
+        convert_project(&f.db, "workspace", "Project", None).unwrap();
+        assert_eq!(f.index()["groupParents"], json!({"Child": "Project", "Grandchild": "Child"}));
+        assert_eq!(f.index()["workspaces"], json!({"Parent": "Work"}));
+    }
+
+    #[test]
+    fn empty_group_and_workspace_are_projects() {
+        let f = Fixture::new();
+        save_project_meta(&f.db, "group", "Empty group", "", Some("F:/own"), Some(1)).unwrap();
+        save_project_meta(&f.db, "workspace", "Empty space", "", None, Some(1)).unwrap();
+        let created = f.index();
+        assert_eq!(created["projectMeta"]["group"], json!({"Empty group": {"description": "", "folder": "F:/own", "position": 1}}));
+        assert_eq!(created["projectMeta"]["workspace"], json!({"Empty space": {"description": "", "folder": null, "position": 1}}));
+        let reopened = open_index(f.dir.0.join("nested/deck.db").to_str().unwrap()).unwrap();
+        assert_eq!(list_index(&reopened).unwrap()["projectMeta"], created["projectMeta"]);
+        let snapshot = snapshot_projects(&f.db).unwrap();
+        assert!(rename_group(&f.db, &json!([]), "Empty group", "Renamed group").unwrap());
+        assert!(rename_workspace(&f.db, "Empty space", "Renamed space").unwrap());
+        assert_eq!(f.index()["projectMeta"]["group"]["Renamed group"]["folder"], "F:/own");
+        assert_eq!(f.index()["projectMeta"]["workspace"]["Renamed space"]["position"], 1);
+        convert_project(&f.db, "group", "Renamed group", None).unwrap();
+        assert_eq!(f.index()["projectMeta"]["workspace"]["Renamed group"]["folder"], "F:/own");
+        convert_project(&f.db, "workspace", "Renamed group", None).unwrap();
+        assert_eq!(f.index()["projectMeta"]["group"]["Renamed group"]["folder"], "F:/own");
+        assert!(delete_group(&f.db, &json!([]), "Renamed group").unwrap());
+        assert!(delete_workspace(&f.db, "Renamed space").unwrap());
+        assert_eq!(f.index()["projectMeta"], json!({"workspace": {}, "group": {}, "chat": {}}));
+        restore_projects(&f.db, &snapshot).unwrap();
+        assert_eq!(f.index()["projectMeta"], created["projectMeta"]);
+    }
+
+    #[test]
+    fn project_jobs_run_during_the_scan_or_give_up() {
+        let f = Fixture::new();
+        f.write(1, &f.user("hello", "2026-01-01T00:00:00Z"));
+        let index = Index::default();
+        let (jobs, inbox) = mpsc::channel();
+        *index.jobs.lock().unwrap() = Some(jobs);
+        let wait = queue_job(&index, |db| save_project_meta(db, "group", "During", "", None, Some(1)));
+        index.send(Msg::Stop).unwrap();
+        let (mut held, mut last_link) = (VecDeque::new(), None);
+        let mut ran_before_end = false;
+        let root = f.dir.0.join("projects").to_string_lossy().into_owned();
+        scan_serving(&f.db, &[root], |done, total| {
+            if done == total { ran_before_end = !f.index()["projectMeta"]["group"]["During"].is_null(); }
+        }, Some(&mut || serve_jobs(&f.db, &inbox, &mut held, &mut last_link, |_| {}))).unwrap();
+        assert!(ran_before_end);
+        assert_eq!(wait(Duration::ZERO), Ok(()));
+        assert!(matches!(held.pop_front(), Some(Msg::Stop)));
+        let stuck = queue_job(&index, |db| save_project_meta(db, "group", "Late", "", None, Some(2)));
+        assert!(stuck(Duration::from_millis(10)).is_err());
+        serve_jobs(&f.db, &inbox, &mut held, &mut last_link, |_| {});
+        assert!(f.index()["projectMeta"]["group"]["Late"].is_null());
+    }
+
+    #[test]
+    fn edits_complete_while_a_long_scan_writes() {
+        let f = Fixture::new();
+        let file = f.dir.0.join("contended.db").to_string_lossy().into_owned();
+        let db = open_index(&file).unwrap();
+        let tx = db.unchecked_transaction().unwrap();
+        for n in 0..400 {
+            tx.execute("INSERT INTO sessions (id, file, size, offset, turns, mtime) VALUES (?1, ?1, 0, 0, 0, 0)", [n.to_string()]).unwrap();
+            tx.execute("INSERT INTO session_text (session_id, body) VALUES (?1, 'words')", [n.to_string()]).unwrap();
+        }
+        tx.commit().unwrap();
+        let other = open_index(&file).unwrap();
+        other.busy_timeout(Duration::from_secs(1)).unwrap();
+        let index = Index::default();
+        let (jobs, inbox) = mpsc::channel();
+        *index.jobs.lock().unwrap() = Some(jobs);
+        let (started, running) = mpsc::channel();
+        let finished = Arc::new(AtomicBool::new(false));
+        let done = finished.clone();
+        let scanning = thread::spawn(move || {
+            // Every removal burns CPU in a trigger, so the whole pass is far more than a second of write work.
+            db.execute_batch("CREATE TEMP TRIGGER slow AFTER DELETE ON sessions BEGIN
+                SELECT COUNT(*) FROM (WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 40000) SELECT x FROM c); END").unwrap();
+            let (mut held, mut last_link) = (VecDeque::new(), None);
+            let began = Instant::now();
+            scan_serving(&db, &[], |_, _| {}, Some(&mut || {
+                let _ = started.send(());
+                serve_jobs(&db, &inbox, &mut held, &mut last_link, |_| {});
+            })).unwrap();
+            done.store(true, Ordering::SeqCst);
+            began.elapsed()
+        });
+        running.recv().unwrap();
+        thread::sleep(Duration::from_millis(100));
+        let queued = queue_job(&index, |db| save_project_meta(db, "group", "Queued", "", None, Some(1)));
+        assert_eq!(queued(Duration::from_millis(1500)), Ok(()));
+        save_project_meta(&other, "group", "Other", "", None, Some(2)).unwrap();
+        assert!(!finished.load(Ordering::SeqCst));
+        let took = scanning.join().unwrap();
+        assert!(took > Duration::from_millis(1500), "scan too short to prove anything: {took:?}");
+        let count = |sql: &str| other.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(count("SELECT (SELECT COUNT(*) FROM sessions) + (SELECT COUNT(*) FROM session_text)"), 0);
+        assert_eq!(count("SELECT COUNT(*) FROM project_meta WHERE name IN ('Queued', 'Other')"), 2);
+    }
+
+    #[test]
+    fn edits_complete_during_startup() {
+        let f = Fixture::new();
+        let file = f.dir.0.join("startup.db").to_string_lossy().into_owned();
+        let index = Index::default();
+        let (jobs, inbox) = mpsc::channel();
+        *index.jobs.lock().unwrap() = Some(jobs);
+        let edit = |name: &'static str| {
+            let wait = queue_job(&index, move |db| save_project_meta(db, "group", name, "", None, Some(1)));
+            thread::spawn(move || wait(Duration::from_secs(1)))
+        };
+        // Queued before the schema exists, then during a slow step.
+        let migrating = edit("Migrating");
+        let mut stepping = None;
+        let (mut held, mut last_link) = (VecDeque::new(), None);
+        open_serving(&file, &mut [
+            &mut |_| {
+                thread::sleep(Duration::from_millis(1500));
+                stepping = Some(edit("Stepping"));
+                Ok(())
+            },
+            &mut |_| { thread::sleep(Duration::from_millis(1500)); Ok(()) },
+        ], |db| serve_jobs(db, &inbox, &mut held, &mut last_link, |_| {})).unwrap();
+        assert_eq!(migrating.join().unwrap(), Ok(()));
+        assert_eq!(stepping.unwrap().join().unwrap(), Ok(()));
+    }
+
+    #[test]
+    fn edits_complete_during_the_text_row_read() {
+        let f = Fixture::new();
+        let file = f.dir.0.join("slow-read.db").to_string_lossy().into_owned();
+        let db = open_index(&file).unwrap();
+        db.execute("INSERT INTO sessions (id, file, size, offset, turns, mtime) VALUES ('gone', 'gone', 0, 0, 0, 0)", []).unwrap();
+        let index = Index::default();
+        let (jobs, inbox) = mpsc::channel();
+        *index.jobs.lock().unwrap() = Some(jobs);
+        let (started, running) = mpsc::channel();
+        let scanning = thread::spawn(move || {
+            // A temp view shadows the FTS table, and every row of it burns CPU, so the read takes seconds.
+            db.execute_batch("CREATE TEMP TABLE slow_rows (id INTEGER PRIMARY KEY);
+                WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 600) INSERT INTO slow_rows SELECT x FROM c;
+                CREATE TEMP VIEW session_text AS SELECT 'other' AS session_id, id AS rowid FROM slow_rows
+                    WHERE (SELECT COUNT(*) FROM (WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 40000 + 0 * slow_rows.id) SELECT x FROM c)) > 0;
+                CREATE TEMP TRIGGER slow_delete INSTEAD OF DELETE ON session_text BEGIN SELECT 1; END;").unwrap();
+            let (mut held, mut last_link) = (VecDeque::new(), None);
+            let began = Instant::now();
+            started.send(()).unwrap();
+            scan_serving(&db, &[], |_, _| {}, Some(&mut || serve_jobs(&db, &inbox, &mut held, &mut last_link, |_| {}))).unwrap();
+            began.elapsed()
+        });
+        running.recv().unwrap();
+        thread::sleep(Duration::from_millis(300));
+        let queued = queue_job(&index, |db| save_project_meta(db, "group", "Reading", "", None, Some(1)));
+        let outcome = queued(Duration::from_secs(1));
+        let took = scanning.join().unwrap();
+        assert!(took > Duration::from_millis(1800), "read too short to prove anything: {took:?}");
+        assert_eq!(outcome, Ok(()));
+    }
+
+    #[test]
+    fn projects_snapshot_restore_round_trip() {
+        let f = Fixture::new();
+        f.short();
+        save_organization(&f.db, &id(1), &json!({"pinned": false, "space": "Work", "tags": []})).unwrap();
+        save_group(&f.db, &id(1), Some("Child")).unwrap();
+        save_workspace(&f.db, Some("Root"), Some("Work")).unwrap();
+        save_workspace_parent(&f.db, "Work", "Outer").unwrap();
+        save_group_parent(&f.db, "Child", Some("Root")).unwrap();
+        save_project_meta(&f.db, "chat", &id(1), "Chat", None, None).unwrap();
+        save_project_meta(&f.db, "workspace", "Work", "Workspace", None, Some(i64::MAX)).unwrap();
+        save_sidebar_icon(&f.db, &f.dir.0, "group", "Child", Some(json!({"type": "icon", "value": "folder", "color": "blue"})), None).unwrap();
+        let before = snapshot_projects(&f.db).unwrap();
+        assert_eq!(f.index()["projectMeta"]["chat"][id(1)], json!({"description": "Chat"}));
+
+        delete_group(&f.db, &json!([id(1)]), "Child").unwrap();
+        delete_workspace(&f.db, "Work").unwrap();
+        save_project_meta(&f.db, "chat", &id(1), "", None, None).unwrap();
+        assert_eq!(f.index()["projectMeta"]["chat"], json!({}));
+        f.db.execute("INSERT INTO session_org VALUES (?, 0, 'New', '[]')", [id(2)]).unwrap();
+        save_organization(&f.db, &id(1), &json!({"pinned": true, "space": "New", "tags": ["keep"]})).unwrap();
+        let edited = snapshot_projects(&f.db).unwrap();
+        let mut invalid = before.clone();
+        invalid["group_parent"] = json!([{"name": "Child", "parent": "Root"}, {"name": "Root", "parent": "Child"}]);
+        assert!(restore_projects(&f.db, &invalid).is_err());
+        assert_eq!(snapshot_projects(&f.db).unwrap(), edited);
+        restore_projects(&f.db, &before).unwrap();
+        assert_eq!(snapshot_projects(&f.db).unwrap(), before);
+        assert_eq!(f.session(1)["pinned"], true);
+        assert_eq!(f.session(1)["tags"], json!(["keep"]));
+    }
+
+    #[test]
+    fn projects_migration_preserves_version_eight_data() {
+        let f = Fixture::new();
+        f.short();
+        save_organization(&f.db, &id(1), &json!({"pinned": true, "space": "Work", "tags": ["keep"]})).unwrap();
+        save_workspace(&f.db, Some("Root"), Some("Work")).unwrap();
+        let before = f.index();
+        f.db.execute_batch("DROP TABLE group_parent; DROP TABLE project_meta; PRAGMA user_version = 8").unwrap();
+        let path = f.dir.0.join("nested/deck.db");
+        let migrated = open_index(path.to_str().unwrap()).unwrap();
+        assert_eq!(list_index(&migrated).unwrap(), before);
+        assert_eq!(all(&migrated, "PRAGMA user_version", []).unwrap()[0]["user_version"], 10);
     }
 
     // indexer.check.js:338-352: 1 assertions ported.
@@ -3363,8 +4216,9 @@ mod tests {
         let f = Fixture::new();
         f.write(1, &f.user("original", "2026-01-01T00:00:00Z"));
         f.sync(1);
-        assert_eq!(f.index(), json!({"sidebarIcons": {"workspace": {}, "group": {}}, "workspaces": {}, "workspaceParents": {}, "modelWorkspaces": 0, "ambiguous": [], "modelJoins": 0,
-            "sessions": [{"id": id(1), "file": f.file(1), "cwd": f.cwd, "title": "original", "lastAt": "2026-01-01T00:00:00Z",
+        assert_eq!(f.index(), json!({"sidebarIcons": {"workspace": {}, "group": {}}, "workspaces": {}, "workspaceParents": {}, "groupParents": {},
+            "projectMeta": {"workspace": {}, "group": {}, "chat": {}}, "modelWorkspaces": 0, "ambiguous": [], "modelJoins": 0,
+            "sessions": [{"id": id(1), "file": f.file(1), "cwd": f.cwd, "title": "original", "deckTitle": null, "lastAt": "2026-01-01T00:00:00Z",
                 "startedAt": "2026-01-01T00:00:00Z", "turns": 1, "missing": false, "pinned": false, "space": null, "tags": [], "topic": null,
                 "userGroup": null, "noGroup": false, "autoTitle": null, "customTitle": null, "aiTitle": null, "firstPrompt": "original", "summary": null, "codeTitle": "original",
                 "archivedAt": null, "archived": false, "stored": false, "deck": false, "parentId": null, "chatId": id(1)}]}));
@@ -3511,7 +4365,7 @@ mod tests {
         f.db.close().unwrap();
         let db = open_index(file.to_str().unwrap()).unwrap();
         assert!(all(&db, "SELECT id, file FROM sessions", []).unwrap().is_empty());
-        assert_eq!(all(&db, "PRAGMA user_version", []).unwrap()[0]["user_version"], 8);
+        assert_eq!(all(&db, "PRAGMA user_version", []).unwrap()[0]["user_version"], 10);
         assert_eq!(all(&db, "SELECT session_id, pinned, space, tags FROM session_org", []).unwrap(),
             vec![json!({"session_id": id(1), "pinned": 1, "space": "Work", "tags": "[\"keep\"]"})]);
         assert_eq!(all(&db, "SELECT session_id, name FROM session_group", []).unwrap(), vec![json!({"session_id": id(1), "name": "Manual"})]);
@@ -3678,7 +4532,7 @@ mod tests {
         let file = f.dir.0.join("nested/deck.db");
         f.db.close().unwrap();
         let db = open_index(file.to_str().unwrap()).unwrap();
-        assert_eq!(all(&db, "PRAGMA user_version", []).unwrap()[0]["user_version"], 8);
+        assert_eq!(all(&db, "PRAGMA user_version", []).unwrap()[0]["user_version"], 10);
         assert_eq!(all(&db, "SELECT mtime, summary, code_title FROM sessions", []).unwrap(), vec![json!({"mtime": null, "summary": null, "code_title": null})]);
         assert_eq!(all(&db, "SELECT session_id, name FROM session_group", []).unwrap(), vec![json!({"session_id": id(1), "name": "Manual"})]);
         assert_eq!(list_sessions(&db).unwrap().len(), 1, "the cached session shows while it is read again");
