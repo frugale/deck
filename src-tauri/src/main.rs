@@ -149,6 +149,10 @@ fn main() {
                 Some(b) => builder.position(b.x as f64, b.y as f64),
                 None => builder.center(),
             };
+            // WebView2 159 ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS next to the app's own arguments, so test runs (CDP port) pass it here.
+            if let Ok(extra) = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
+                builder = builder.additional_browser_args(&format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection {extra}"));
+            }
             let window = builder
                 .title("Frugal Deck")
                 .inner_size(saved.map_or(1200.0, |b| b.width as f64), saved.map_or(800.0, |b| b.height as f64))
