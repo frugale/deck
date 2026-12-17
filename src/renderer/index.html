@@ -24,6 +24,8 @@
   <symbol id="i-sort" viewBox="0 0 16 16"><path d="M2.5 4.5h11M4.5 8h7M6.5 11.5h3"/></symbol>
   <symbol id="i-topic" viewBox="0 0 16 16"><path d="M8 2.5 14 5.5 8 8.5 2 5.5z"/><path d="M2 8.5l6 3 6-3M2 11l6 3 6-3"/></symbol>
   <symbol id="i-workspace" viewBox="0 0 16 16"><path d="M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z"/></symbol>
+  <symbol id="i-projects" viewBox="0 0 16 16"><path d="M4.75 4.25V3.6c0-.6.5-1.1 1.1-1.1h2l1.2 1.35h4.1c.6 0 1.1.5 1.1 1.1v4.7c0 .6-.5 1.1-1.1 1.1h-.9"/><path d="M1.75 6.6c0-.6.5-1.1 1.1-1.1h2.1l1.2 1.35h4c.6 0 1.1.5 1.1 1.1v4.45c0 .6-.5 1.1-1.1 1.1H2.85c-.6 0-1.1-.5-1.1-1.1z"/></symbol>
+  <symbol id="i-circle-alert" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v4m0 4h.01"/></g></symbol>
   <symbol id="i-inbox" viewBox="0 0 16 16"><path d="M2 9.5 4 3.5h8l2 6v3H2zM2 9.5h3.5l1 1.5h3l1-1.5H14"/></symbol>
   <symbol id="i-chevron-down" viewBox="0 0 16 16"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></symbol>
   <symbol id="i-pin" viewBox="0 0 16 16"><path d="M6 2.5h4M6.5 2.5v4L4 9h8l-2.5-2.5v-4M8 9v4.5"/></symbol>
@@ -570,6 +572,12 @@
           <button class="tab tab--sub" type="button" data-section="chats" data-sub="details"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-info"/></svg><span class="tab__t" data-i18n="settings.chats.details.title">Chat details</span></button>
           <button class="tab tab--sub" type="button" data-section="chats" data-sub="frugal"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-frugal"/></svg><span class="tab__t" data-i18n="settings.frugal.title">Frugal</span></button>
         </div>
+        <button class="tab" type="button" data-section="projects" aria-expanded="false" aria-controls="sub-projects"><svg class="icon" aria-hidden="true"><use href="#i-projects"/></svg><span class="tab__t" data-i18n="projects.title">Projects</span><svg class="icon icon--sm tab__chev" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
+        <div class="nav__subs" id="sub-projects" hidden>
+          <button class="tab tab--sub" type="button" data-section="projects" data-sub="tree"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-topic"/></svg><span class="tab__t" data-i18n="projects.tree">Workspaces and groups</span></button>
+          <button class="tab tab--sub" type="button" data-section="projects" data-sub="loose"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-inbox"/></svg><span class="tab__t" data-i18n="projects.loose">Loose items</span></button>
+          <button class="tab tab--sub" type="button" data-section="projects" data-sub="large"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-alert"/></svg><span class="tab__t" data-i18n="projects.large">Large groups</span></button>
+        </div>
         <button class="tab" type="button" data-section="tools" aria-expanded="false" aria-controls="sub-tools"><svg class="icon" aria-hidden="true"><use href="#i-tools"/></svg><span class="tab__t" data-i18n="settings.tools.title">Tools</span><svg class="icon icon--sm tab__chev" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
         <div class="nav__subs" id="sub-tools" hidden>
           <button class="tab tab--sub" type="button" data-section="tools" data-sub="rec"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-rec"/></svg><span class="tab__t" data-i18n="settings.recorder.title">Deck Rec</span></button>
@@ -685,7 +693,60 @@
           <div class="group" data-group="frugal"><h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-frugal"/></svg></span><span data-i18n="settings.frugal.title">Frugal</span></h3><div class="group__rows"></div></div>
         </div>
       </section>
-            <section class="section" data-section="tools" aria-label="Tools" data-i18n-aria-label="settings.tools.title" hidden>
+            <section class="section" data-section="projects" aria-label="Projects" data-i18n-aria-label="projects.title" hidden>
+        <p class="lead" data-i18n="projects.lead">Organize your chats into workspaces and groups. Changes show up in the sidebar right away.</p>
+        <div class="pv-panel" id="p-tree" data-subp="tree">
+          <div>
+            <div class="tree-head">
+              <span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-topic"/></svg></span>
+              <h3 data-i18n="projects.tree">Workspaces and groups</h3>
+              <span class="tree-head__total" id="project-total"></span>
+            </div>
+            <div class="projects-layout">
+              <div class="tree-box">
+                <div class="tree-tools">
+                  <label class="field tree-search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="project-search" placeholder="Search projects" data-i18n-placeholder="projects.search" aria-label="Search projects" data-i18n-aria-label="projects.search"></label>
+                  <button class="btn btn--ghost" type="button" data-act="fold-all" data-i18n="projects.collapse-all">Collapse all</button>
+                  <button class="btn" type="button" data-act="new-group"><svg class="icon" aria-hidden="true"><use href="#i-topic"/></svg><span data-i18n="projects.new-group-menu">New group…</span></button>
+                  <button class="btn btn--accent" type="button" data-act="new-ws"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span data-i18n="projects.new-workspace-menu">New workspace…</span></button>
+                </div>
+                <div id="selection-bar" hidden>
+                  <span id="selection-total" role="status"></span>
+                  <button class="btn" id="selection-move" type="button" aria-haspopup="menu" aria-expanded="false" data-i18n="projects.selection-move">Move…</button>
+                  <button class="btn btn--icon btn--ghost" id="selection-clear" type="button" aria-label="Clear selection" data-i18n-aria-label="projects.clear" data-tip="Clear selection" data-i18n-tip="projects.clear"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+                </div>
+                <div id="project-index-state" class="project-hint"><span role="status"></span> <button class="btn" type="button" id="project-index-retry" data-i18n="common.retry" hidden>Retry</button></div>
+                <div class="side tree" id="project-tree" aria-label="Workspaces and groups" data-i18n-aria-label="projects.tree"></div>
+              </div>
+              <aside class="project-details" id="project-details" aria-label="Selected item details" data-i18n-aria-label="projects.details-label"></aside>
+            </div>
+          </div>
+        </div>
+        <div class="pv-panel" id="p-loose" data-subp="loose">
+          <div class="group"><h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-inbox"/></svg></span><span data-i18n="projects.loose">Loose items</span></h3>
+            <div class="group__rows"><div class="row">
+              <div class="row__text"><label class="row__label" for="project-loose" data-i18n="projects.loose-label">Chats outside any group</label><p class="row__hint" id="project-loose-hint"></p></div>
+              <div class="row__ctl"><select id="project-loose"><button><selectedcontent></selectedcontent></button>
+                <option value="root" data-i18n="projects.at-root">At root</option>
+                <option value="nogroup" data-i18n="organize.group.placeholder">No group</option>
+                <option value="folder" data-i18n="projects.folder-node">Folder node</option>
+              </select></div>
+            </div><div class="row project-main-folder">
+              <div class="row__text"><span class="row__label" data-i18n="projects.main-folder">Main folder</span><p class="row__hint" id="project-main-folder-path"></p></div>
+              <div class="row__ctl"><button class="btn" type="button" id="project-main-folder-edit" data-i18n="projects.main-folder-menu">Change main folder…</button></div>
+            </div></div>
+          </div>
+        </div>
+        <div class="pv-panel" id="p-large" data-subp="large">
+          <div class="group"><h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-alert"/></svg></span><span data-i18n="projects.large">Large groups</span></h3>
+            <div class="group__rows"><div class="row">
+              <div class="row__text"><label class="row__label" for="project-threshold" data-i18n="projects.threshold">Suggest a workspace from</label><p class="row__hint" data-i18n="projects.threshold-hint">A group with at least this many chats shows a warning icon that offers to convert it.</p></div>
+              <div class="row__ctl"><label class="field"><input id="project-threshold" type="number" min="2" max="500" value="25"><span class="unit" data-i18n="projects.chats-unit">chats</span></label></div>
+            </div></div>
+          </div>
+        </div>
+      </section>
+      <section class="section" data-section="tools" aria-label="Tools" data-i18n-aria-label="settings.tools.title" hidden>
         <h2><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-tools"/></svg></span><span data-i18n="settings.tools.title">Tools</span></h2>
 <p class="lead" data-i18n="settings.tools.hint">Deck tools for showing things to Claude. Turn on Deck Rec to use it from the toolbar or with its shortcut.</p>
         <div class="pv-panel" data-subp="rec">
@@ -1339,6 +1400,9 @@
   </form>
 </dialog>
 <div id="notify-stack" class="notify" role="status" aria-live="polite" data-position="bottom-right"></div>
+<dialog id="project-dialog" class="dlg" aria-labelledby="project-dialog-title"></dialog>
+<dialog id="folder-move" class="mv" aria-labelledby="folder-move-title"></dialog>
+
 <div id="undo-bar" class="undo-bar" role="status" hidden><span id="undo-text"></span><button id="undo-run" class="btn" type="button" data-tip="Put this back as it was" data-i18n-tip="undo.run.tip" data-i18n="common.undo">Undo</button><button id="undo-close" class="btn btn--icon btn--ghost" type="button" aria-label="Dismiss" data-tip="Dismiss" data-i18n-aria-label="undo.dismiss.label" data-i18n-tip="undo.dismiss.label"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
 <div id="tooltip" class="tip" popover="manual" role="tooltip"></div>
 <script type="module" src="./app.js"></script>

@@ -14,6 +14,8 @@ import { createSummaries, lineCapacity, lineChars, lineRoom, visualLines, LINE_M
 import { createNotifications, readSettings as readNotifySettings } from './notifications.mjs';
 import { deckFrugalItems, fallbackFrugalRows, frugalItem, isFrugalSettingsCommand, itemText, optionEntry, parseFrugalValue, projectFolders, projectName, serializeFrugalValue } from './frugal-settings.mjs';
 
+import { closePlan, deckAccount, expandHome, groupMessages, ownerMoves, reviewModel, runOutcome, under } from './move-folder.mjs';
+import { PROJECT_ROOT, buildProjects, canPlace, cleanPath, coalesce, effectiveFolder, emptyOwners, folderChange, folderNameError, joinFolder, nameError, ownerKey, ownsFolder, pathError } from './projects.mjs';
 import * as Split from './split.mjs';
 
 await loadLocale();
@@ -123,10 +125,14 @@ document.querySelectorAll('#tabs, #groups, #info-panel, dialog, [popover]').forE
 const ROW_STATE = { working: 'is-running', waiting: 'is-waiting', replied: 'is-replied' };
 function setRowStatus(row, status) {
   row.classList.toggle('is-attention', Boolean(chats.get(row.dataset.session)?.attention));
-  // A sidebar row always leads with an icon: the terminal at rest, the status mark otherwise.
+  // A sidebar row always leads with its status mark; an earlier session has none.
   if (row.classList.contains('row')) {
-    row.firstElementChild.replaceWith(statusIcon(status));
-    for (const [name, state] of Object.entries(ROW_STATE)) row.classList.toggle(state, name === status);
+    if (row.classList.contains('session--earlier')) return;
+    const id = row.dataset.session;
+    const session = currentIndex?.sessions?.find((s) => s.id === id) ?? { id };
+    row.firstElementChild.replaceWith(projectChatStatus({ session }));
+    const shown = projectStatus(session);
+    for (const [name, state] of Object.entries(ROW_STATE)) row.classList.toggle(state, name === shown);
     return;
   }
   row.querySelector('.session__status')?.remove();
@@ -139,6 +145,7 @@ function setRowStatus(row, status) {
 function drawStatus(chat) {
   chat.tab?.querySelector('.tab__open').firstElementChild.replaceWith(statusIcon(chat.status));
   for (const row of $('groups').querySelectorAll(`[data-session="${chat.id}"]`)) setRowStatus(row, chat.status);
+  if (projectsVisible() && !projectBusy) paintProjectIndex();
   render();
 }
 
@@ -5545,8 +5552,8 @@ deck.onOpen((_id, target) => {
 });
 
 // A workspace is saved on the chat's session once the index lists it (renderSessions).
-function startChat(cwd, group, space) {
-  if (cwd) openChat({ id: crypto.randomUUID(), cwd, name: t('bar.new.label'), resume: false, group, space });
+function startChat(cwd, group, space, name = t('bar.new.label'), id = crypto.randomUUID()) {
+  if (cwd) return openChat({ id, cwd, name, resume: false, group, space });
 }
 
 const sessionsById = (sessions) => new Map(sessions?.map((session) => [session.id, session]));
@@ -7251,6 +7258,8 @@ deck.onExit((id, code) => {
   resetStatus(chat);
   chat.state = 'exited';
   chat.exitCode = code;
+  for (const row of $('groups').querySelectorAll(`[data-session="${CSS.escape(id)}"]`)) setRowStatus(row);
+  if (projectsVisible() && !projectBusy) paintProjectIndex();
   render();
 });
 
@@ -7573,10 +7582,10 @@ function selectIconTab(tab) {
 
 function placeIconPicker() {
   if (!iconPicker.matches(':popover-open') || !iconTarget) return;
-  const row = sidebarRow(iconRowKey(iconTarget));
-  const side = row?.closest('.side')?.getBoundingClientRect();
+  const row = iconTarget.anchor ?? sidebarRow(iconRowKey(iconTarget));
+  const bounds = (iconTarget.anchor ?? row?.closest('.side'))?.getBoundingClientRect();
   const margin = 8;
-  iconPicker.style.left = `${Math.max(margin, Math.min((side?.right ?? 0) + margin, innerWidth - iconPicker.offsetWidth - margin))}px`;
+  iconPicker.style.left = `${Math.max(margin, Math.min((bounds?.right ?? 0) + margin, innerWidth - iconPicker.offsetWidth - margin))}px`;
   iconPicker.style.top = `${Math.max(margin, Math.min(row?.getBoundingClientRect().top ?? margin, innerHeight - iconPicker.offsetHeight - margin))}px`;
 }
 
@@ -7596,7 +7605,8 @@ function iconChoice(target, type, value, color, selected) {
 }
 
 function drawIconChoices(target) {
-  $('sidebar-icon-current').replaceChildren(sidebarMark(target, target.custom));
+  const image = target.customUpload && 'data:' + sidebarImageTypes[target.custom.value] + ';base64,' + target.customUpload;
+  $('sidebar-icon-current').replaceChildren(sidebarMark(target, target.custom, image));
   $('sidebar-icon-reset').hidden = !target.custom;
   const color = target.custom?.color ?? sidebarColor(target);
   // Line choices use the same marks as groups. Workspace tiles preview the current swatch above.
@@ -7610,7 +7620,7 @@ function drawIconChoices(target) {
     button.setAttribute('aria-label', button.dataset.tip);
     button.setAttribute('aria-pressed', String(value === color));
     button.style.setProperty('--tile-hue', hue);
-    button.onclick = () => savePickedIcon(target, { ...(target.custom ?? { type: 'icon', value: target.fallback }), color: value }, null, false);
+    button.onclick = () => savePickedIcon(target, { ...(target.custom ?? { type: 'icon', value: target.fallback }), color: value }, target.customUpload, false);
     return button;
   }));
   drawEmojiChoices(target);
@@ -7639,13 +7649,14 @@ async function savePickedIcon(target, icon, upload = null, close = true) {
   target.saving = true;
   iconStatus('sidebar.icon.saving');
   try {
-    await window.__TAURI__.core.invoke('sidebar_icon_set', { kind: target.kind, name: target.name, icon, upload });
+    if (target.apply) await target.apply(icon, upload);
+    else await window.__TAURI__.core.invoke('sidebar_icon_set', { kind: target.kind, name: target.name, icon, upload });
     if (iconTarget !== target) return;
     if (close) {
-      iconPicker.hidePopover();
-      sidebarRow(iconRowKey(target))?.querySelector('button:last-child')?.focus({ preventScroll: true });
+      closeIconPicker(target);
     } else {
       target.custom = icon;
+      if (target.apply) target.customUpload = upload;
       drawIconChoices(target);
       $('sidebar-icon-swatches').querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
       iconStatus();
@@ -7657,8 +7668,12 @@ async function savePickedIcon(target, icon, upload = null, close = true) {
   }
 }
 
-function openIconPicker(target, summary) {
-  iconTarget = { ...target, custom: sidebarIcon(target) };
+function openIconPicker(target, summary, { anchor } = {}) {
+  if (iconPicker.matches(':popover-open')) iconPicker.hidePopover();
+  const source = anchor ?? summary.querySelector('button:last-child');
+  const parent = source?.closest('dialog') ?? document.body;
+  if (iconPicker.parentElement !== parent) parent.append(iconPicker);
+  iconTarget = { ...target, anchor, custom: Object.hasOwn(target, 'custom') ? target.custom : sidebarIcon(target) };
   $('sidebar-icon-target').textContent = target.label;
   $('sidebar-emoji-search').value = '';
   $('sidebar-image-file').value = '';
@@ -7673,7 +7688,7 @@ function openIconPicker(target, summary) {
   drawIconChoices(iconTarget);
   loadIconLibrary(iconTarget);
   selectIconTab(iconTabs[0]);
-  iconPicker.showPopover({ source: summary.querySelector('button:last-child') });
+  iconPicker.showPopover({ source });
   placeIconPicker();
   iconTabs[0].focus({ preventScroll: true });
 }
@@ -7691,18 +7706,21 @@ iconPicker.querySelector('[role="tablist"]').onkeydown = (event) => {
 iconPicker.addEventListener('beforetoggle', (event) => {
   if (event.newState === 'closed') iconTarget = undefined;
 });
+function closeIconPicker(target) {
+  if (!target) return;
+  iconPicker.hidePopover();
+  if (target.anchor) {
+    if (target.anchor.isConnected) target.anchor.focus({ preventScroll: true });
+    else focusProject(target.anchor.dataset.project, target.anchor.dataset.part);
+  } else sidebarRow(iconRowKey(target))?.querySelector('button:last-child')?.focus({ preventScroll: true });
+}
 iconPicker.onkeydown = (event) => {
   if (event.key !== 'Escape' || !iconTarget) return;
   event.preventDefault();
-  const key = iconRowKey(iconTarget);
-  iconPicker.hidePopover();
-  sidebarRow(key)?.querySelector('button:last-child')?.focus({ preventScroll: true });
+  event.stopPropagation();
+  closeIconPicker(iconTarget);
 };
-$('sidebar-icon-close').onclick = () => {
-  const key = iconRowKey(iconTarget);
-  iconPicker.hidePopover();
-  sidebarRow(key)?.querySelector('button:last-child')?.focus({ preventScroll: true });
-};
+$('sidebar-icon-close').onclick = () => closeIconPicker(iconTarget);
 $('sidebar-icon-reset').onclick = () => savePickedIcon(iconTarget, null);
 $('sidebar-emoji-search').oninput = () => {
   drawEmojiChoices(iconTarget);
@@ -7946,7 +7964,7 @@ function branchElements(spaces, groups, byTopic) {
 const workspaceCount = (workspace) => workspace.chats.length + workspace.groups.reduce((total, [, list]) => total + list.length, 0) + workspace.spaces.reduce((total, child) => total + workspaceCount(child), 0);
 
 // The filtered list's top level is inside the selected workspace.
-const parentSpace = (element) => element.parentElement?.closest('.ws')?.dataset.workspace ?? filteredWorkspace?.name ?? '';
+const parentSpace = (element) => element.parentElement?.closest('.ws')?.dataset.workspace ?? '';
 
 function placeGroup(key, workspace) {
   if (key.startsWith('workspace:')) deck.setWorkspaceParent(key.slice('workspace:'.length), workspace);
@@ -8005,6 +8023,7 @@ function dropZone(event, summary, group, key) {
   const { top, height } = summary.getBoundingClientRect();
   const y = (event.clientY - top) / height;
   if (intoSpace && y > 0.25 && y < 0.75) return 'into';
+  if (intoGroup && !draggedGroup.key.startsWith('workspace:') && y > 0.28 && y < 0.72) return 'into';
   return y < 0.5 ? 'before' : 'after';
 }
 
@@ -8048,6 +8067,10 @@ function configureGroupDrag(summary, group, key) {
     clearDropTarget();
     draggedGroup = null;
     draggedChat = null;
+    if (sessionView === 'topics') {
+      dropInTopics(chat, from, key, zone);
+      return;
+    }
     if (chat) {
       placeChat(chat, key.startsWith('workspace:') ? { workspace: key.slice('workspace:'.length) } : { group: key });
       return;
@@ -8062,6 +8085,27 @@ function configureGroupDrag(summary, group, key) {
   });
 }
 
+const sideOwnerId = (key) => key.startsWith('workspace:') ? ownerKey('workspace', key.slice('workspace:'.length)) : ownerKey('group', key);
+
+// In the topic view the tree is the Projects tree, so a drop is a Projects move: it nests and saves positions.
+function dropInTopics(chat, from, key, zone) {
+  if (!chat && from.startsWith('workspace:') && zone === 'into') return placeGroup(from, key.slice('workspace:'.length));
+  return withSideModel((items) => {
+    const source = items.get(chat ? `chat:${chat.chatId}` : sideOwnerId(from));
+    const target = key === NO_TOPIC ? null : items.get(sideOwnerId(key));
+    if (!source || (key !== NO_TOPIC && !target) || source === target) return;
+    let parent = null;
+    let anchor = null;
+    if (zone === 'into') parent = target;
+    else if (target) {
+      parent = target.parent;
+      if (target.kind === source.kind) anchor = target;
+      else if (source.kind === 'workspace') return;
+    }
+    return runProjectAction(() => relocateProjects([source], parent, anchor, zone));
+  });
+}
+
 // sessions: how many a chat holds, shown only past one.
 function sessionTip(session, sessions) {
   const rows = [
@@ -8069,9 +8113,10 @@ function sessionTip(session, sessions) {
     [t('session.last-active'), resetExact.format(new Date(session.lastAt))],
     session.startedAt && session.startedAt !== session.lastAt && [t('session.started'), resetExact.format(new Date(session.startedAt))],
     session.turns && [tp('session.prompts', session.turns), String(session.turns)],
-    sessions > 1 && [tp('session.sessions', sessions), String(sessions)],
   ].filter(Boolean);
-  return [session.title, ...rows.map(([label, value]) => t('common.label-value', { label, value })), t('session.organize.tip')].join('\n');
+  const status = projectChatStatus({ session }).getAttribute('aria-label');
+  return [session.title, status, sessions > 1 && tp('chat.history.label', sessions),
+    ...rows.map(([label, value]) => t('common.label-value', { label, value })), t('session.organize.tip')].filter(Boolean).join('\n');
 }
 
 const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short' });
@@ -8119,7 +8164,7 @@ function sessionButton(session, side = false) {
   const title = document.createElement('span');
   title.className = side ? 'session__title row__t' : 'session__title';
   title.textContent = session.title;
-  if (side) button.append(icon('terminal'));
+  if (side) button.append(projectChatStatus({ session }));
   button.append(title);
   if (session.tags.length) {
     const tags = document.createElement('span');
@@ -8151,35 +8196,70 @@ function addFolderLabel(row, session) {
   return row;
 }
 
-// The folder lives in the row's tip, so the title keeps the room up to the sessions button.
+// The chain whose earlier sessions are listed under its chat. One at a time.
+let openChain = null;
+
 function chatElement(chat) {
   const first = sessionButton(chat, true);
   configureChatDrag(first, chat);
   if (!chat.earlier.length) return first;
-  const container = document.createElement('div');
-  container.className = 'chat';
-  const history = document.createElement('details');
-  history.className = 'chat__history';
-  const key = `chat:${chat.chatId}`;
-  history.open = openGroups.has(key);
-  const n = chat.earlier.length;
-  const summary = document.createElement('summary');
-  summary.className = 'chat__more measured';
-  summary.append(icon('chevron'), document.createTextNode(String(n)));
-  const syncSummary = () => {
-    const label = history.open ? t('chat.history.hide') : tp('chat.history.show', n);
-    summary.setAttribute('aria-label', label);
-    summary.dataset.tip = label;
+  const item = node('li', 'chat-chain');
+  item.dataset.chain = chat.chatId;
+  item.append(first);
+  first.onclick = () => {
+    const selected = [chat, ...chat.earlier].some((session) => session.id === activeId);
+    openChain = openChain === chat.chatId && selected ? null : chat.chatId;
+    syncChains();
+    resumeSession(chat);
   };
-  syncSummary();
-  history.ontoggle = () => {
-    if (history.open) openGroups.add(key);
-    else openGroups.delete(key);
-    syncSummary();
+  paintChain(item, chat);
+  return item;
+}
+
+function earlierSessionButton(session) {
+  const button = node('button', 'row session session--earlier');
+  button.type = 'button';
+  button.dataset.session = session.id;
+  button.dataset.tip = session.title;
+  button.append(node('span', 'session__title row__t', session.title));
+  const at = new Date(Date.parse(session.lastAt) || Number(session.lastAt));
+  if (Number.isFinite(at.getTime())) button.append(node('span', 'count', `${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`));
+  button.oncontextmenu = (event) => {
+    event.preventDefault();
+    openOrganize(session);
   };
-  history.append(summary, ...chat.earlier.map((session) => sessionButton(session, true)));
-  container.append(first, history);
-  return container;
+  button.onclick = () => resumeSession(session);
+  return button;
+}
+
+function paintChain(item, chat) {
+  const open = openChain === chat.chatId;
+  const first = item.firstElementChild;
+  first.setAttribute('aria-expanded', String(open));
+  if (open === Boolean(item.querySelector(':scope > .chat-sessions'))) return;
+  if (!open) {
+    for (const part of item.querySelectorAll(':scope > .tree-rail, :scope > .chat-sessions')) part.remove();
+    return;
+  }
+  const rail = node('div', 'tree-rail');
+  rail.ariaHidden = 'true';
+  rail.dataset.tip = t('sidebar.collapse');
+  rail.onclick = () => {
+    openChain = null;
+    syncChains();
+    first.focus({ preventScroll: true });
+  };
+  const list = chatList(chat.earlier.map(earlierSessionButton), 'chats chat-sessions');
+  list.setAttribute('aria-label', t('earlier.label'));
+  item.append(rail, list);
+}
+
+function syncChains() {
+  for (const item of $('groups').querySelectorAll('.chat-chain')) {
+    const chat = chatsById.get(item.dataset.chain);
+    if (chat) paintChain(item, chat);
+  }
+  markActiveSession();
 }
 
 // The line beside an open group or workspace folds it. The summary does the same from the keyboard.
@@ -8213,7 +8293,7 @@ function newChatButton(label, start) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'btn btn--icon group__new';
-  button.append(icon('plus'));
+  button.append(icon('chat'));
   const text = t('sidebar.new-chat', { label });
   button.dataset.tip = text;
   button.setAttribute('aria-label', text);
@@ -8249,92 +8329,68 @@ function addMenu(summary, label, items) {
   };
 }
 
-function renameOpenKey(from, to) {
-  if (openGroups.delete(from)) {
-    openGroups.add(to);
-    saveOpenGroups();
-  }
-}
-
 // The folder of a workspace's most recent chat, nested workspaces included.
 const spaceFolder = (name) => currentIndex?.sessions.filter((s) => withinSpace(s.space ?? currentIndex.workspaces?.[chatsById.get(s.chatId)?.topic] ?? currentIndex.workspaces?.[s.cwd], name, currentIndex))
   .sort((a, b) => new Date(b.lastAt) - new Date(a.lastAt))[0]?.cwd;
 
-function workspaceMenu(name) {
-  const folder = spaceFolder(name);
-  if (folder) fetchMcp({ workspace: name, folder }, 30_000);
+// A folder group is not a Projects item: it can join a workspace and list its servers.
+function folderGroupMenu(key, label) {
+  fetchMcp({ folder: key }, 30_000);
   return [
-    ...(folder ? [{ label: t('mcp.title'), icon: 'plug', run: () => openExtensions('mcp', { type: 'workspace', name, folder }) }] : []),
-    { label: t('account.rename.menu'), icon: 'edit', run: () => ask({
-      title: t('organize.rename.title', { name }),
-      text: t('organize.workspace.rename-text'),
-      value: name,
-      names: spaceNames.filter((other) => other !== name),
-      action: t('common.rename'),
-      run: (to) => {
-        if (to === name) return;
-        renameOpenKey(`workspace:${name}`, `workspace:${to}`);
-        deck.renameWorkspace(name, to);
-      },
-    }) },
-    { label: t('organize.workspace.move'), icon: 'topic', run: () => openWorkspace(spaceKey(name), name) },
-    { label: t('common.remove'), icon: 'trash', danger: true, run: () => ask({
-      title: t('organize.remove.title', { name }),
-      text: t('organize.workspace.remove-text'),
-      action: t('common.remove'),
-      danger: true,
-      run: () => deck.deleteWorkspace(name),
-    }) },
+    { label: t('organize.workspace.move'), icon: 'topic', run: () => openWorkspace(key, label) },
+    { label: t('mcp.title'), icon: 'plug', run: () => openMcpDialog({ folder: key }) },
   ];
 }
 
-const sessionsOfGroup = (key) => currentIndex.sessions.filter((s) => chatsById.get(s.chatId)?.topic === key).map((s) => s.id);
+// The Projects menus and dialogs work on the full index, so it is read before they open.
+async function withSideModel(run) {
+  if (projectBusy) return;
+  if (!frugalSettingsData && !frugalSettingsLoading) await loadFrugalSettings();
+  await refreshProjectSessions();
+  if (projectSessionsError) return projectUndo(t('sidebar.index.error', { error: projectSessionsError }), null, 4500);
+  paintProjectIndex();
+  return run(projectModel.items);
+}
 
-function groupMenu(key, label, byTopic) {
-  const move = { label: t('organize.workspace.move'), icon: 'topic', run: () => openWorkspace(key, label) };
-  // A group's servers are listed from the folder of one of its chats.
-  const folder = byTopic ? currentIndex.sessions.find((s) => chatsById.get(s.chatId)?.topic === key)?.cwd : key;
-  const listScope = byTopic ? { group: key, folder } : { folder };
-  // `claude mcp list` takes seconds per account: listing while the menu is open lets the dialog show it sooner.
-  if (folder) fetchMcp(listScope, 30_000);
-  const mcp = { label: t('mcp.title'), icon: 'plug', run: () => (byTopic ? openExtensions('mcp', { type: 'group', name: key, folder }) : openMcpDialog(listScope)) };
-  if (!byTopic) return [move, mcp];
-  const workspace = currentIndex.workspaces?.[key];
-  const otherGroups = () => groupNames.filter((name) => name !== key).map((value) => ({ name: groupLabel(value), value }));
-  return [
-    { label: t('account.rename.menu'), icon: 'edit', run: () => ask({
-      title: t('organize.rename.title', { name: label }),
-      text: t('organize.group.rename-text'),
-      value: key,
-      names: otherGroups(),
-      action: t('common.rename'),
-      run: (to) => {
-        if (to === key) return;
-        renameOpenKey(key, to);
-        deck.renameGroup(sessionsOfGroup(key), key, to);
-      },
-    }) },
-    { label: t('organize.group.merge'), icon: 'merge', run: () => ask({
-      title: t('organize.group.merge-title', { label }),
-      text: t('organize.group.merge-text'),
-      names: otherGroups(),
-      action: t('organize.merge'),
-      run: (to) => {
-        if (to === key) return;
-        renameOpenKey(key, to);
-        deck.renameGroup(sessionsOfGroup(key), key, to);
-      },
-    }) },
-    move,
-    ...(folder ? [mcp] : []),
-    { label: t('common.remove'), icon: 'trash', danger: true, run: () => ask({
-      title: t('organize.remove.title', { name: label }),
-      text: workspace ? t('organize.group.remove-in-workspace', { workspace }) : t('organize.group.remove-text'),
-      action: t('common.remove'),
-      danger: true,
-      run: () => deck.deleteGroup(sessionsOfGroup(key), key),
-    }) },
-  ];
+function withSideProject(kind, name, anchor, run) {
+  return withSideModel((items) => {
+    const item = items.get(ownerKey(kind, name));
+    if (item && anchor.isConnected) return run(item);
+  });
+}
+
+function openSideMcp(item) {
+  const folder = (item.kind === 'workspace' ? spaceFolder(item.name)
+    : currentIndex.sessions.find((s) => chatsById.get(s.chatId)?.topic === item.name)?.cwd) ?? item.path;
+  openExtensions('mcp', { type: item.kind, name: item.name, folder });
+}
+
+function sideButton(glyph, label, run, className = 'btn btn--icon group__new') {
+  return projectIconButton(glyph, label, (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    run(event.currentTarget);
+  }, className);
+}
+
+function addNodeActions(summary, kind, name, count) {
+  if (kind === 'group' && count >= projectThreshold(localStorage.getItem('projectsLargeGroup'))) {
+    summary.append(sideButton('circle-alert', t('projects.large-warning'),
+      (button) => withSideProject(kind, name, button, (item) => convertProjectDialog(item, button)), 'btn btn--icon btn--ghost warn-btn'));
+  }
+  summary.append(sideButton('plus', t('projects.new-group-in', { label: name }), (button) => {
+    button.closest('details').open = true;
+    withSideProject(kind, name, button, (item) => newProjectDialog('group', item, button));
+  }));
+  const more = sideButton('more', t('sidebar.options', { label: name }), (button) => withSideProject(kind, name, button, (item) => nodeMenu(item, button)));
+  more.setAttribute('aria-haspopup', 'menu');
+  more.setAttribute('aria-expanded', 'false');
+  summary.append(more);
+  summary.oncontextmenu = (event) => {
+    event.preventDefault();
+    const { clientX, clientY } = event;
+    withSideProject(kind, name, more, (item) => (clientX || clientY ? nodeMenu(item, more, clientX, clientY) : nodeMenu(item, more)));
+  };
 }
 
 const groupLabel = (key) => key === NO_TOPIC ? t('sidebar.no-topic') : key;
@@ -8342,7 +8398,7 @@ const groupLabel = (key) => key === NO_TOPIC ? t('sidebar.no-topic') : key;
 // A group's or workspace's children, listed inside it beside its line.
 function chatList(elements, className = 'chats') {
   const list = node('ul', className);
-  list.append(...elements.map(listItem));
+  list.append(...elements.map((element) => (element.tagName === 'LI' ? element : listItem(element))));
   return list;
 }
 
@@ -8368,15 +8424,15 @@ function treeElement(key, className) {
 }
 
 function groupElement(key, chats, byTopic) {
-  const group = treeElement(key, key === NO_TOPIC ? 'ws ws--none' : 'ws');
+  const group = treeElement(key, key === NO_TOPIC ? 'ws ws--none' : 'ws ws--group');
   const label = byTopic ? groupLabel(key) : folderName(key);
-  const fallback = key === NO_TOPIC ? 'inbox' : byTopic ? 'topic' : 'folder';
+  const fallback = key === NO_TOPIC ? 'inbox' : 'folder';
   const target = { kind: 'group', name: key, label, fallback, chats: () => chats };
   const summary = treeSummary(sidebarMark(target, key === NO_TOPIC ? null : sidebarIcon(target)), label, chats.length);
   summary.dataset.tip = byTopic ? label : key;
   if (key !== NO_TOPIC) {
-    summary.append(newChatButton(label, () => startChat(chats[0].cwd, byTopic ? key : undefined)));
-    addMenu(summary, label, () => [...sidebarIconMenu(target, summary), ...groupMenu(key, label, byTopic)]);
+    summary.append(newChatButton(label, () => startChat(chats[0].cwd)));
+    addMenu(summary, label, () => [...sidebarIconMenu(target, summary), ...folderGroupMenu(key, label)]);
   }
   group.append(summary, foldLine(group), chatList(limitedChats(key, chats)));
   configureGroupDrag(summary, group, key);
@@ -8394,10 +8450,11 @@ function workspaceElement(workspace, byTopic) {
       chat.space ?? currentIndex.workspaces?.[byTopic ? chat.topic ?? NO_TOPIC : chat.cwd], name, currentIndex,
     )),
   };
-  const summary = treeSummary(sidebarMark(target, sidebarIcon(target)), name, workspaceCount(workspace));
+  const count = workspaceCount(workspace);
+  const summary = treeSummary(sidebarMark(target, sidebarIcon(target)), name, count);
   summary.dataset.tip = name;
   summary.append(newChatButton(name, async () => startChat(target.chats()[0]?.cwd ?? spaceFolder(name) ?? await deck.defaultFolder(), undefined, name)));
-  addMenu(summary, name, () => [...sidebarIconMenu(target, summary), ...workspaceMenu(name)]);
+  addNodeActions(summary, 'workspace', name, count);
   group.append(
     summary,
     foldLine(group),
@@ -8405,6 +8462,51 @@ function workspaceElement(workspace, byTopic) {
   );
   configureGroupDrag(summary, group, key);
   return group;
+}
+
+const sideChats = (items) => items.filter((item) => item.kind === 'chat').map((item) => chatsById.get(item.session.chatId) ?? item.session);
+// A folder that was once moved into a workspace is stored like a group name; with no chats it is not one.
+const sideOwners = (items) => items.filter((item) => item.kind !== 'chat' && (item.count || !/[/\\]/.test(item.name)));
+const sideSubtreeChats = (item) => [...sideChats(item.children), ...sideOwners(item.children).flatMap(sideSubtreeChats)];
+
+// A workspace or group of the topic view, from the same tree as Settings > Projects.
+function projectElement(item) {
+  const { kind, name } = item;
+  const workspace = kind === 'workspace';
+  const key = workspace ? spaceKey(name) : name;
+  const group = treeElement(key, workspace ? 'ws ws--workspace' : 'ws ws--group');
+  if (workspace) group.dataset.workspace = name;
+  const target = { kind, name, label: name, fallback: workspace ? 'workspace' : 'topic', chats: () => sideSubtreeChats(item) };
+  const summary = treeSummary(sidebarMark(target, sidebarIcon(target)), name, item.count);
+  summary.dataset.tip = name;
+  summary.append(newChatButton(name, async () => startChat(target.chats()[0]?.cwd ?? await deck.defaultFolder(), workspace ? undefined : name, workspace ? name : undefined)));
+  addNodeActions(summary, kind, name, item.count);
+  group.append(
+    summary,
+    foldLine(group),
+    chatList([...sideOwners(item.children).map(projectElement), ...limitedChats(key, sideChats(item.children))]),
+  );
+  configureGroupDrag(summary, group, key);
+  return group;
+}
+
+function topicElements(model) {
+  if (filteredWorkspace) {
+    const item = model.items.get(ownerKey('workspace', filteredWorkspace.name));
+    return item ? [node('h2', 'sidebar-section-title', t('sidebar.workspaces')), projectElement(item)] : [];
+  }
+  const owners = sideOwners(model.roots);
+  const spaces = owners.filter((item) => item.kind === 'workspace');
+  const groups = owners.filter((item) => item.kind === 'group');
+  const loose = sideChats(model.roots);
+  return [
+    ...(spaces.length ? [node('h2', 'sidebar-section-title', t('sidebar.workspaces')), ...spaces.map(projectElement)] : []),
+    ...(groups.length || loose.length ? [
+      node('h2', 'sidebar-section-title', t('sidebar.groups')),
+      ...groups.map(projectElement),
+      ...(loose.length ? [groupElement(NO_TOPIC, loose, true)] : []),
+    ] : []),
+  ];
 }
 
 function indexStatus({ indexing, sessions, error, progress }) {
@@ -8440,10 +8542,11 @@ function* workspaceEntries(spaces, depth = 0) {
   }
 }
 
-function drawSpaces(chats, index, treeSpaces, loose) {
+function drawSpaces(chats, index, treeSpaces, model) {
   const parents = index.workspaceParents ?? {};
   const names = [
     ...treeSpaces.map(({ name }) => name),
+    ...Object.keys(index.projectMeta?.workspace ?? {}),
     ...chats.map((chat) => chat.space),
     ...Object.values(index.workspaces ?? {}),
     ...Object.values(parents),
@@ -8453,7 +8556,6 @@ function drawSpaces(chats, index, treeSpaces, loose) {
   const { workspaces } = buildTree([], undefined, undefined, parents, names);
   spaceOptions = [
     { value: '', label: t('sidebar.all-workspaces'), icon: 'workspace' },
-    { value: null, label: t('organize.workspace.placeholder'), icon: 'inbox' },
     ...Array.from(workspaceEntries(workspaces), ({ workspace, depth }) => ({
       value: workspace.name.toLowerCase(), label: workspace.name, icon: workspace.spaces.length ? 'workspace' : 'topic', depth, workspace,
     })),
@@ -8461,8 +8563,10 @@ function drawSpaces(chats, index, treeSpaces, loose) {
   const chosen = spaceOptions.find((option) => option.value === spaceFilter) ?? spaceOptions[0];
   spaceFilter = chosen.value;
   filteredWorkspace = chosen.workspace;
-  const counts = new Map(treeSpaces.map((workspace) => [workspace.name.toLowerCase(), workspaceCount(workspace)]));
-  const countOf = (value) => (value === '' ? chats.length : value === null ? loose : counts.get(value) ?? 0);
+  const counts = new Map(model
+    ? [...model.items.values()].filter((item) => item.kind === 'workspace').map((item) => [item.name.toLowerCase(), item.count])
+    : treeSpaces.map((workspace) => [workspace.name.toLowerCase(), workspaceCount(workspace)]));
+  const countOf = (value) => (value === '' ? chats.length : counts.get(value) ?? 0);
   // Rebuilt only on a change: replacing the options closes an open picker.
   const view = JSON.stringify(spaceOptions.map(({ value, label, depth }) => [value, label, depth, countOf(value)]));
   if (view !== drawnSpaces) {
@@ -8481,7 +8585,8 @@ function drawSpaces(chats, index, treeSpaces, loose) {
 }
 
 function drawGroupNames(index) {
-  groupNames = [...new Set(index.sessions.map((session) => session.topic).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'en-US'));
+  groupNames = [...new Set([...index.sessions.map((session) => session.topic), ...Object.keys(index.projectMeta?.group ?? {})].filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, 'en-US'));
 }
 
 let drawnView;
@@ -8521,6 +8626,7 @@ function renderSessions(index) {
     deck.organize(session.id, { pinned: Boolean(session.pinned), space: chat.pendingSpace, tags: session.tags ?? [] });
     delete chat.pendingSpace;
   }
+  saveNewProjectTitles(index.sessions);
   if (!index.indexing && !index.error && localStorage.getItem('externalImported') === null) {
     localStorage.setItem('externalImported', 'true');
     if (localStorage.getItem('showExternal') !== 'false' && index.externalCount) {
@@ -8530,9 +8636,11 @@ function renderSessions(index) {
   }
   if ((index.cached || !index.indexing) && !restored && !restoring) restoreChats(index);
   drawIndexStatus(index);
+  if (projectsVisible() && !projectBusy) paintProjectIndex();
+  queueProjectRefresh();
 
   // Transcripts change every second during a turn; rebuilding only when the list changes keeps focus and scroll.
-  const signature = `${sessionView}\n${index.modelJoins}\n${index.modelWorkspaces}\n${JSON.stringify(index.workspaces ?? {})}\n${JSON.stringify(index.workspaceParents ?? {})}\n${JSON.stringify(index.sidebarIcons ?? {})}\n${index.ambiguous.length}\n${index.sessions.map((s) => `${s.id}\n${s.chatId}\n${s.title}\n${s.cwd}\n${new Date(s.lastAt).toDateString()}\n${s.pinned}\n${s.deck}\n${s.space}\n${s.tags}\n${s.topic}\n${s.userGroup ?? ''}`).join('\n')}`;
+  const signature = `${sessionView}\n${index.modelJoins}\n${index.modelWorkspaces}\n${JSON.stringify(index.workspaces ?? {})}\n${JSON.stringify(index.workspaceParents ?? {})}\n${JSON.stringify(index.groupParents ?? {})}\n${JSON.stringify(index.projectMeta ?? {})}\n${projectThreshold(localStorage.getItem('projectsLargeGroup'))}\n${JSON.stringify(index.sidebarIcons ?? {})}\n${index.ambiguous.length}\n${index.sessions.map((s) => `${s.id}\n${s.chatId}\n${s.title}\n${s.cwd}\n${new Date(s.lastAt).toDateString()}\n${s.pinned}\n${s.deck}\n${s.space}\n${s.tags}\n${s.topic}\n${s.userGroup ?? ''}\n${s.noGroup ?? ''}`).join('\n')}`;
   if (signature === drawnSignature) {
     updateExternalCount();
     return;
@@ -8547,9 +8655,12 @@ function renderSessions(index) {
 
   const byTopic = sessionView === 'topics';
   const keyOf = (chat) => (byTopic ? chat.topic ?? NO_TOPIC : chat.cwd);
-  const tree = buildTree(allChats.filter((chat) => !chat.pinned), keyOf, index.workspaces, index.workspaceParents);
+  const unpinned = allChats.filter((chat) => !chat.pinned);
+  const tree = buildTree(unpinned, keyOf, index.workspaces, index.workspaceParents);
   const treeSpaces = Array.from(workspaceEntries(tree.workspaces), ({ workspace }) => workspace);
-  drawSpaces(allChats, index, treeSpaces, tree.groups.reduce((total, [, list]) => total + list.length, 0));
+  const unpinnedIds = new Set(unpinned.map((chat) => chat.chatId));
+  const model = byTopic ? buildProjects({ ...index, sessions: sessions.filter((s) => unpinnedIds.has(s.chatId)) }, projectMainFolder()) : null;
+  drawSpaces(allChats, index, treeSpaces, model);
   drawGroupNames(index);
   if (sortDialog.open && !$('sort-groups').hidden) drawSortGroups();
   const workspaceNames = filteredWorkspace && new Set(Array.from(workspaceEntries([filteredWorkspace]), ({ workspace }) => workspace.name.toLowerCase()));
@@ -8557,23 +8668,27 @@ function renderSessions(index) {
     if (!chat.pinned) return false;
     if (spaceFilter === '') return true;
     const name = chat.space ?? index.workspaces?.[keyOf(chat)];
-    return workspaceNames ? workspaceNames.has(name?.toLowerCase()) : !name;
+    return workspaceNames.has(name?.toLowerCase());
   });
   const selected = filteredWorkspace && treeSpaces.find(({ name }) => name.toLowerCase() === spaceFilter);
-  const spaces = spaceFilter === '' ? tree.workspaces : selected?.spaces ?? [];
-  const groups = filteredWorkspace ? selected?.groups ?? [] : tree.groups;
+  const { workspaces: spaces, groups } = tree;
   orderGroups(tree);
+  // The folders view is built from chats, so workspaces and groups with none come from the Projects model.
+  const empty = byTopic || filteredWorkspace ? [] : emptyOwners(buildProjects({ ...index, sessions }, projectMainFolder()));
+  const emptySpaces = empty.filter((item) => item.kind === 'workspace').map(projectElement);
+  const emptyGroups = empty.filter((item) => item.kind === 'group').map(projectElement);
   const focused = document.activeElement?.dataset?.session;
   const focusedRow = document.activeElement?.closest('.ws > summary');
   const focusedButton = focusedRow && [...focusedRow.querySelectorAll('button')].indexOf(document.activeElement);
   const list = $('groups');
   list.replaceChildren(
     ...(pinned.length ? [pinnedElement(pinned)] : []),
-    ...(filteredWorkspace ? branchElements(spaces, groups, byTopic) : [
-      ...(spaces.length ? [node('h2', 'sidebar-section-title', t('sidebar.workspaces')), ...branchElements(spaces, [], byTopic)] : []),
-      ...(groups.length ? [node('h2', 'sidebar-section-title', t('sidebar.groups')), ...branchElements([], groups, byTopic)] : []),
-    ]),
-    ...(selected ? [chatList(limitedChats(spaceKey(selected.name), selected.chats), 'chats chats--flat')] : []),
+    ...(model ? topicElements(model)
+      : filteredWorkspace ? (selected ? [node('h2', 'sidebar-section-title', t('sidebar.workspaces')), workspaceElement(selected, byTopic)] : [])
+        : [
+          ...(spaces.length || emptySpaces.length ? [node('h2', 'sidebar-section-title', t('sidebar.workspaces')), ...branchElements(spaces, [], byTopic), ...emptySpaces] : []),
+          ...(groups.length || emptyGroups.length ? [node('h2', 'sidebar-section-title', t('sidebar.groups')), ...branchElements([], groups, byTopic), ...emptyGroups] : []),
+        ]),
   );
   // Only a change of view fades: the list also rebuilds while transcripts update.
   const view = JSON.stringify([sessionView, spaceFilter]);
@@ -8788,8 +8903,9 @@ window.addEventListener('keydown', (event) => {
 
 let undoAction = null;
 // status: a message with nothing to undo, so the bar shows no Undo button.
-function showUndo(text, undo = null, status = false) {
+function showUndo(text, undo = null, status = false, duration) {
   undoAction = undo;
+  undoDuration = duration;
   bindSummary($('undo-text'), 'notifications', text);
   $('undo-run').hidden = status;
   $('undo-bar').hidden = false;
@@ -8798,10 +8914,11 @@ function showUndo(text, undo = null, status = false) {
 
 // The bar goes away on its own: longer text and an Undo stay longer, and never while the pointer or focus is on it.
 let undoTimer = 0;
+let undoDuration;
 function hideUndoLater() {
   clearTimeout(undoTimer);
   const bar = $('undo-bar');
-  const ms = Math.max(5000, $('undo-text').textContent.length * 60) + ($('undo-run').hidden ? 0 : 5000);
+  const ms = undoDuration ?? (Math.max(5000, $('undo-text').textContent.length * 60) + ($('undo-run').hidden ? 0 : 5000));
   undoTimer = setTimeout(() => {
     if (bar.matches(':hover, :focus-within')) hideUndoLater();
     else bar.hidden = true;
@@ -8920,7 +9037,7 @@ function openMenu(x, y, items, source) {
   // A menu inside a modal must be its descendant to receive focus and clicks.
   const parent = source?.closest('dialog') ?? document.body;
   if (menu.parentElement !== parent) parent.append(menu);
-  menu.replaceChildren(...items.map(({ label, run, danger, checked, icon: glyph, separator, depth, tip, head, off, kbd }) => {
+  menu.replaceChildren(...items.map(({ label, run, danger, checked, icon: glyph, separator, depth, tip, head, off, kbd, disabled }) => {
     if (separator) return Object.assign(node('div', 'menu__separator'), { role: 'separator' });
     if (head) return node('p', 'menu__head', head);
     const item = document.createElement('button');
@@ -8933,13 +9050,12 @@ function openMenu(x, y, items, source) {
     if (tip) item.dataset.tip = tip;
     if (glyph) item.prepend(icon(glyph));
     if (kbd) item.append(node('kbd', 'menu__kbd', kbd));
-    if (off) {
-      item.setAttribute('aria-disabled', 'true');
-      item.dataset.tip = off;
-    }
+    if (disabled) item.disabled = true;
+    if (off || disabled) item.setAttribute('aria-disabled', 'true');
+    if (off) item.dataset.tip = off;
     if (depth) item.style.setProperty('--menu-depth', depth);
     item.onclick = () => {
-      if (off) return;
+      if (off || disabled) return;
       menu.hidePopover();
       run();
     };
@@ -8950,7 +9066,7 @@ function openMenu(x, y, items, source) {
   if (source?.hasAttribute('aria-expanded')) source.ariaExpanded = 'true';
   menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth - 8)}px`;
   menu.style.top = `${Math.min(y, innerHeight - menu.offsetHeight - 8)}px`;
-  menu.firstChild.focus();
+  menu.querySelector('button:not(:disabled)')?.focus();
 }
 
 menu.onkeydown = (event) => {
@@ -9492,10 +9608,2425 @@ $('settings-search-clear').onclick = () => {
   settingsSearch.focus();
 };
 function loadSettingsPanel(name) {
-  const frugal = ['chats', 'tools', 'system'].includes(name) || (name === 'accounts' && !$('settings-api-keys-backup').closest('[data-subp]').hidden);
+  if (name === 'projects') {
+    if (!$('undo-bar').hidden) settingsDialog.append($('undo-bar'));
+    renderProjectSettings();
+    paintProjectIndex();
+    if (currentIndex && !currentIndex.error) refreshProjectSessions();
+    else refreshProjects().catch(showProjectIndexError);
+  }
+  const frugal = ['chats', 'projects', 'tools', 'system'].includes(name) || (name === 'accounts' && !$('settings-api-keys-backup').closest('[data-subp]').hidden);
   if (frugal && !frugalSettingsLoading) loadFrugalSettings();
   if (name === 'extensions') loadExtensions(settingsSubs.extensions);
   if (name === 'debug') openTasks();
+}
+
+const projectsTree = $('project-tree');
+const projectsSection = projectsTree.closest('section[data-section]');
+const projectsDetails = $('project-details');
+const projectsFormDialog = $('project-dialog');
+const projectsSearch = $('project-search');
+const projectsFoldAll = settingsDialog.querySelector('[data-act="fold-all"]');
+const projectNewGroup = settingsDialog.querySelector('[data-act="new-group"]');
+const projectNewWorkspace = settingsDialog.querySelector('[data-act="new-ws"]');
+const projectOpen = new Set();
+const projectSearchOpen = new Set();
+const projectSeen = new Set();
+const projectShowAll = new Set();
+const projectMarked = new Set();
+const projectStarts = new Map();
+const projectLooseModes = ['root', 'nogroup', 'folder'];
+let projectLoose = localStorage.getItem('projectsLooseItems');
+if (!projectLooseModes.includes(projectLoose)) projectLoose = 'root';
+const projectThreshold = (value) => Math.min(500, Math.max(2, Math.round(Number(value)) || 25));
+let projectQuery = '';
+let projectSelected = null;
+let projectAnchor = null;
+let projectModel = { items: new Map(), roots: [], count: 0 };
+let projectSessions = null;
+let projectSessionsError = '';
+let projectRefresh = 0;
+let projectBusy = false;
+let projectSignature = '';
+let projectDetailSignature = '';
+
+const projectsVisible = () => settingsDialog.open && !projectsSection.hidden;
+const projectMainFolder = () => cleanPath(frugalItem(frugalSettingsData, 'projects.root', 'path')?.value || PROJECT_ROOT);
+const projectFolds = () => projectQuery ? projectSearchOpen : projectOpen;
+const projectIsOwner = (item) => item.kind === 'workspace' || Boolean(item.folder);
+const projectOwnsFolder = (item) => ownsFolder(item, projectMainFolder());
+const projectParentPath = (item) => item.parent?.path ?? projectMainFolder();
+const projectSiblings = (kind, parent) => (parent?.children ?? projectModel.roots).filter((item) => item.kind === kind);
+
+function projectWorkspace(item) {
+  for (let at = item; at; at = at.parent) if (at.kind === 'workspace') return at;
+  return null;
+}
+
+function markedProjectChats() {
+  const marked = [];
+  function visit(items) {
+    for (const kind of ['workspace', 'group', 'chat']) {
+      for (const item of items) {
+        if (item.kind !== kind) continue;
+        if (kind !== 'chat') visit(item.children);
+        else if (projectMarked.has(item.id)) marked.push(item);
+      }
+    }
+  }
+  visit(projectModel.roots);
+  return marked;
+}
+const projectFoldLabel = (label, open) => t(open ? 'projects.collapse' : 'projects.expand', { label });
+
+function projectButton(label, handler, className = 'btn', glyph) {
+  const button = node('button', className, label);
+  button.type = 'button';
+  if (glyph) button.prepend(icon(glyph));
+  button.onclick = handler;
+  return button;
+}
+
+function projectIconButton(glyph, label, handler, className = 'btn btn--icon group__new', tip = label) {
+  const button = projectButton('', handler, className, glyph);
+  button.setAttribute('aria-label', label);
+  button.dataset.tip = tip;
+  return button;
+}
+
+function projectRow(id, part = 'main') {
+  return projectsTree.querySelector(`[data-project="${CSS.escape(id ?? '')}"][data-part="${part}"]`);
+}
+
+function focusProject(id, part) {
+  const row = [projectRow(id, part), projectRow(id)].find((button) => button && !button.closest('[hidden]'));
+  (row ?? projectsSearch).focus({ preventScroll: true });
+}
+
+function paintProjectSelection() {
+  for (const row of projectsTree.querySelectorAll('[data-part="main"]')) {
+    if (row.dataset.project === projectSelected) row.setAttribute('aria-current', 'true');
+    else row.removeAttribute('aria-current');
+    row.classList.toggle('is-marked', projectMarked.has(row.dataset.project));
+  }
+  $('selection-bar').hidden = !projectMarked.size;
+  $('selection-total').textContent = t('projects.selected', { count: projectMarked.size.toLocaleString() });
+  $('selection-move').disabled = !projectMarked.size;
+}
+
+function clearProjectSelection() {
+  const focused = $('selection-clear') === document.activeElement;
+  projectMarked.clear();
+  paintProjectSelection();
+  if (focused) focusProject(projectSelected);
+}
+
+function selectProject(item, event) {
+  if (item.kind === 'chat' && !item.session.projectPending && event.shiftKey) {
+    const visible = [...projectsTree.querySelectorAll('.session[draggable="true"]')].filter((row) => !row.closest('[hidden]'));
+    const first = visible.findIndex((row) => row.dataset.project === projectAnchor);
+    const last = visible.findIndex((row) => row.dataset.project === item.id);
+    if (first >= 0 && last >= 0) {
+      for (const row of visible.slice(Math.min(first, last), Math.max(first, last) + 1)) projectMarked.add(row.dataset.project);
+    } else projectMarked.add(item.id);
+  } else if (item.kind === 'chat' && !item.session.projectPending && (event.ctrlKey || event.metaKey)) {
+    if (!projectMarked.delete(item.id)) projectMarked.add(item.id);
+  } else {
+    projectMarked.clear();
+    projectAnchor = item.kind === 'chat' ? item.id : null;
+  }
+  projectSelected = item.id;
+  paintProjectSelection();
+  renderProjectDetails();
+}
+
+function projectNodeButton(button, item, part) {
+  button.dataset.project = item.id;
+  button.dataset.part = part;
+  return button;
+}
+
+projectsTree.addEventListener('keydown', (event) => {
+  if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+  const item = projectModel.items.get(event.target.closest('[data-drop-node]')?.dataset.dropNode);
+  if (!item) return;
+  event.preventDefault();
+  nodeMenu(item, projectRow(item.id, 'more'));
+});
+
+projectsTree.addEventListener('contextmenu', (event) => {
+  const row = event.target.closest('[data-drop-node]');
+  if (!row) return;
+  const item = projectModel.items.get(row.dataset.dropNode);
+  if (!item) return;
+  event.preventDefault();
+  const anchor = event.target.closest('[data-part]') ?? projectRow(item.id, 'more');
+  if (event.clientX || event.clientY) nodeMenu(item, anchor, event.clientX, event.clientY);
+  else nodeMenu(item, anchor);
+});
+
+function openProjectMenu(anchor, items, x, y) {
+  if (projectBusy) return;
+  aimTooltip(null);
+  const rect = anchor.getBoundingClientRect();
+  if (menu.matches(':popover-open')) menu.hidePopover();
+  menu.classList.add('menu--projects');
+  anchor.focus({ preventScroll: true });
+  openMenu(x ?? rect.left, y ?? (rect.bottom + 4), items, anchor);
+  menu.querySelector('button:not([aria-disabled="true"])')?.focus({ preventScroll: true });
+  for (const entry of menu.querySelectorAll('button')) entry.tabIndex = -1;
+  menu.addEventListener('keydown', projectMenuKeys, true);
+  menu.addEventListener('beforetoggle', function restoreFocus(event) {
+    if (event.newState !== 'closed') return;
+    menu.classList.remove('menu--projects');
+    menu.removeEventListener('keydown', projectMenuKeys, true);
+    menu.removeEventListener('beforetoggle', restoreFocus);
+    if (anchor.isConnected) anchor.focus({ preventScroll: true });
+    else focusProject(anchor.dataset.project, anchor.dataset.part);
+  });
+}
+
+function projectMenuKeys(event) {
+  if (!['Tab', 'Escape', 'Home', 'End', 'ArrowDown', 'ArrowUp'].includes(event.key)) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  if (event.key === 'Tab' || event.key === 'Escape') {
+    menu.hidePopover();
+    return;
+  }
+  const enabled = [...menu.querySelectorAll('button:not([aria-disabled="true"])')];
+  const index = enabled.indexOf(document.activeElement);
+  const next = { Home: 0, End: enabled.length - 1, ArrowDown: (index + 1) % enabled.length,
+    ArrowUp: (index + enabled.length - 1) % enabled.length }[event.key];
+  enabled[next]?.focus({ preventScroll: true });
+}
+
+function batchProjectActions(items, anchor) {
+  const single = items.length === 1;
+  return [
+    { label: t('projects.move-menu'), icon: 'folder', run: () => moveProjectDialog(items, anchor) },
+    { label: t(single ? 'projects.make-group' : 'projects.make-groups'), icon: 'topic',
+      run: () => newProjectDialog('group', projectWorkspace(items[0]), anchor, items) },
+    { label: t(single ? 'projects.make-workspace' : 'projects.make-workspaces'), icon: 'workspace',
+      run: () => newProjectDialog('workspace', null, anchor, items) },
+    ...(items.some((item) => item.parent?.kind === 'group') ? [{
+      label: t('projects.remove-from-group'), icon: 'x', run: () => runProjectAction(() => removeProjectChats(items)),
+    }] : []),
+  ];
+}
+
+function nodeMenu(item, anchor, x, y) {
+  if (item.kind === 'chat' && projectMarked.has(item.id) && projectMarked.size > 1) {
+    const items = markedProjectChats();
+    openProjectMenu(anchor, [{ head: t('projects.selected', { count: items.length.toLocaleString() }) },
+      ...batchProjectActions(items, anchor)], x, y);
+    return;
+  }
+  const siblings = projectSiblings(item.kind, item.parent);
+  const index = siblings.indexOf(item);
+  const workspace = item.kind === 'workspace';
+  const pending = item.session?.projectPending;
+  const action = (key, icon, run, disabled = false) => ({ label: t(key), icon, run, disabled });
+  const items = [
+    action('account.rename.menu', 'edit', () => renameProjectDialog(item, anchor), pending),
+    action('projects.move-menu', 'folder', () => moveProjectDialog([item], anchor), pending),
+    ...[-1, 1].map((offset) => {
+      const sibling = siblings[index + offset];
+      return action(offset < 0 ? 'projects.move-up' : 'projects.move-down', 'down', () => runProjectAction(async () => {
+        await relocateProjects([item], item.parent, sibling, offset < 0 ? 'before' : 'after');
+        focusProject(item.id, 'more');
+      }), pending || !sibling);
+    }),
+  ];
+  const separator = { separator: true };
+  if (item.kind === 'chat') {
+    items.push(action('projects.sessions', 'clock', () => {
+      selectProject(item, {});
+      const sessions = $('detail-sessions');
+      sessions.focus({ preventScroll: true });
+      sessions.scrollIntoView({ block: 'nearest' });
+    }), separator, ...batchProjectActions([item], anchor).slice(1).map((entry) => ({ ...entry, disabled: pending })));
+  } else {
+    items.push(separator,
+      action('projects.new-chat-menu', 'chat', () => newProjectChatDialog(item, anchor)),
+      action('projects.new-group-inside', 'plus', () => newProjectDialog('group', item, anchor)),
+      action('sidebar.icon.change', 'sparkle', () => openProjectIconPicker(item, anchor)),
+      action('projects.change-folder-menu', 'folder', () => projectFolderDialog(item, anchor)),
+      action('projects.rename-folder-menu', 'edit', () => renameProjectFolderDialog(item, anchor), !projectIsOwner(item)),
+      action(workspace ? 'projects.convert-group-menu' : 'projects.convert-workspace-menu',
+        workspace ? 'topic' : 'workspace', () => convertProjectDialog(item, anchor)));
+    if (!workspace) items.push(action('projects.merge-menu', 'merge', () => removeProjectDialog(item, anchor, true),
+      !projectDestinations([item]).some(([target]) => target.kind === 'group')));
+    items.push(action('mcp.title', 'plug', () => {
+      if (!settingsDialog.open) return openSideMcp(item);
+      showSettingsSection('extensions', 'mcp');
+      projectUndo(t('projects.mcp-open', { name: item.name }), null, 4500);
+    }), separator, { ...action(workspace ? 'projects.remove-workspace-menu' : 'projects.remove-group-menu',
+      'trash', () => removeProjectDialog(item, anchor)), danger: true });
+  }
+  openProjectMenu(anchor, items, x, y);
+  menu.querySelectorAll('button')[2]?.querySelector('.icon')?.classList.add('icon-up');
+}
+
+function projectMore(item, className) {
+  const button = projectIconButton('more', t('projects.options', { name: item.name }), (event) => nodeMenu(item, event.currentTarget), className, t('projects.more-actions'));
+  button.setAttribute('aria-haspopup', 'menu');
+  button.setAttribute('aria-expanded', 'false');
+  return projectNodeButton(button, item, 'more');
+}
+
+function openProjectIconPicker(item, anchor) {
+  openIconPicker({
+    kind: item.kind, name: item.name, label: item.name,
+    fallback: item.kind === 'workspace' ? 'workspace' : 'topic',
+    async apply(icon, upload) {
+      if (projectBusy) throw t('projects.error.destination');
+      projectBusy = true;
+      try {
+        await changeProject(t('projects.icon-updated'), (step) => step(window.__TAURI__.core.invoke('sidebar_icon_set', {
+          kind: item.kind, name: item.name, icon, upload,
+        })));
+      } finally {
+        projectBusy = false;
+      }
+    },
+  }, anchor, { anchor });
+}
+
+function projectMark(item) {
+  return sidebarMark({ kind: item.kind, name: item.name, fallback: item.kind === 'workspace' ? 'workspace' : 'topic' }, sidebarIcon(item));
+}
+
+function projectStatus(session) {
+  const chat = chats.get(session.id);
+  if (chat?.state === 'exited' && chat.exitCode) return 'failed';
+  return chat?.status ?? session.status ?? 'replied';
+}
+
+function projectChatStatus(item) {
+  const status = projectStatus(item.session);
+  if (status === 'failed') {
+    const mark = icon('x');
+    mark.classList.add('status', 'status--failed');
+    mark.removeAttribute('aria-hidden');
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', t('projects.command-failed'));
+    return mark;
+  }
+  return statusIcon(Object.hasOwn(STATUS_LABEL, status) ? status : 'replied');
+}
+
+function projectDate(session, className) {
+  const date = new Date(session.lastAt ?? NaN);
+  const time = node('time', className);
+  if (Number.isFinite(date.getTime())) {
+    time.dateTime = date.toISOString();
+    time.textContent = shortDate.format(date);
+  }
+  return time;
+}
+
+function projectChatRows(list, key, loose = false) {
+  const all = projectShowAll.has(key);
+  const rows = (all ? list : list.slice(0, 6)).map((item) => {
+    const row = node('li', loose ? 'chatline is-loose' : 'chatline');
+    row.dataset.dropNode = item.id;
+    const button = projectNodeButton(projectButton('', (event) => selectProject(item, event), 'row session'), item, 'main');
+    button.draggable = !item.session.projectPending;
+    const mark = projectChatStatus(item);
+    const count = item.session.earlier.length + 1;
+    button.dataset.tip = [item.name, mark.getAttribute('aria-label'), count > 1 && tp('chat.history.label', count)].filter(Boolean).join('\n');
+    button.append(mark, node('span', 'session__title row__t', item.name), projectDate(item.session, 'count'));
+    row.append(button, projectMore(item, 'btn btn--icon chatline__more'));
+    return row;
+  });
+  if (list.length > 6) {
+    const row = node('li');
+    const button = projectButton(t(all ? 'sidebar.show-less' : 'projects.show-more'), () => {
+      if (all) projectShowAll.delete(key);
+      else projectShowAll.add(key);
+      renderProjectTree();
+    }, 'row more');
+    button.dataset.limit = key;
+    row.append(button);
+    rows.push(row);
+  }
+  return rows;
+}
+
+function projectBranch(key, label, mark, body, item) {
+  const branch = node('div', 'ws ' + (item?.kind === 'workspace' ? 'ws--workspace' : 'ws--group'));
+  const row = node('div', 'row project-branch');
+  const list = node('ul', 'chats');
+  list.id = 'project-branch-' + encodeURIComponent(key);
+  list.append(...body);
+  if (!body.length) list.append(node('li', 'empty-line', t('projects.empty-branch')));
+  const fold = projectIconButton('chevron', label, () => {
+    const set = projectFolds();
+    if (!set.delete(key)) set.add(key);
+    paint();
+    syncProjectFoldAll();
+  }, 'btn btn--icon btn--ghost project-fold');
+  fold.dataset.fold = key;
+  fold.setAttribute('aria-controls', list.id);
+  const rail = projectIconButton('chevron', projectFoldLabel(label, true), () => {
+    fold.click();
+    fold.focus({ preventScroll: true });
+  }, 'tree-rail project-rail');
+  rail.tabIndex = -1;
+  function paint() {
+    const open = projectFolds().has(key);
+    list.hidden = rail.hidden = !open;
+    fold.setAttribute('aria-expanded', String(open));
+    fold.dataset.tip = projectFoldLabel(label, open);
+    fold.setAttribute('aria-label', fold.dataset.tip);
+  }
+  row.append(item ? projectNodeButton(fold, item, 'fold') : fold);
+  if (item) {
+    row.dataset.dropNode = item.id;
+    const title = projectNodeButton(projectButton('', (event) => selectProject(item, event), 'project-name'), item, 'main');
+    title.draggable = true;
+    title.append(mark, node('span', 'row__t', label));
+    row.append(title);
+    if (item.kind === 'group' && item.count >= projectThreshold(localStorage.getItem('projectsLargeGroup'))) {
+      row.append(projectIconButton('circle-alert', t('projects.large-warning'),
+        (event) => convertProjectDialog(item, event.currentTarget), 'btn btn--icon btn--ghost warn-btn'));
+    }
+    row.append(projectIconButton('plus', t('projects.new-group-in', { label }), (event) => newProjectDialog('group', item, event.currentTarget)), projectMore(item));
+  } else {
+    row.dataset.dropLoose = key.slice(('loose:' + projectLoose + ':').length);
+    row.append(mark, node('span', 'row__t', label));
+    if (projectLoose === 'folder') {
+      const edit = projectIconButton('edit', t('projects.change-folder-for-menu', { name: label }), (event) => {
+        if (key === 'loose:folder:root') mainProjectFolderDialog(event.currentTarget);
+        else projectFolderDialog(projectModel.items.get(key.slice('loose:folder:'.length)), event.currentTarget);
+      });
+      if (key === 'loose:folder:root') {
+        edit.dataset.mainFolder = '';
+        edit.disabled = projectMainFolderState().disabled;
+      }
+      row.append(edit);
+    }
+  }
+  branch.append(row, rail, list);
+  paint();
+  const entry = node('li');
+  entry.append(branch);
+  return entry;
+}
+
+function syncProjectFoldAll() {
+  const folds = projectsTree.querySelectorAll('.project-fold');
+  projectsFoldAll.disabled = !folds.length;
+  projectsFoldAll.textContent = t([...folds].some((fold) => fold.getAttribute('aria-expanded') === 'true') ? 'projects.collapse-all' : 'projects.expand-all');
+}
+
+function renderProjectTree(resetScroll = false) {
+  const active = document.activeElement;
+  const offset = resetScroll ? 0 : projectsTree.scrollTop;
+  const visible = new Set();
+  if (projectQuery) {
+    for (const item of projectModel.items.values()) {
+      if (![item.name, item.description, item.path].some((text) => text?.toLowerCase().includes(projectQuery))) continue;
+      for (let at = item; at && !visible.has(at.id); at = at.parent) visible.add(at.id);
+    }
+  }
+  const matches = (item) => !projectQuery || visible.has(item.id);
+  function looseRows(items, workspace) {
+    const id = workspace?.id ?? 'root';
+    const rows = projectChatRows(items, id, true);
+    if (!rows.length || projectLoose === 'root') return rows;
+    const key = `loose:${projectLoose}:${id}`;
+    if (!projectSeen.has(key) && !projectQuery) {
+      projectSeen.add(key);
+      projectOpen.add(key);
+    }
+    const label = t(projectLoose === 'nogroup' ? 'organize.group.placeholder' : workspace ? 'projects.workspace-folder' : 'projects.main-folder', { name: workspace?.name });
+    const mark = node('span', 'sidebar-mark');
+    mark.append(icon(projectLoose === 'nogroup' ? 'inbox' : 'folder'));
+    return [projectBranch(key, label, mark, rows)];
+  }
+  function branch(item) {
+    const children = item.children.filter(matches);
+    const nested = children.filter((child) => child.kind !== 'chat').map(branch);
+    const chats = children.filter((child) => child.kind === 'chat');
+    const rows = item.kind === 'workspace' ? looseRows(chats, item) : projectChatRows(chats, item.id);
+    return projectBranch(item.id, item.name, projectMark(item), [...nested, ...rows], item);
+  }
+  const roots = projectModel.roots.filter(matches);
+  const workspaces = node('ul', 'tree-roots');
+  const groups = node('ul', 'tree-roots tree-groups');
+  const looseRoot = node('ul', 'chats chats--flat');
+  workspaces.append(...roots.filter((item) => item.kind === 'workspace').map(branch));
+  groups.append(...roots.filter((item) => item.kind === 'group').map(branch));
+  looseRoot.append(...looseRows(roots.filter((item) => item.kind === 'chat')));
+  if (!workspaces.children.length) workspaces.append(node('li', 'empty-line', t(projectQuery ? 'projects.no-workspaces' : 'projects.empty-workspaces')));
+  if (!groups.children.length && !looseRoot.children.length) groups.append(node('li', 'empty-line', t(projectQuery ? 'projects.no-groups' : 'projects.empty-groups')));
+  const workspaceHeading = node('h2', 'sidebar-section-title', t('sidebar.workspaces'));
+  const groupHeading = node('h2', 'sidebar-section-title', t('sidebar.groups'));
+  workspaceHeading.dataset.dropSection = 'workspace';
+  groupHeading.dataset.dropSection = 'group';
+  projectsTree.replaceChildren(workspaceHeading, workspaces, groupHeading, groups, looseRoot);
+  $('project-total').textContent = t('projects.total', { count: projectModel.count.toLocaleString() });
+  syncProjectFoldAll();
+  paintProjectSelection();
+  projectsTree.scrollTop = offset;
+  if (!active?.isConnected && !projectsFormDialog.open) {
+    if (active?.dataset.project) focusProject(active.dataset.project, active.dataset.part);
+    else for (const attr of ['fold', 'limit']) {
+      if (active?.dataset[attr]) projectsTree.querySelector(`[data-${attr}="${CSS.escape(active.dataset[attr])}"]`)?.focus({ preventScroll: true });
+    }
+  }
+}
+
+function paintProjectIndexState() {
+  const index = currentIndex ?? {};
+  const error = projectSessionsError || index.error;
+  const status = error ? t('sidebar.index.error', { error })
+    : !currentIndex ? t('sidebar.index.loading') : index.indexing ? indexStatus(index) : '';
+  const state = $('project-index-state');
+  state.hidden = !status;
+  state.firstElementChild.textContent = status;
+  $('project-index-retry').hidden = !error;
+}
+
+function paintProjectIndex() {
+  const index = currentIndex ?? {};
+  paintProjectIndexState();
+  projectNewGroup.disabled = projectNewWorkspace.disabled = !currentIndex || Boolean(index.error);
+  const sessions = (projectSessions ?? index.sessions ?? []).filter((session) =>
+    session.deck && (!session.archived || chats.has(session.id))).map((session) => {
+    const start = projectStarts.get(session.id);
+    return start ? { ...session, title: start.title, userGroup: start.userGroup, space: start.space, projectPending: true } : session;
+  });
+  if (projectStarts.size) {
+    const indexed = new Set(sessions.map((session) => session.id));
+    for (const start of projectStarts.values()) {
+      if (!indexed.has(start.id) && chats.has(start.id)) sessions.push(start);
+    }
+  }
+  const mainFolder = projectMainFolder();
+  const signature = JSON.stringify([mainFolder, index.workspaces, index.workspaceParents, index.groupParents, index.projectMeta, index.sidebarIcons,
+    sessions.map((s) => [s.id, s.chatId, s.title, s.deckTitle, s.cwd, s.lastAt, s.space, s.topic, s.userGroup, s.noGroup, s.projectPending, projectStatus(s)])]);
+  if (signature === projectSignature) return;
+  projectSignature = signature;
+  const previous = projectModel;
+  projectModel = buildProjects({ ...index, sessions }, mainFolder);
+  if (projectQuery) {
+    for (const item of projectModel.items.values()) {
+      if (item.kind === 'chat' || previous.items.has(item.id)) continue;
+      projectSearchOpen.add(item.id);
+      if (item.kind === 'workspace') projectSearchOpen.add('loose:' + projectLoose + ':' + item.id);
+    }
+  }
+  for (const id of projectMarked) if (!projectModel.items.has(id)) projectMarked.delete(id);
+  if (!projectModel.items.has(projectSelected)) projectSelected = null;
+  renderProjectTree();
+  renderProjectDetails();
+}
+
+// Index events arrive faster than a full read finishes, so a newer request must not cancel the running one.
+const refreshProjectSessions = coalesce(async () => {
+  try {
+    const sessions = await deck.getAllSessions();
+    projectSessions = Array.isArray(sessions) ? sessions : (currentIndex?.sessions ?? []);
+    projectSessionsError = '';
+    saveNewProjectTitles(projectSessions);
+  } catch (error) {
+    projectSessionsError = String(error);
+  }
+  if (projectsVisible()) paintProjectIndex();
+});
+
+function queueProjectRefresh() {
+  if (projectRefresh || !projectsVisible() || projectBusy) return;
+  projectRefresh = setTimeout(() => {
+    projectRefresh = 0;
+    refreshProjectSessions();
+  }, 150);
+}
+
+async function refreshProjects() {
+  clearTimeout(projectRefresh);
+  projectRefresh = 0;
+  try {
+    const index = await deck.getSessions(Number(sidebarDays()));
+    sidebarUpdates++;
+    renderSessions(index);
+  } finally {
+    clearTimeout(projectRefresh);
+    projectRefresh = 0;
+    await refreshProjectSessions();
+  }
+}
+
+let draggedProjects = [];
+let projectDrop = null;
+
+function setProjectDrop(row, mode, parent, anchor) {
+  const classes = { before: 'is-drop-before', after: 'is-drop-after', into: 'is-drop-into' };
+  if (projectDrop) projectDrop.row.classList.remove(classes[projectDrop.mode]);
+  projectDrop = row ? { row, mode, parent, anchor } : null;
+  if (projectDrop) row.classList.add(classes[mode]);
+}
+
+function clearProjectDrag() {
+  setProjectDrop(null);
+  draggedProjects = [];
+  for (const row of projectsTree.querySelectorAll('.is-dragging')) row.classList.remove('is-dragging');
+}
+
+projectsTree.addEventListener('dragstart', (event) => {
+  const source = event.target.closest('[data-part="main"][draggable="true"]');
+  const item = projectModel.items.get(source?.dataset.project);
+  if (!item || projectBusy) {
+    event.preventDefault();
+    return;
+  }
+  aimTooltip(null);
+  draggedProjects = item.kind === 'chat' && projectMarked.has(item.id) ? markedProjectChats() : [item];
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', draggedProjects.map((item) => item.name).join('\n'));
+  for (const dragged of draggedProjects) projectRow(dragged.id)?.closest('[data-drop-node]')?.classList.add('is-dragging');
+});
+
+function projectDropAt(event) {
+  const row = event.target.closest('[data-drop-node], [data-drop-section], [data-drop-loose]');
+  if (!row || !draggedProjects.length || projectBusy) return null;
+  const kind = draggedProjects[0].kind;
+  const target = projectModel.items.get(row.dataset.dropNode);
+  let parent = null;
+  let anchor = null;
+  let mode = 'into';
+  if (target) {
+    if (draggedProjects.some((item) => item.id === target.id)) return null;
+    const bounds = row.getBoundingClientRect();
+    const y = (event.clientY - bounds.top) / bounds.height;
+    if (target.kind === kind && (kind !== 'group' || y < 0.28 || y > 0.72)) {
+      mode = y < 0.5 ? 'before' : 'after';
+      parent = target.parent;
+      anchor = target;
+    } else if (target.kind !== 'chat' && kind !== 'workspace') {
+      parent = target;
+    } else return null;
+  } else if (row.dataset.dropSection) {
+    if ((row.dataset.dropSection === 'workspace') !== (kind === 'workspace')) return null;
+  } else {
+    if (kind !== 'chat') return null;
+    parent = projectModel.items.get(row.dataset.dropLoose) ?? null;
+  }
+  const items = draggedProjects.map((item) => projectModel.items.get(item.id)).filter(Boolean);
+  if (items.length !== draggedProjects.length || !canPlace(items, parent, projectModel.items)) return null;
+  return { row, mode, parent, anchor, items };
+}
+
+projectsTree.addEventListener('dragover', (event) => {
+  const drop = projectDropAt(event);
+  if (!drop) return setProjectDrop(null);
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'move';
+  setProjectDrop(drop.row, drop.mode, drop.parent, drop.anchor);
+});
+projectsTree.addEventListener('dragleave', (event) => {
+  if (!projectDrop?.row.contains(event.relatedTarget)) setProjectDrop(null);
+});
+projectsTree.addEventListener('drop', (event) => {
+  const drop = projectDropAt(event);
+  clearProjectDrag();
+  if (!drop) return;
+  event.preventDefault();
+  runProjectAction(async () => {
+    if (await relocateProjects(drop.items, drop.parent, drop.anchor, drop.mode)) focusProject(drop.items[0].id);
+  });
+});
+document.addEventListener('dragend', clearProjectDrag);
+
+const projectMainFolderState = () => frugalState('projects.root', frugalItem(frugalSettingsData, 'projects.root', 'path'));
+
+function renderProjectSettings() {
+  if (!projectsVisible()) return;
+  const path = $('project-main-folder-path');
+  path.textContent = projectMainFolder();
+  $('project-loose').value = projectLoose;
+  $('project-loose-hint').textContent = t(`projects.loose-hint.${projectLoose}`);
+  $('project-threshold').value = projectThreshold(localStorage.getItem('projectsLargeGroup'));
+  const state = projectMainFolderState();
+  for (const edit of projectsTree.querySelectorAll('[data-main-folder]')) edit.disabled = state.disabled;
+  const button = $('project-main-folder-edit');
+  button.disabled = state.disabled;
+  const row = path.closest('.row');
+  let warn = row.querySelector(':scope > .row__warn');
+  if (state.message) {
+    button.dataset.tip = state.message;
+    if (!warn) row.append(warn = node('p'));
+    warn.className = state.bad ? 'row__warn row__warn--bad' : 'row__warn';
+    warn.textContent = state.message;
+  } else {
+    delete button.dataset.tip;
+    warn?.remove();
+  }
+}
+
+function showProjectIndexError(error) {
+  projectSessionsError = String(error);
+  if (projectsVisible()) paintProjectIndex();
+}
+
+$('project-index-retry').onclick = () => {
+  if (frugalSettingsError && !frugalSettingsLoading) loadFrugalSettings();
+  refreshProjects().catch(showProjectIndexError);
+};
+$('project-loose').onchange = (event) => {
+  projectLoose = event.target.value;
+  localStorage.setItem('projectsLooseItems', projectLoose);
+  if (projectQuery) setProjectSearchFolds();
+  renderProjectSettings();
+  renderProjectTree();
+};
+$('project-threshold').addEventListener('change', () => setTimeout(() => currentIndex && renderSessions(currentIndex)));
+$('project-threshold').onchange = (event) => {
+  const value = projectThreshold(event.target.value);
+  event.target.value = value;
+  localStorage.setItem('projectsLargeGroup', String(value));
+  renderProjectTree();
+};
+function setProjectSearchFolds() {
+  projectSearchOpen.clear();
+  if (!projectQuery) return;
+  for (const item of projectModel.items.values()) {
+    if (item.kind === 'chat') continue;
+    projectSearchOpen.add(item.id);
+    if (item.kind === 'workspace') projectSearchOpen.add(`loose:${projectLoose}:${item.id}`);
+  }
+  projectSearchOpen.add(`loose:${projectLoose}:root`);
+}
+projectsSearch.oninput = () => {
+  projectQuery = projectsSearch.value.trim().toLowerCase();
+  setProjectSearchFolds();
+  renderProjectTree(true);
+};
+projectsFoldAll.onclick = () => {
+  const folds = [...projectsTree.querySelectorAll('.project-fold')];
+  const set = projectFolds();
+  const collapse = folds.some((fold) => fold.getAttribute('aria-expanded') === 'true');
+  for (const fold of folds) {
+    if (collapse) set.delete(fold.dataset.fold);
+    else set.add(fold.dataset.fold);
+  }
+  renderProjectTree();
+};
+$('selection-clear').onclick = clearProjectSelection;
+$('selection-move').onclick = (event) => {
+  const anchor = event.currentTarget;
+  const items = markedProjectChats();
+  if (items.length) openProjectMenu(anchor, batchProjectActions(items, anchor));
+};
+settingsDialog.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || settingsSection !== 'projects' || !projectsVisible() || !projectMarked.size || menu.matches(':popover-open') || iconPicker.matches(':popover-open') || projectsFormDialog.open) return;
+  event.preventDefault();
+  event.stopPropagation();
+  clearProjectSelection();
+}, true);
+
+settingsDialog.addEventListener('close', () => {
+  if (settingsDialog.contains($('undo-bar'))) document.body.append($('undo-bar'));
+});
+projectNewGroup.onclick = (event) => newProjectDialog('group', null, event.currentTarget);
+projectNewWorkspace.onclick = (event) => newProjectDialog('workspace', null, event.currentTarget);
+$('project-main-folder-edit').onclick = (event) => mainProjectFolderDialog(event.currentTarget);
+
+function projectField(name, label, id, max, className, value = '') {
+  const wrapper = node('label', className, label);
+  const input = node('input');
+  Object.assign(input, { type: 'text', name, id, maxLength: max, value, autocomplete: 'off', spellcheck: false });
+  wrapper.append(input);
+  return { wrapper, input };
+}
+
+function projectFormError(form, message, input) {
+  const errors = form.querySelectorAll('.dlg__err');
+  for (const error of errors) error.textContent = '';
+  for (const field of form.querySelectorAll('[aria-invalid]')) field.removeAttribute('aria-invalid');
+  if (!message) return;
+  const error = document.getElementById(input?.getAttribute('aria-describedby')) ?? errors[errors.length - 1];
+  error.textContent = message;
+  if (input) {
+    input.setAttribute('aria-invalid', 'true');
+    input.focus();
+  }
+}
+
+function projectInvalid(form, key, input) {
+  projectFormError(form, t(key), input);
+}
+
+async function submitProjectForm(form, save) {
+  if (projectBusy) return false;
+  projectBusy = true;
+  const controls = [...form.querySelectorAll('input, textarea, select, button')].filter((input) => !input.disabled);
+  const submit = form.querySelector('[type="submit"]');
+  submit.setAttribute('aria-busy', 'true');
+  for (const control of controls) control.disabled = true;
+  try {
+    await save();
+    return true;
+  } catch (error) {
+    projectFormError(form, t('projects.error.save', { error: String(error) }));
+    return false;
+  } finally {
+    for (const control of controls) control.disabled = false;
+    submit.removeAttribute('aria-busy');
+    projectBusy = false;
+  }
+}
+
+function renderProjectDetails(force = false) {
+  const item = projectModel.items.get(projectSelected);
+  const signature = JSON.stringify(item && [item.id, item.name, item.description, item.path, item.folder, item.parent?.name,
+    item.parent?.path, item.session?.projectPending, item.session && projectStatus(item.session), item.session?.earlier.map((session) => [session.id, session.title, session.lastAt]), sidebarIcon(item)]);
+  if (!force && signature === projectDetailSignature) return;
+  projectDetailSignature = signature;
+  const draft = projectsDetails.querySelector('form');
+  const preserve = !force && draft && item && draft.dataset.project === item.id && draft.elements.title && !draft.querySelector('[type="submit"]').disabled;
+  const activeName = preserve && draft.contains(document.activeElement) && document.activeElement.name;
+  const details = node('h3', '', t('projects.details'));
+  projectsDetails.replaceChildren(details);
+  if (!item) {
+    projectsDetails.append(node('p', 'project-hint', t('projects.pick-item')));
+    return;
+  }
+
+  const head = node('div', 'project-details__head');
+  const kind = { workspace: 'organize.workspace.label', group: 'organize.group.label', chat: 'projects.chat' };
+  head.append(item.kind === 'chat' ? projectChatStatus(item) : projectMark(item), details,
+    node('span', 'project-details__kind', t(kind[item.kind])));
+  const form = node('form');
+  form.dataset.project = item.id;
+  form.noValidate = true;
+  const fields = node('div', 'project-fields');
+  const { wrapper, input: title } = projectField('title', t('projects.field-title'), 'detail-title', item.kind === 'workspace' ? 40 : 120, 'project-field',
+    preserve ? draft.elements.title.value : item.name);
+  const inputSurface = node('span', 'field');
+  inputSurface.append(title);
+  wrapper.append(inputSurface);
+  title.setAttribute('aria-describedby', 'detail-error');
+  const descriptionLabel = node('label', 'project-field', t('projects.description'));
+  const description = node('textarea');
+  Object.assign(description, { id: 'detail-description', name: 'description', rows: 2, maxLength: 280,
+    placeholder: t('projects.description-placeholder'), value: preserve ? draft.elements.description.value : item.description });
+  descriptionLabel.append(description);
+  const error = node('p', 'dlg__err');
+  error.id = 'detail-error';
+  error.role = 'alert';
+  fields.append(wrapper, descriptionLabel, error);
+  const actions = node('div', 'dlg__acts');
+  const save = node('button', 'btn btn--accent', t('projects.save'));
+  save.type = 'submit';
+  actions.append(save);
+  function fitDescription() {
+    if (CSS.supports('field-sizing', 'content')) return;
+    description.style.height = 'auto';
+    description.style.height = `${description.scrollHeight + description.offsetHeight - description.clientHeight}px`;
+  }
+  const sync = () => {
+    save.disabled = Boolean(item.session?.projectPending) ||
+      (title.value.trim() === item.name.trim() && description.value.trim() === item.description.trim());
+    fitDescription();
+  };
+  form.oninput = () => { projectFormError(form, ''); sync(); };
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (save.disabled) return;
+    const name = title.value.trim();
+    const problem = nameError(name, item.kind, projectModel.items, item.id);
+    if (problem) return projectInvalid(form, problem, title);
+    if (await submitProjectForm(form, () => saveProjectDetails(item, name, description.value.trim()))) {
+      renderProjectDetails(true);
+      $('detail-title')?.focus({ preventScroll: true });
+    }
+  };
+  form.append(fields, actions);
+  projectsDetails.replaceChildren(head, form, item.kind === 'chat' ? projectSessionsList(item) : projectFolderDetails(item));
+  sync();
+  if (activeName) form.elements[activeName]?.focus({ preventScroll: true });
+}
+
+function projectSessionsList(item) {
+  const section = node('section', 'project-sessions');
+  const heading = node('h4', '', t('projects.sessions'));
+  heading.id = 'detail-sessions';
+  heading.tabIndex = -1;
+  section.append(heading);
+  if (!item.session.earlier.length) {
+    section.append(node('p', 'project-hint', t('projects.no-sessions')));
+    return section;
+  }
+  const list = node('ol');
+  for (const session of item.session.earlier) {
+    const row = node('li', 'project-session');
+    row.dataset.tip = `${session.title}\n${session.id}`;
+    row.append(node('span', 'project-session__t', session.title), projectDate(session, 'project-session__meta'));
+    list.append(row);
+  }
+  section.append(list);
+  return section;
+}
+
+function projectFolderDetails(item) {
+  const section = node('section', 'project-folder');
+  const parent = item.parent?.name ?? t('projects.the-main-folder');
+  const inherited = !projectIsOwner(item);
+  const base = joinFolder(projectParentPath(item), '').toLowerCase();
+  const subfolder = item.kind === 'group' && item.folder && item.path.length > base.length && item.path.toLowerCase().startsWith(base);
+  const relation = inherited ? t('projects.inherited', { parent })
+    : subfolder ? t('projects.subfolder', { parent }) : t(projectOwnsFolder(item) ? 'projects.own-folder' : 'projects.default-workspace-folder');
+  const actions = node('div', 'project-folder__acts');
+  const change = projectButton(t('projects.change-folder-menu'), (event) => projectFolderDialog(item, event.currentTarget), 'btn', 'folder');
+  change.id = 'detail-folder';
+  const rename = projectButton(t('projects.rename-folder-menu'), (event) => renameProjectFolderDialog(item, event.currentTarget), 'btn', 'edit');
+  rename.id = 'detail-folder-rename';
+  rename.disabled = inherited;
+  actions.append(change, rename);
+  section.append(node('h4', '', t('projects.folder')), node('span', 'project-path', item.path), node('p', 'project-hint', relation), actions);
+  return section;
+}
+
+function projectUndo(message, undo, duration = 8000) {
+  if (settingsDialog.open) settingsDialog.append($('undo-bar'));
+  showUndo(message, undo, !undo, duration);
+}
+
+async function refreshAfterProjectChange() {
+  try {
+    await refreshProjects();
+  } catch (error) {
+    showProjectIndexError(error);
+  }
+}
+
+async function changeProject(message, write, { select = projectSelected, clearSelection = false, undoTitle, beforeRestore } = {}) {
+  const selected = projectSelected;
+  const snapshot = await deck.snapshotProjects();
+  let wrote = false;
+  const step = async (pending) => {
+    await pending;
+    wrote = true;
+  };
+  async function restore() {
+    if (beforeRestore) await beforeRestore();
+    await deck.restoreProjects(snapshot);
+    if (undoTitle) await undoTitle();
+  }
+  try {
+    await write(step, snapshot);
+  } catch (error) {
+    if (wrote) {
+      try {
+        await restore();
+      } finally {
+        await refreshAfterProjectChange();
+      }
+    }
+    throw error;
+  }
+
+  projectSelected = select;
+  if (clearSelection) projectMarked.clear();
+  const undo = async () => {
+    if (projectBusy) {
+      projectUndo(message, undo);
+      return;
+    }
+    projectBusy = true;
+    try {
+      await restore();
+      projectSelected = selected;
+      projectMarked.clear();
+      await refreshAfterProjectChange();
+      if (projectsVisible()) focusProject(projectSelected);
+      projectUndo(t('projects.undone'), null, 4500);
+    } catch (error) {
+      projectUndo(t('projects.error.save', { error: String(error) }), undo);
+    } finally {
+      projectBusy = false;
+    }
+  };
+  await refreshAfterProjectChange();
+  projectUndo(message, undo);
+}
+
+function setProjectMeta(item, name, description = item.description, folder = item.folder) {
+  return deck.setProjectMeta(item.kind, name, description, folder, item.position ?? null);
+}
+
+async function saveProjectDetails(item, name, description) {
+  const renamed = name !== item.name.trim();
+  const chat = item.kind === 'chat';
+  const folder = renamed && item.kind === 'workspace' && !item.folder &&
+    item.path !== effectiveFolder(item, projectParentPath(item), projectMainFolder(), name) ? item.path : item.folder;
+  const key = chat ? item.session.id : name;
+  let titleChanged = false;
+  await changeProject(renamed ? t('projects.renamed', { name }) : t('projects.description-saved'), async (step) => {
+    if (renamed) {
+      if (chat) {
+        await step(deck.setSessionTitle(key, name));
+        titleChanged = true;
+      } else {
+        const command = item.kind === 'workspace' ? 'workspaces_rename' : 'groups_rename';
+        const args = { from: item.name, to: name };
+        if (item.kind === 'group') {
+          args.ids = (projectSessions ?? currentIndex?.sessions ?? []).filter((session) =>
+            (session.userGroup ?? (!session.space && !session.noGroup ? session.topic : null))?.toLowerCase() === item.name.toLowerCase()).map((session) => session.id);
+        }
+        await step(window.__TAURI__.core.invoke(command, args));
+      }
+    }
+    if (!renamed || folder !== item.folder || description !== item.description) {
+      await step(setProjectMeta(item, key, description, folder));
+    }
+    if (renamed && !chat) {
+      const next = ownerKey(item.kind, name);
+      if (next !== item.id) {
+        for (const set of [projectOpen, projectSearchOpen, projectShowAll]) {
+          if (set.delete(item.id)) set.add(next);
+        }
+        for (const mode of projectLooseModes) {
+          const old = 'loose:' + mode + ':' + item.id;
+          for (const set of [projectOpen, projectSearchOpen, projectSeen]) {
+            if (set.delete(old)) set.add('loose:' + mode + ':' + next);
+          }
+        }
+      }
+    }
+  }, {
+    select: chat ? item.id : ownerKey(item.kind, name),
+    undoTitle: chat && renamed ? async () => {
+      if (titleChanged) await deck.setSessionTitle(key, item.session.deckTitle ?? null);
+    } : null,
+  });
+}
+
+function openProjectDialog({ title, note, verb, opener, body, submit, danger = false, afterClose }) {
+  if (projectsFormDialog.open || projectBusy) return;
+  const form = node('form');
+  form.noValidate = true;
+  const header = node('div', 'dlg__head');
+  const heading = node('h2', 'dialog__title', title);
+  heading.id = 'project-dialog-title';
+  const close = () => projectsFormDialog.close();
+  header.append(heading, projectIconButton('x', t('common.close'), close, 'btn btn--icon btn--ghost'));
+  const fields = node('div', 'dlg__body');
+  const error = node('p', 'dlg__err');
+  error.role = 'alert';
+  fields.append(...body, error);
+  const actions = node('div', 'dlg__acts');
+  const save = node('button', danger ? 'btn btn--danger' : 'btn btn--accent', verb);
+  save.type = 'submit';
+  actions.append(projectButton(t('common.cancel'), close, 'btn btn--ghost'), save);
+  form.append(header);
+  if (note) form.append(node('p', 'dlg__note', note));
+  form.append(fields, actions);
+  form.oninput = () => projectFormError(form, '');
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (projectBusy) return;
+    projectFormError(form, '');
+    const apply = submit(form);
+    if (apply && await submitProjectForm(form, apply)) close();
+  };
+  projectsFormDialog.oncancel = (event) => { if (projectBusy) event.preventDefault(); };
+  projectsFormDialog.onclose = () => {
+    const restored = opener?.isConnected ? opener : opener?.id ? $(opener.id) : null;
+    const current = opener?.dataset.project && projectRow(opener.dataset.project, opener.dataset.part);
+    if (restored && !restored.closest('[hidden]')) restored.focus({ preventScroll: true });
+    else if (current && !current.closest('[hidden]')) current.focus({ preventScroll: true });
+    else focusProject(projectSelected, opener?.dataset.part);
+    afterClose?.();
+  };
+  projectsFormDialog.replaceChildren(form);
+  projectsFormDialog.showModal();
+  form.querySelector('input[type="text"], select')?.focus();
+  return form;
+}
+
+function projectDialogField(name, label, value = '', max = 120) {
+  const { wrapper, input } = projectField(name, label, `project-form-${name}`, max, 'dlg__f', value);
+  const error = node('p', 'dlg__err');
+  error.id = `${input.id}-error`;
+  error.role = 'alert';
+  input.setAttribute('aria-describedby', error.id);
+  return { input, body: [wrapper, error] };
+}
+
+function projectPathField(value) {
+  const { input, body } = projectDialogField('folder', t('projects.folder-path'), value, 500);
+  const line = node('div', 'dlg-folder-line');
+  const browse = projectButton(t('projects.browse'), async () => {
+    try {
+      const picked = await deck.pickFolder();
+      if (!picked || !projectsFormDialog.open || !input.isConnected) return;
+      input.value = cleanPath(picked);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    } catch (error) {
+      if (projectsFormDialog.open && input.isConnected) projectFormError(input.form, t('projects.error.save', { error: String(error) }), input);
+    }
+  }, 'btn', 'folder');
+  line.append(...body, browse);
+  return { input, line };
+}
+
+function projectFolderOptions(kind, mode, path, getDefault) {
+  const modes = node('fieldset');
+  modes.append(node('legend', '', t('projects.folder')));
+  const defaultHint = node('small');
+  for (const [value, title, hint] of [
+    ['default', t(kind === 'workspace' ? 'projects.default-workspace-folder' : 'projects.inherit-folder'), defaultHint],
+    ['custom', t('projects.own-folder'), node('small', '', t('projects.own-folder-hint'))],
+  ]) {
+    const label = node('label', 'dlg-option');
+    const input = node('input');
+    Object.assign(input, { type: 'radio', name: 'folder-mode', value, checked: value === mode });
+    const text = node('span', '', title);
+    text.append(hint);
+    label.append(input, text);
+    modes.append(label);
+  }
+  const field = projectPathField(path);
+  const preview = node('div');
+  const mapping = node('pre', 'dlg-preview project-path');
+  preview.append(node('p', 'project-hint', t('projects.mapping')), mapping);
+  const own = () => modes.querySelector(':checked')?.value === 'custom';
+  const draw = () => {
+    const fallback = getDefault();
+    defaultHint.textContent = kind === 'workspace' ? t('projects.under-main') : fallback;
+    field.line.hidden = !own();
+    mapping.textContent = own() ? cleanPath(field.input.value) : fallback;
+  };
+  return {
+    ...field, own, body: [modes, field.line, preview],
+    wire(form) {
+      if (!form) return;
+      form.addEventListener('input', draw);
+      form.addEventListener('change', draw);
+      draw();
+    },
+  };
+}
+
+function projectDestinations(excluded = []) {
+  const destinations = [];
+  function visit(item, depth) {
+    if (item.kind === 'chat' || excluded.some((branch) => branch.id === item.id)) return;
+    destinations.push([item, depth]);
+    for (const child of item.children) visit(child, depth + 1);
+  }
+  for (const kind of ['workspace', 'group']) {
+    for (const root of projectSiblings(kind, null)) visit(root, 0);
+  }
+  return destinations;
+}
+
+function projectSelect(name, label, options, selected = '') {
+  const wrapper = node('label', 'dlg__f', label);
+  const input = Object.assign(node('select'), { name });
+  const preview = node('button');
+  preview.type = 'button';
+  preview.append(node('selectedcontent'));
+  input.append(preview);
+  for (const [id, text, depth = 0] of options) input.add(new Option('\u00a0\u00a0'.repeat(depth) + text, id));
+  if (options.some(([id]) => id === selected)) input.value = selected;
+  wrapper.append(input);
+  return { input, wrapper };
+}
+
+function projectRadio(name, value, title, { checked = false, disabled = false, hint } = {}) {
+  const label = node('label', 'dlg-option');
+  const input = Object.assign(node('input'), { type: 'radio', name, value, checked, disabled });
+  const text = node('span', '', title);
+  if (hint) text.append(node('small', '', hint));
+  label.append(input, text);
+  return label;
+}
+
+function revealProject(item, parent = item?.parent) {
+  for (const folds of [projectOpen, projectFolds()]) {
+    for (let at = parent; at; at = at.parent) folds.add(at.id);
+    if (item?.kind === 'chat') {
+      const key = parent?.id ?? 'root';
+      if (parent?.kind !== 'group' && projectLoose !== 'root') folds.add('loose:' + projectLoose + ':' + key);
+    } else if (item) folds.add(item.id);
+  }
+}
+
+const projectPathKey = (path) => cleanPath(path).replace(/\/$/, '').toLowerCase();
+const projectSubject = (items) => items.length === 1 ? '“' + items[0].name + '”'
+  : t('projects.total', { count: items.length.toLocaleString() });
+
+function projectSessionsFor(item) {
+  const sessions = projectSessions ?? currentIndex?.sessions ?? [];
+  const members = sessions.filter((session) => (session.chatId ?? session.id) === item.session.chatId);
+  return members.length ? members : [item.session];
+}
+
+async function placeProjectSession(session, parent, step, force = false) {
+  const group = parent?.kind === 'group' ? parent.name : null;
+  const space = parent?.kind === 'workspace' ? parent.name : '';
+  const invoke = window.__TAURI__.core.invoke;
+  if (force || (session.space ?? '') !== space) {
+    await step(invoke('sessions_organize', { id: session.id, organization: {
+      pinned: Boolean(session.pinned), tags: session.tags ?? [], space,
+    } }));
+  }
+  if (force || (group ? session.userGroup !== group : !session.noGroup)) {
+    await step(invoke('sessions_set_group', { id: session.id, name: group }));
+  }
+}
+
+async function placeProjectGroup(item, parent, step) {
+  if (parent?.kind === 'group') {
+    await step(deck.setGroupParent(item.name, parent.name));
+    return;
+  }
+  await step(deck.setGroupParent(item.name, null));
+  await step(window.__TAURI__.core.invoke('sessions_set_workspace', { group: item.name, workspace: parent?.name ?? '' }));
+}
+
+function preservedProjectFolder(item, parent) {
+  return item.folder ?? (projectPathKey(item.path) === projectPathKey(parent?.path ?? projectMainFolder()) ? null : item.path);
+}
+
+async function saveProjectPosition(item, folder, position, step) {
+  if (item.position === position && (item.folder ?? null) === folder) return;
+  const name = item.kind === 'chat' ? item.session.id : item.name;
+  await step(deck.setProjectMeta(item.kind, name, item.description, folder, position));
+}
+
+function revealProjectList(item, parent, position) {
+  revealProject(item, parent);
+  if (item.kind === 'chat' && !parent && sessionView === 'topics' && !openGroups.has(NO_TOPIC)) {
+    openGroups.add(NO_TOPIC);
+    saveOpenGroups();
+  }
+  if (item.kind === 'chat' && position >= 6) projectShowAll.add(parent?.id ?? 'root');
+}
+
+async function runProjectAction(action) {
+  if (projectBusy) return;
+  projectBusy = true;
+  try {
+    await action();
+  } catch (error) {
+    projectUndo(t('projects.error.save', { error: String(error) }), null, 4500);
+  } finally {
+    projectBusy = false;
+  }
+}
+
+async function relocateProjects(items, parent, anchor = null, direction = 'after') {
+  items = items.map((item) => projectModel.items.get(item.id)).filter(Boolean);
+  const first = items[0];
+  if (!first) return false;
+  if (parent) {
+    parent = projectModel.items.get(parent.id);
+    if (!parent) return false;
+  }
+  if (anchor) {
+    anchor = projectModel.items.get(anchor.id);
+    if (!anchor || anchor.parent !== (parent ?? null) || anchor.kind !== first.kind) return false;
+  }
+  const legacyOrder = first.kind === 'workspace' && anchor && first.parent === parent && anchor.parent === parent;
+  if ((!legacyOrder && !canPlace(items, parent, projectModel.items)) || items.includes(anchor)) return false;
+  const siblings = projectSiblings(first.kind, parent);
+  const order = siblings.filter((item) => !items.includes(item));
+  const index = anchor ? order.indexOf(anchor) + (direction === 'after' ? 1 : 0) : order.length;
+  order.splice(index, 0, ...items);
+  if (order.length === siblings.length && order.every((item, i) => item === siblings[i])) return false;
+  const values = { subject: projectSubject(items), anchor: anchor?.name,
+    target: parent?.name ?? t(first.kind === 'chat' ? 'projects.loose-chats' : first.kind === 'workspace' ? 'sidebar.workspaces' : 'sidebar.groups') };
+  const message = t(anchor ? (direction === 'before' ? 'projects.moved-before' : 'projects.moved-after') : 'projects.moved-to', values);
+  revealProjectList(first, parent, index);
+  if (first.kind === 'chat' && index + items.length > 6) projectShowAll.add(parent?.id ?? 'root');
+  await changeProject(message, async (step) => {
+    for (const item of items) {
+      if (item.parent === parent) continue;
+      if (item.kind === 'chat') {
+        for (const session of projectSessionsFor(item)) await placeProjectSession(session, parent, step);
+      } else if (item.kind === 'group') {
+        await placeProjectGroup(item, parent, step);
+      } else {
+        await step(window.__TAURI__.core.invoke('workspaces_set_parent', { name: item.name, parent: '' }));
+      }
+    }
+    for (const [position, item] of order.entries()) {
+      const folder = item.kind === 'group' && item.parent !== parent ? preservedProjectFolder(item, parent) : item.folder ?? null;
+      await saveProjectPosition(item, folder, position + 1, step);
+    }
+  }, { select: first.id });
+  return true;
+}
+
+function moveProjectDialog(items, opener) {
+  const first = items[0];
+  const workspace = first.kind === 'workspace';
+  const group = first.kind === 'group';
+  const options = workspace
+    ? [['', t('projects.end-workspaces')], ...projectSiblings('workspace', null).filter((item) => item !== first)
+      .map((item) => [item.id, t('projects.before-workspace', { name: item.name })])]
+    : [['', t(group ? 'projects.groups-root' : 'projects.loose-root')], ...projectDestinations(items)
+      .filter(([target]) => canPlace(items, target, projectModel.items))
+      .map(([target, depth]) => [target.id, !group && target.kind === 'workspace'
+        ? t('projects.workspace-loose', { name: target.name }) : target.name, depth])];
+  const destination = projectSelect('destination', t('projects.move-to'), options, workspace ? '' : first.parent?.id);
+  const body = [destination.wrapper];
+  const parent = () => projectModel.items.get(destination.input.value) ?? null;
+  const path = group ? projectPathField(first.path) : null;
+  const mode = () => form.elements['move-folder'].value;
+  const targetFolder = () => {
+    const base = parent()?.path ?? projectMainFolder();
+    return { keep: first.path, inherit: base, subfolder: joinFolder(base, first.name), custom: cleanPath(path.input.value) }[mode()];
+  };
+  const mapping = node('pre', 'dlg-preview project-path');
+  if (group) {
+    const choices = node('fieldset');
+    choices.append(node('legend', '', t('projects.folder')));
+    for (const value of ['keep', 'inherit', 'subfolder', 'custom']) {
+      choices.append(projectRadio('move-folder', value, t('projects.move-folder.' + value), {
+        checked: value === 'keep', hint: value === 'keep' ? first.path : '',
+      }));
+    }
+    const preview = node('div');
+    preview.append(node('p', 'project-hint', t('projects.mapping')), mapping);
+    body.push(choices, path.line, preview);
+  }
+  let review;
+  const form = openProjectDialog({
+    title: t('projects.move-title', { subject: projectSubject(items) }),
+    note: t(workspace ? 'projects.move-workspace-note' : 'projects.move-note'), verb: t('projects.move'), opener, body,
+    submit(form) {
+      const target = parent();
+      if (workspace) return () => relocateProjects(items, null, target, 'before');
+      if (!canPlace(items, target, projectModel.items)) {
+        return projectInvalid(form, 'projects.error.destination', destination.input);
+      }
+      if (group && mode() === 'custom' && pathError(path.input.value)) return projectInvalid(form, 'projects.error.path', path.input);
+      const to = group ? targetFolder() : null;
+      if (group && folderChange(first, first.path, to, to) === 'projects.error.inside') {
+        return projectInvalid(form, 'projects.error.inside', mode() === 'custom' ? path.input : null);
+      }
+      return async () => {
+        await relocateProjects(items, target);
+        if (group && projectPathKey(first.path) !== projectPathKey(to)) review = to;
+      };
+    },
+    afterClose() {
+      if (review) openFolderMove(first, first.path, review, { rename: false });
+    },
+  });
+  if (group && form) {
+    const draw = () => {
+      path.line.hidden = mode() !== 'custom';
+      mapping.textContent = targetFolder();
+    };
+    form.addEventListener('input', draw);
+    form.addEventListener('change', draw);
+    draw();
+  }
+}
+
+async function removeProjectChats(items) {
+  const grouped = items.map((item) => projectModel.items.get(item.id)).filter((item) => item?.parent?.kind === 'group');
+  if (!grouped.length) return;
+  for (const item of grouped) {
+    const parent = projectWorkspace(item.parent);
+    revealProjectList(item, parent, projectSiblings('chat', parent).length + grouped.length - 1);
+  }
+  await changeProject(t('projects.moved-out'), async (step) => {
+    const positions = new Map();
+    for (const item of grouped) {
+      const parent = projectWorkspace(item.parent);
+      const next = positions.get(parent) ?? projectSiblings('chat', parent).reduce((max, chat) => Math.max(max, chat.position ?? 0), 0) + 1;
+      for (const session of projectSessionsFor(item)) await placeProjectSession(session, parent, step);
+      await saveProjectPosition(item, null, next, step);
+      positions.set(parent, next + 1);
+    }
+  }, { select: items[0].id });
+  focusProject(items[0].id);
+}
+
+function renameProjectDialog(item, opener) {
+  const { input, body } = projectDialogField('title', t('projects.field-title'), item.name, item.kind === 'workspace' ? 40 : 120);
+  openProjectDialog({
+    title: t('projects.rename-title', { name: item.name }), note: t('projects.rename-hint'),
+    verb: t('common.rename'), opener, body,
+    submit(form) {
+      const name = input.value.trim();
+      const error = nameError(name, item.kind, projectModel.items, item.id);
+      if (error) return projectInvalid(form, error, input);
+      return () => name !== item.name.trim() ? saveProjectDetails(item, name, item.description) : undefined;
+    },
+  });
+}
+
+function newProjectDialog(kind, parent, opener, items = []) {
+  const workspace = kind === 'workspace';
+  const { input, body } = projectDialogField('title', t('projects.field-title'), items.length === 1 ? items[0].name : '', workspace ? 40 : 120);
+  const parentField = workspace ? null : projectSelect('parent', t('projects.inside'), [
+    ['', t('projects.groups-root')], ...projectDestinations().map(([item, depth]) => [item.id, item.name, depth]),
+  ], parent?.id);
+  if (parentField) body.push(parentField.wrapper);
+  let pickedIcon;
+  let pickedUpload;
+  const glyph = workspace ? 'workspace' : 'topic';
+  const iconButton = projectButton(t('sidebar.icon.change'), (event) => openIconPicker({
+    kind, name: input.value.trim(), label: input.value.trim(), fallback: glyph,
+    custom: pickedIcon, customUpload: pickedUpload,
+    apply(icon, upload) {
+      pickedIcon = icon;
+      pickedUpload = upload;
+      const image = upload && 'data:' + sidebarImageTypes[icon.value] + ';base64,' + upload;
+      iconButton.replaceChildren(sidebarMark({ kind, name: input.value.trim(), fallback: glyph }, icon, image),
+        document.createTextNode(t('sidebar.icon.change')));
+    },
+  }, event.currentTarget, { anchor: event.currentTarget }), 'btn', glyph);
+  const iconField = node('div');
+  iconField.append(iconButton);
+  body.push(iconField);
+  const destination = () => projectModel.items.get(parentField?.input.value) ?? null;
+  const folder = projectFolderOptions(kind, 'default', '', () => workspace
+    ? joinFolder(projectMainFolder(), input.value.trim() || t('projects.title-path'))
+    : destination()?.path ?? projectMainFolder());
+  folder.wire(openProjectDialog({
+    title: t(workspace ? 'projects.new-workspace' : 'projects.new-group'), verb: t(workspace ? 'projects.create-workspace' : 'projects.create-group'),
+    opener, body: [...body, ...folder.body],
+    submit(form) {
+      const name = input.value.trim();
+      const error = nameError(name, kind, projectModel.items);
+      if (error) return projectInvalid(form, error, input);
+      if (folder.own() && pathError(folder.input.value)) return projectInvalid(form, 'projects.error.path', folder.input);
+      const stored = folder.own() ? cleanPath(folder.input.value) : null;
+      const parent = destination();
+      const id = ownerKey(kind, name);
+      return async () => {
+        const owner = { id, kind, name };
+        revealProject(owner, parent);
+        if (items.length) revealProjectList(items[0], owner, items.length - 1);
+        const position = projectSiblings(kind, parent).reduce((max, item) => Math.max(max, item.position ?? 0), 0) + 1;
+        await changeProject(t(workspace ? 'projects.created-workspace' : 'projects.created-group', { name }), async (step) => {
+          await step(deck.setProjectMeta(kind, name, '', stored, position));
+          if (parent) await placeProjectGroup(owner, parent, step);
+          if (pickedIcon) await step(window.__TAURI__.core.invoke('sidebar_icon_set', {
+            kind, name, icon: pickedIcon, upload: pickedUpload,
+          }));
+          for (const [index, item] of items.entries()) {
+            for (const session of projectSessionsFor(item)) await placeProjectSession(session, owner, step);
+            await saveProjectPosition(item, null, index + 1, step);
+          }
+        }, { select: id, clearSelection: true });
+      };
+    },
+  }));
+}
+
+function convertProjectDialog(item, opener) {
+  const workspace = item.kind === 'workspace';
+  const kind = workspace ? 'group' : 'workspace';
+  const parent = workspace ? projectSelect('parent', t('projects.inside'), [
+    ['', t('projects.groups-root')], ...projectDestinations([item]).map(([target, depth]) => [target.id, target.name, depth]),
+  ]) : null;
+  const children = item.children.filter((child) => child.kind === 'group');
+  const direct = item.children.filter((child) => child.kind === 'chat');
+  const topics = new Map();
+  for (const chat of direct) {
+    // The index can expose a group name in place of the automatic topic.
+    const topic = projectSessionsFor(chat).find((session) =>
+      session.topic?.trim() && session.topic.toLowerCase() !== item.name.toLowerCase())?.topic;
+    if (!topic) continue;
+    if (!topics.has(topic)) topics.set(topic, []);
+    topics.get(topic).push(chat);
+  }
+  const canSplit = new Set([...topics.keys()].map((topic) => topic.toLowerCase())).size >= 2;
+  const choices = node('fieldset');
+  choices.append(node('legend', '', t('projects.direct-chats')),
+    projectRadio('convert-mode', 'loose', t('projects.keep-loose'), { checked: true }),
+    projectRadio('convert-mode', 'split', t('projects.split-topics'), { disabled: !canSplit,
+      hint: canSplit ? [...topics.keys()].join(', ') : t('projects.needs-topics') }));
+  const preview = node('pre', 'dlg-preview project-path');
+  const form = openProjectDialog({
+    title: t(workspace ? 'projects.convert-group-title' : 'projects.convert-workspace-title', { name: item.name }),
+    note: t('projects.convert-note'), verb: t(workspace ? 'projects.convert-group' : 'projects.convert-workspace'),
+    opener, body: [parent?.wrapper ?? choices, preview],
+    submit(form) {
+      const target = projectModel.items.get(parent?.input.value) ?? null;
+      if (kind === 'workspace' && item.name.length > 40) return projectInvalid(form, 'projects.error.name');
+      const id = ownerKey(kind, item.name);
+      if (projectModel.items.has(id)) return projectInvalid(form, workspace ? 'projects.error.convert-group' : 'projects.error.convert-workspace', parent?.input);
+      const split = !workspace && form.elements['convert-mode'].value === 'split';
+      const splitGroups = new Map();
+      const groupsById = new Map(children.map((child) => [child.id, child]));
+      if (split) {
+        for (const [topic, chats] of topics) {
+          const groupId = ownerKey('group', topic);
+          const group = groupsById.get(groupId);
+          const problem = !group && nameError(topic, 'group', projectModel.items, item.id);
+          if (problem || topic.trim().length > 500) {
+            return projectInvalid(form, problem || 'projects.error.destination', form.elements['convert-mode'][1]);
+          }
+          const entry = splitGroups.get(groupId) ?? { group: group ?? { kind: 'group', id: groupId, name: topic.trim() }, created: !group, chats: [] };
+          entry.chats.push(...chats);
+          splitGroups.set(groupId, entry);
+        }
+      }
+      return async () => {
+        const converted = { id, kind, name: item.name };
+        const position = projectSiblings(kind, target).reduce((max, child) => Math.max(max, child.position ?? 0), 0) + 1;
+        revealProject(converted, target);
+        await changeProject(t(workspace ? 'projects.converted-group' : 'projects.converted-workspace', { name: item.name }), async (step) => {
+          // projects_convert accepts a parent group. Placement directly in a workspace is a separate write.
+          await step(deck.convertProject(item.kind, item.name, target?.kind === 'group' ? target.name : null));
+          await step(deck.setProjectMeta(kind, item.name, item.description, item.path, position));
+          if (target?.kind === 'workspace') await placeProjectGroup(converted, target, step);
+          let groupPosition = children.reduce((max, child) => Math.max(max, child.position ?? 0), 0);
+          for (const { group, created, chats } of splitGroups.values()) {
+            if (created) {
+              await step(deck.setProjectMeta('group', group.name, '', null, ++groupPosition));
+              await placeProjectGroup(group, converted, step);
+            }
+            for (const chat of chats) {
+              for (const session of projectSessionsFor(chat)) await placeProjectSession(session, group, step, true);
+            }
+          }
+        }, { select: id });
+      };
+    },
+  });
+  if (!form) return;
+  const draw = () => {
+    const split = !workspace && form.elements['convert-mode'].value === 'split';
+    const groups = new Map(children.map((child) => [child.id, child.name]));
+    if (split) for (const topic of topics.keys()) groups.set(ownerKey('group', topic), topic);
+    preview.textContent = [item.path, ...[...groups.values()].map((name) => '├─ ' + name),
+      '└─ ' + t(workspace ? 'projects.chats-in-group' : 'projects.loose-chats')].join('\n');
+  };
+  form.addEventListener('change', draw);
+  draw();
+}
+
+function removeProjectDialog(item, opener, merge = false) {
+  const workspace = item.kind === 'workspace';
+  const targetField = merge ? projectSelect('destination', t('projects.target-group'), projectDestinations([item])
+    .filter(([target]) => target.kind === 'group').map(([target, depth]) => [target.id, target.name, depth])) : null;
+  openProjectDialog({
+    title: t(merge ? 'projects.merge-title' : 'projects.remove-title', { name: item.name }),
+    note: t('projects.kept-content'), verb: t(merge ? 'projects.merge' : workspace ? 'projects.remove-workspace' : 'projects.remove-group'),
+    opener, danger: !merge, body: [targetField?.wrapper ?? node('p', 'project-hint', t('projects.remove-note'))],
+    submit(form) {
+      const target = merge ? projectModel.items.get(targetField.input.value) : item.parent;
+      const children = item.children.filter((child) => child.kind !== 'workspace');
+      const sessions = projectSessions ?? currentIndex?.sessions ?? [];
+      const direct = workspace
+        ? sessions.filter((session) => session.space?.toLowerCase() === item.name.toLowerCase() && !session.userGroup)
+        : sessions.filter((session) => (session.userGroup ?? (!session.space && !session.noGroup ? session.topic : null))
+          ?.toLowerCase() === item.name.toLowerCase());
+      if ((merge && !target) || !canPlace(children, target, projectModel.items)) {
+        return projectInvalid(form, 'projects.error.move-children', targetField?.input);
+      }
+      if (workspace && item.name.length > 40) {
+        return projectInvalid(form, 'error.invalid-request', targetField?.input);
+      }
+      return async () => {
+        revealProject(target);
+        const select = projectSelected === item.id ? target?.id ?? null : projectSelected;
+        await changeProject(t(merge ? 'projects.merged' : 'projects.removed', { name: item.name, target: target?.name }), async (step, snapshot) => {
+          for (const child of children) {
+            if (child.kind !== 'group') continue;
+            await placeProjectGroup(child, target, step);
+            const folder = preservedProjectFolder(child, target);
+            if (folder !== child.folder) await step(setProjectMeta(child, child.name, child.description, folder));
+          }
+          const invoke = window.__TAURI__.core.invoke;
+          if (workspace) await step(invoke('workspaces_delete', { name: item.name }));
+          else {
+            const indexed = new Set(direct.map((session) => session.id));
+            const unindexed = snapshot.session_group.filter((row) =>
+              row.name.toLowerCase() === item.name.toLowerCase() && !indexed.has(row.session_id));
+            const ids = [...indexed, ...unindexed.map((row) => row.session_id)];
+            await step(invoke('groups_delete', { group: item.name, ids }));
+            if (merge) {
+              for (const row of unindexed) await step(invoke('sessions_set_group', { id: row.session_id, name: target.name }));
+            }
+          }
+          for (const session of direct) await placeProjectSession(session, target, step, true);
+        }, { select });
+      };
+    },
+  });
+}
+
+function saveNewProjectTitles(sessions) {
+  for (const session of sessions ?? []) {
+    const start = projectStarts.get(session.id);
+    if (!start || start.titleWrite || (start.space && session.space !== start.space)) continue;
+    start.titleWrite = deck.setSessionTitle(session.id, start.title).then(() => {
+      if (projectStarts.get(session.id) === start) projectStarts.delete(session.id);
+    }).catch((error) => {
+      delete start.titleWrite;
+      if (projectStarts.get(session.id) === start) {
+        projectUndo(t('projects.error.save', { error: String(error) }), null, 4500);
+      }
+    });
+  }
+}
+
+function newProjectChatDialog(item, opener) {
+  const { input, body } = projectDialogField('title', t('projects.field-title'));
+  openProjectDialog({
+    title: t('bar.new.label'), verb: t('projects.create-chat'), opener, body,
+    submit(form) {
+      const title = input.value.trim();
+      if (!title) return projectInvalid(form, 'projects.error.title', input);
+      const group = item.kind === 'group' ? item.name : null;
+      const id = crypto.randomUUID();
+      const chatId = 'chat:' + id;
+      const space = item.kind === 'workspace' ? item.name : null;
+      let started = false;
+      const start = { id, chatId: id, deck: true, projectPending: true, title, userGroup: group, space };
+      return async () => {
+        const defaultFolder = await deck.defaultFolder();
+        // The existing Deck sessions folder is <home>/Frugal Deck/Sessions.
+        const home = cleanPath(defaultFolder).split('/').slice(0, -2).join('/');
+        const expected = item.path.replace(/^~(?=\/|$)/, home);
+        const key = projectPathKey(expected);
+        const known = (currentIndex?.sessions ?? []).find((session) => session.cwd && projectPathKey(session.cwd) === key);
+        let cwd = known?.cwd ?? (projectPathKey(defaultFolder) === key ? defaultFolder : null);
+        if (!cwd) {
+          projectFormError(form, t('projects.error.chat-folder', { path: expected }));
+          cwd = await deck.pickFolder();
+          if (!cwd || projectPathKey(cwd) !== key) throw t('projects.error.chat-folder', { path: expected });
+        }
+        Object.assign(start, { cwd, lastAt: new Date().toISOString() });
+        revealProjectList({ id: chatId, kind: 'chat' }, item, projectSiblings('chat', item).length);
+        await changeProject(t('projects.chat-created'), async (step) => {
+          await step(startChat(cwd, group, space, title, id).then((result) => {
+            if (!result?.ok) throw result?.error || t('projects.error.chat-start');
+          }));
+          started = true;
+          projectStarts.set(id, start);
+          const position = projectSiblings('chat', item).reduce((max, chat) => Math.max(max, chat.position ?? 0), 0) + 1;
+          await step(deck.setProjectMeta('chat', id, '', null, position));
+        }, {
+          select: chatId, clearSelection: true,
+          beforeRestore: async () => {
+            projectStarts.delete(id);
+            const chat = chats.get(id);
+            if (chat) {
+              delete chat.pendingSpace;
+              chat.group = null;
+              chat.name = t('bar.new.label');
+            }
+            await start.titleWrite;
+          },
+          undoTitle: () => started ? deck.setSessionTitle(id, null) : undefined,
+        });
+      };
+    },
+  });
+}
+
+// Folder moves: Where, then Review, then the plugin moves the folder. Deck stops and reopens its own chats around it.
+const moveDialog = $('folder-move');
+let move = null;
+
+function moveChats(from = move.from) {
+  return [...chats.values()].filter((chat) => (chat.state === 'starting' || chat.state === 'running')
+    && chat.cwd && under(cleanPath(chat.cwd), expandHome(from, move.home)));
+}
+
+function moveInputError() {
+  if (pathError(move.to)) return t('projects.error.path');
+  const from = expandHome(move.from, move.home);
+  const to = expandHome(move.to, move.home);
+  if (under(to, from)) return t(under(from, to) ? 'projects.error.same-folder' : 'projects.error.inside');
+  return '';
+}
+
+async function checkFolderMove() {
+  const state = move;
+  const check = ++state.check;
+  state.model = null;
+  state.error = moveInputError();
+  state.loading = !state.error;
+  paintMoveCheck();
+  if (state.error) return;
+  let error = '';
+  let model = null;
+  try {
+    const result = await deck.moveFolder(state.from, state.to, { dryRun: true });
+    if (result.error) error = result.error;
+    else model = reviewModel(result);
+  } catch (failure) {
+    error = t('move.error.check', { error: String(failure) });
+  }
+  if (move !== state || state.check !== check) return;
+  Object.assign(state, { loading: false, error, model });
+  if (model) state.approved = new Set(model.blockers.map((blocker) => blocker.app));
+  paintMoveCheck();
+}
+
+function paintMoveCheck() {
+  if (move.phase !== 'review') return;
+  if (move.step !== 1) return drawMove();
+  const input = moveDialog.querySelector('#folder-move-to');
+  if (!input) return drawMove();
+  input.setAttribute('aria-invalid', String(Boolean(move.error)));
+  const message = moveDialog.querySelector('.valid');
+  message.toggleAttribute('data-bad', Boolean(move.error));
+  message.replaceChildren(...moveValidity());
+  moveDialog.querySelector('[data-act="next"]').disabled = !move.model;
+  moveDialog.querySelector('.tree-wrap').replaceChildren(moveAlong());
+}
+
+function moveValidity() {
+  if (move.loading) return [node('span', 'spin'), node('span', '', t('move.checking'))];
+  if (move.error) {
+    const out = [icon('alert'), node('span', '', move.error)];
+    if (!moveInputError()) out.push(projectButton(t('common.retry'), () => checkFolderMove(), 'btn btn--xs'));
+    return out;
+  }
+  return move.model ? [icon('check'), node('span', '', t('move.free'))] : [];
+}
+
+function moveAlong() {
+  const owners = ownerMoves(projectModel.items.values(), move.from, move.to, move.home).filter((owner) => owner.id !== move.id);
+  if (!owners.length) return node('p', 'muted', t('move.along.none'));
+  const list = node('ul', 'tree');
+  for (const owner of owners) {
+    const row = node('li');
+    const name = node('span', '', owner.name);
+    name.append(node('small', '', t('move.how-line', { kind: t(owner.kind === 'workspace' ? 'dialog.workspace.name.label' : 'organize.group.label'), how: t('move.how.' + owner.how) })));
+    row.append(name, node('code', '', owner.path));
+    list.append(row);
+  }
+  return list;
+}
+
+function moveSection(title, ...content) {
+  const section = node('div', 'sec');
+  section.append(node('h3', 'label', title), ...content);
+  return section;
+}
+
+function moveCheckbox(key, checked, label, change, disabled = false) {
+  const wrapper = node('label', 'check');
+  const input = Object.assign(node('input'), { type: 'checkbox', checked, disabled });
+  input.dataset.k = key;
+  input.onchange = () => {
+    change(input.checked);
+    drawMove();
+    moveDialog.querySelector(`[data-k="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  };
+  wrapper.append(input, label);
+  return wrapper;
+}
+
+function moveChatRows() {
+  const open = moveChats();
+  const known = new Set(open.map((chat) => chat.id));
+  const outside = move.model.chats.filter((chat) => !known.has(chat.session) && !move.own.has(chat.session));
+  if (!open.length && !outside.length) return node('p', 'muted', t('move.chats.none'));
+  const list = node('ul', 'chats');
+  const sessions = projectSessions ?? currentIndex?.sessions ?? [];
+  const add = (name, state, meta, tip, extra) => {
+    const item = node('li');
+    const row = node('button', 'row session');
+    row.type = 'button';
+    row.dataset.tip = tip;
+    const mark = icon(state);
+    mark.classList.add('status', 'status--' + state);
+    row.append(mark, node('span', 'row__t', name), node('span', 'count', meta));
+    item.append(row);
+    if (extra) item.append(extra);
+    list.append(item);
+  };
+  for (const chat of open) {
+    if (!chat.busy) {
+      add(chat.name, 'replied', t('move.chat.idle'), t('move.chat.tip.idle'));
+      continue;
+    }
+    const resume = !move.wait.has(chat.id);
+    add(chat.name, 'working', t('move.chat.busy'), t(resume ? 'move.chat.tip.resume' : 'move.chat.tip.wait'),
+      moveCheckbox('chat:' + chat.id, resume, t('move.chat.resume'), (on) => (on ? move.wait.delete(chat.id) : move.wait.add(chat.id))));
+  }
+  for (const chat of outside) {
+    const account = chat.account && deckAccount(accountState.accounts, chat.account);
+    const name = sessions.find((session) => session.id === chat.session)?.title || chat.session;
+    add(name, chat.busy ? 'working' : 'waiting', t('move.chat.outside'),
+      account ? t('move.chat.tip.outside-account', { account: account.name }) : t('move.chat.tip.outside'));
+  }
+  return list;
+}
+
+// Export first and Import chats…, with the status line that says how it went.
+function moveFileButton(act, label, handler, className) {
+  const button = moveButton(act, label, handler, className, move.filing);
+  if (move.filing === act) button.setAttribute('aria-busy', 'true');
+  return button;
+}
+
+function moveStatus(className) {
+  const line = node('p', className, move.status.text);
+  line.role = 'status';
+  line.toggleAttribute('data-bad', move.status.bad);
+  return line;
+}
+
+async function moveFileAction(act, work) {
+  if (move.filing) return;
+  const state = move;
+  Object.assign(state, { filing: act, status: { text: '', bad: false } });
+  drawMove();
+  let status;
+  try {
+    status = { text: await work(state), bad: false };
+  } catch (error) {
+    status = { text: t(`move.${act}.error`, { error: String(error) }), bad: true };
+  }
+  if (move !== state) return;
+  Object.assign(state, { filing: null, status });
+  drawMove();
+  moveDialog.querySelector(`[data-act="${act}"]:not(:disabled)`)?.focus({ preventScroll: true });
+}
+
+function exportMoveChats() {
+  return moveFileAction('export', async (state) => {
+    const now = new Date();
+    const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+    const { path, chats: count } = await deck.exportChats(state.from, date);
+    return count ? tp('move.export.done', count, { count, path }) : t('move.export.none');
+  });
+}
+
+function importMoveChats() {
+  return moveFileAction('import', async () => {
+    const result = await deck.importChats();
+    if (!result) return '';
+    const done = t('move.import.done', { filename: result.file });
+    return result.skipped ? `${done} ${tp('move.import.skipped', result.skipped, { count: result.skipped })}` : done;
+  });
+}
+
+function moveReview() {
+  const { model } = move;
+  const body = [];
+  if (move.notice) {
+    const notice = node('p', 'err', move.notice);
+    notice.role = 'alert';
+    body.push(notice);
+  }
+  if (model.blockers.length) {
+    const apps = node('ul', 'apps');
+    for (const name of new Set(model.blockers.map((blocker) => blocker.app))) {
+      const row = node('li');
+      const text = node('span');
+      const restartable = model.blockers.every((blocker) => blocker.app !== name || blocker.restartable);
+      text.append(node('b', '', name), node('small', '', t(restartable ? 'move.apps.hint' : 'move.apps.no-reopen')));
+      row.append(text, moveCheckbox('app:' + name, move.approved.has(name), t('move.apps.close'),
+        (on) => (on ? move.approved.add(name) : move.approved.delete(name))));
+      apps.append(row);
+    }
+    const note = node('p', 'note-inline');
+    note.append(icon('info'), node('span', '', t('move.apps.save')));
+    const section = moveSection(t('move.apps.title'), apps,
+      moveCheckbox('reopen', move.reopen, t('move.apps.reopen'), (on) => (move.reopen = on), !move.approved.size), note);
+    if (model.blockers.some((blocker) => !move.approved.has(blocker.app))) {
+      const required = node('p', 'err', t('move.apps.required'));
+      required.role = 'status';
+      section.append(required);
+    }
+    body.push(section);
+  }
+
+  const rewritten = node('div', 'sec');
+  const head = node('div', 'sec__head');
+  head.append(node('h3', 'label', t('move.rewritten')), node('span', 'muted', t('move.rewritten.hint')));
+  rewritten.append(head);
+  if (model.rewrites.length) {
+    const tiles = node('div', 'tiles');
+    for (const rewrite of model.rewrites) {
+      const tile = node('button', 'tile');
+      tile.type = 'button';
+      tile.dataset.tip = [rewrite.note, ...rewrite.files].filter(Boolean).join('\n');
+      const glyph = node('span', 'glyph');
+      glyph.setAttribute('aria-hidden', 'true');
+      glyph.append(node('b', '', rewrite.app.split(/\s+/).map((word) => word[0]).join('').slice(0, 2).toUpperCase()));
+      const count = rewrite.needsClick ? t('move.readded')
+        : rewrite.transcripts != null ? tp('move.transcripts', rewrite.transcripts, { count: rewrite.transcripts })
+        : tp('move.files', rewrite.files.length, { count: rewrite.files.length });
+      tile.append(glyph, node('span', '', rewrite.app), node('small', '', count));
+      tiles.append(tile);
+    }
+    rewritten.append(tiles);
+  } else rewritten.append(node('p', 'muted', t('move.rewritten.none')));
+  body.push(rewritten);
+
+  const chatSection = node('div', 'sec');
+  const chatHead = node('div', 'sec__head');
+  chatHead.append(node('h3', 'label', t('move.chats.title')), node('span', 'muted', t('move.chats.hint')));
+  chatSection.append(chatHead, moveChatRows());
+  body.push(chatSection);
+
+  const notes = node('ul', 'notes');
+  const addNote = (glyph, text, warn) => {
+    const item = node('li', warn ? 'warn' : '');
+    item.append(icon(glyph), node('span', '', text));
+    notes.append(item);
+  };
+  for (const rewrite of model.rewrites.filter((row) => row.needsClick)) {
+    addNote('alert', [t('move.needs-click', { app: rewrite.app }), rewrite.note].filter(Boolean).join(' '), true);
+  }
+  for (const note of model.notes) addNote('alert', `${note.app}: ${[note.why, note.steps].filter(Boolean).join(' ')}`, true);
+  addNote('check', t('move.rules'));
+  body.push(moveSection(t('move.notes'), notes));
+
+  const safety = node('div', 'safety');
+  const safetyText = node('div', '', t('move.safety'));
+  if (model.backup) safetyText.append(node('code', '', model.backup));
+  const safetyActs = node('div', 'safety__acts');
+  const exportButton = moveFileButton('export', t('move.export'), exportMoveChats, 'btn btn--xs');
+  exportButton.dataset.tip = t('move.export.tip');
+  safetyActs.append(exportButton, moveFileButton('import', t('move.import'), importMoveChats, 'btn btn--xs btn--ghost'));
+  safety.append(icon('check'), safetyText, safetyActs);
+  const safetyBox = node('div');
+  safetyBox.append(safety, moveStatus('status-line'));
+  body.push(safetyBox);
+
+  const details = node('details', 'disc');
+  details.open = move.command;
+  details.ontoggle = () => {
+    if (move) move.command = details.open;
+  };
+  const summary = node('summary', '', t('move.command'));
+  summary.prepend(icon('chev'));
+  details.append(summary, node('pre', 'cmd', `projects.py move "${model.from || move.from}" --to "${model.to || move.to}" --json --from-deck`));
+  body.push(details);
+  return body;
+}
+
+function moveWhere() {
+  const from = node('div', 'field');
+  from.append(node('span', 'label', t('move.from')), node('p', 'from-b', move.from));
+  const to = node('div', 'field');
+  const label = node('label', 'label', t('move.to'));
+  label.htmlFor = 'folder-move-to';
+  const box = node('div', 'to');
+  const wrap = node('div', 'to__field');
+  const input = Object.assign(node('input'), { id: 'folder-move-to', type: 'text', value: move.to, spellcheck: false, autocomplete: 'off' });
+  input.setAttribute('aria-describedby', 'folder-move-valid');
+  input.setAttribute('aria-invalid', String(Boolean(move.error)));
+  input.oninput = () => {
+    const state = move;
+    clearTimeout(state.timer);
+    Object.assign(state, { to: cleanPath(input.value), model: null, error: '', loading: true });
+    state.check++;
+    paintMoveCheck();
+    state.timer = setTimeout(() => move === state && checkFolderMove(), 500);
+  };
+  wrap.append(input);
+  box.append(wrap);
+  const message = node('p', 'valid');
+  message.id = 'folder-move-valid';
+  message.role = 'status';
+  message.toggleAttribute('data-bad', Boolean(move.error));
+  message.append(...moveValidity());
+  to.append(label, box, message);
+  const along = node('div', 'tree-wrap');
+  along.append(moveAlong());
+  return [from, to, moveSection(t('move.along'), along)];
+}
+
+function moveProgress() {
+  const list = node('ol', 'steps');
+  for (const [index, key] of move.steps.entries()) {
+    const item = node('li');
+    item.dataset.s = index < move.at ? 'done' : index === move.at ? 'active' : 'pending';
+    item.append(node('i'), t('move.step.' + key));
+    list.append(item);
+  }
+  const meter = node('div', 'meter');
+  meter.role = 'progressbar';
+  meter.setAttribute('aria-label', t('move.progress'));
+  meter.setAttribute('aria-valuemin', '0');
+  meter.setAttribute('aria-valuemax', '100');
+  meter.setAttribute('aria-valuenow', String(Math.round(move.at / move.steps.length * 100)));
+  const fill = node('i');
+  fill.style.transform = `scaleX(${move.at / move.steps.length})`;
+  meter.append(fill);
+  return [list, meter];
+}
+
+function moveFact(term, value) {
+  const row = node('div');
+  row.append(node('dt', '', term), node('dd', '', value));
+  return row;
+}
+
+// The first three rows, and the rest behind a closed "Show all".
+function moveCapped(rows, wrap) {
+  if (rows.length <= 3) return [wrap(rows)];
+  const details = node('details', 'disc');
+  const summary = node('summary', '', t('move.show-all', { count: rows.length }));
+  summary.prepend(icon('chev'));
+  details.append(summary, wrap(rows.slice(3)));
+  return [wrap(rows.slice(0, 3)), details];
+}
+
+function moveMessages(texts, row) {
+  return moveCapped(groupMessages(texts).map(({ text, count }) => row(count > 1 ? `${text} (×${count})` : text)), (rows) => {
+    const list = node('div', 'messages');
+    list.append(...rows);
+    return list;
+  });
+}
+
+function moveList(title, rows) {
+  return moveSection(title, ...moveCapped(rows, (part) => {
+    const list = node('ul', 'restored');
+    for (const [name, value, tip] of part) {
+      const item = node('li');
+      const text = node('span', '', name);
+      if (tip) text.dataset.tip = tip;
+      item.append(icon('check'), text, node('span', 'v', value));
+      list.append(item);
+    }
+    return list;
+  }));
+}
+
+function moveResult() {
+  const failed = move.phase === 'failed';
+  const result = node('div', 'result');
+  const mark = node('span', 'result__mark');
+  if (failed) mark.dataset.tone = 'bad';
+  mark.append(icon(failed ? 'alert' : 'check'));
+  result.append(mark);
+  const body = [result];
+  const facts = node('dl', 'facts');
+  if (failed) {
+    const { outcome } = move;
+    result.append(node('h3', '', outcome.app ? t('move.failed.at', { app: outcome.app }) : t('move.failed.start')));
+    if (outcome.error) result.append(node('p', '', outcome.error));
+    const after = outcome.rolledBack ? 'restored' : 'nothing';
+    result.append(node('p', '', t(outcome.unknown ? 'move.failed.unknown' : move.undo ? `move.failed.undo-${after}` : `move.failed.${after}`)));
+    const acts = node('div', 'warnbox__acts');
+    acts.append(moveFileButton('import', t('move.import'), importMoveChats, 'btn'));
+    body.push(acts, moveStatus('flow__status'));
+    if (outcome.restored.length) {
+      body.push(moveList(t('move.restored.title'), outcome.restored.map((item) => [item.app, t('move.restored'), item.item])));
+    }
+    if (outcome.skipped?.length) body.push(moveSection(t('move.notes'), ...moveMessages(outcome.skipped, (text) => node('p', 'err', text))));
+  } else if (move.phase === 'undone') {
+    result.append(node('h3', '', t('move.undone.title')), node('p', '', t('move.undone.text')));
+    facts.append(moveFact(t('move.now-at'), move.to));
+    body.push(facts);
+  } else {
+    result.append(node('h3', '', t('move.result.title', { name: move.name })));
+    const transcripts = move.model.rewrites.find((row) => row.transcripts)?.transcripts ?? 0;
+    const updated = move.model.rewrites.filter((row) => !row.needsClick).length;
+    const summary = [['move.result.transcripts', transcripts], ['move.result.apps', updated], ['move.result.reopened', move.reopened]]
+      .filter(([, count]) => count).map(([key, count]) => tp(key, count, { count }));
+    if (summary.length) result.append(node('p', '', summary.join(' ')));
+    facts.append(moveFact(t('move.now-at'), move.to));
+    if (move.outcome.backup) facts.append(moveFact(t('move.backups'), move.outcome.backup));
+    body.push(facts);
+    if (move.model.rewrites.length) {
+      body.push(moveList(t('move.apps-list'), move.model.rewrites.map((row) => [row.app, t(row.needsClick ? 'move.readded' : 'move.updated'), row.note])));
+    }
+    const texts = [
+      ...move.model.rewrites.filter((row) => row.needsClick).map((row) => t('move.needs-click', { app: row.app })),
+      ...move.outcome.notes.map((row) => `${row.app}: ${[row.why, row.steps].filter(Boolean).join(' ')}`),
+      ...move.outcome.skipped,
+    ];
+    if (texts.length) body.push(...moveMessages(texts, (text) => {
+      const note = node('p', 'note-inline');
+      note.append(icon('info'), node('span', '', text));
+      return note;
+    }));
+  }
+  if (move.warning) {
+    const warning = node('p', 'err', move.warning);
+    warning.role = 'alert';
+    body.push(warning);
+  }
+  return body;
+}
+
+function moveButton(act, label, handler, className = 'btn btn--ghost', disabled = false) {
+  const button = projectButton(label, handler, className);
+  button.dataset.act = act;
+  button.disabled = disabled;
+  return button;
+}
+
+function moveFooter() {
+  const close = () => moveDialog.close();
+  if (move.phase === 'progress') {
+    const working = node('button', 'btn btn--accent', t('move.working'));
+    working.type = 'button';
+    working.disabled = true;
+    working.setAttribute('aria-busy', 'true');
+    return move.waiting ? [moveButton('stop', t('common.cancel'), () => (move.cancelled = true)), working] : [working];
+  }
+  if (move.phase === 'result') return [moveButton('undo', t('common.undo'), () => startFolderUndo(move.undoable), 'btn'), moveButton('done', t('config.done'), close, 'btn btn--accent')];
+  if (move.phase === 'undone') return [moveButton('done', t('config.done'), close, 'btn btn--accent')];
+  if (move.phase === 'failed') return [moveButton('close', t('common.close'), close), moveButton('retry', t('common.retry'), move.undo ? () => startFolderUndo(move.undo.of) : retryFolderMove, 'btn btn--accent', Boolean(move.filing))];
+  const steps = node('div', 'stepind');
+  steps.setAttribute('aria-label', t('move.step-of', { step: move.step }));
+  for (const [index, key] of ['clean.col.where', 'setup.review.title'].entries()) {
+    if (index) steps.append(node('hr'));
+    const step = node('span');
+    if (move.step === index + 1) step.setAttribute('aria-current', 'step');
+    step.append(node('i', '', String(index + 1)), node('em', '', t(key)));
+    steps.append(step);
+  }
+  if (move.step === 1) {
+    return [steps, moveButton('cancel', t('common.cancel'), close),
+      moveButton('next', t('move.next'), () => {
+        move.step = 2;
+        drawMove(true);
+      }, 'btn btn--accent', !move.model)];
+  }
+  const blocked = !move.model || move.filing || move.model.blockers.some((blocker) => !move.approved.has(blocker.app));
+  const waits = moveChats().some((chat) => chat.busy && move.wait.has(chat.id));
+  const verb = move.rename ? 'rename' : 'move';
+  const label = t(waits ? `move.${verb}-wait` : move.model?.blockers.length ? `move.${verb}-close` : move.rename ? 'common.rename' : 'projects.move');
+  const back = moveButton('back', t('account.back'), () => {
+    Object.assign(move, { step: 1, notice: '' });
+    drawMove(true);
+  });
+  return [steps, back, moveButton('go', label, runFolderMove, 'btn btn--accent', Boolean(blocked))];
+}
+
+function moveTitle() {
+  if (move.phase === 'review') return t(move.rename ? 'move.title.rename' : 'move.title.move', { name: move.name });
+  if (move.phase === 'progress') return t(move.undo ? (move.rename ? 'move.title.undoing-rename' : 'move.title.undoing') : move.rename ? 'move.title.renaming' : 'move.title.moving');
+  if (move.phase === 'failed') return t(move.rename ? 'move.title.rename-failed' : 'move.title.failed');
+  if (move.phase === 'undone') return t(move.rename ? 'move.title.rename-undone' : 'move.title.undone');
+  return t(move.rename ? 'move.title.renamed' : 'move.title.moved');
+}
+
+function drawMove(enter = false) {
+  if (!move) return;
+  const focused = moveDialog.contains(document.activeElement) ? document.activeElement.dataset.act : null;
+  const head = node('header', 'head');
+  const title = node('h2', '', moveTitle());
+  title.id = 'folder-move-title';
+  const x = projectIconButton('x', t('common.close'), () => moveDialog.close(), 'btn btn--icon btn--ghost');
+  x.disabled = move.phase === 'progress';
+  head.append(title, x);
+  const body = node('div', 'body');
+  const view = node('div', enter ? 'view enter' : 'view');
+  view.append(...(move.phase === 'progress' ? moveProgress() : move.phase !== 'review' ? moveResult() : move.step === 1 ? moveWhere() : moveReview()));
+  body.append(view);
+  const foot = node('footer', 'foot');
+  foot.append(...moveFooter());
+  const scroll = enter ? 0 : moveDialog.querySelector('.body')?.scrollTop ?? 0;
+  moveDialog.replaceChildren(head, body, foot);
+  body.scrollTop = scroll;
+  if (enter) {
+    void view.offsetWidth;
+    view.classList.remove('enter');
+    (moveDialog.querySelector('#folder-move-to') ?? foot.querySelector('.btn--accent:not(:disabled)'))?.focus({ preventScroll: true });
+  } else if (focused) {
+    foot.querySelector(`[data-act="${focused}"]:not(:disabled)`)?.focus({ preventScroll: true });
+  }
+}
+
+const movePause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function moveStep(key) {
+  move.at = move.steps.indexOf(key);
+  drawMove();
+}
+
+// Stops every Deck chat running in the folder and remembers it, so it can reopen on either side of the move.
+async function stopMoveChats(stopped) {
+  for (const chat of moveChats()) {
+    deck.kill(chat.id);
+    for (let tries = 0; chats.get(chat.id) === chat && (chat.state === 'starting' || chat.state === 'running'); tries++) {
+      if (tries >= 40) throw t('move.error.chat-close', { name: chat.name });
+      await movePause(200);
+    }
+    stopped.push({ id: chat.id, chain: chat.chain ?? [] });
+    // Its session can still be listed as busy by the plugin for a while; it is not a chat outside Deck.
+    move.own.add(chat.id);
+    await closeChat(chat.id, true);
+  }
+}
+
+async function reopenMoveChats(stopped) {
+  let reopened = 0;
+  for (const { id, chain } of stopped.splice(0)) {
+    try {
+      const [session] = await deck.getAllSessions([id]);
+      if (!session) throw new Error(`no session ${id}`);
+      resumeSession(session, chain);
+      reopened++;
+    } catch (error) {
+      deck.debugLog('move', `${id}: could not reopen: ${error}`);
+      move.warning ||= t('move.error.reopen');
+    }
+  }
+  return reopened;
+}
+
+async function saveFolderMove(from, to, owners) {
+  await deck.recordFolderMove(from, to);
+  for (const owner of owners) {
+    const folder = move.undo ? owner.previous : owner.folder;
+    if (!move.undo && (folder === null || folder === owner.previous)) continue;
+    const item = projectModel.items.get(owner.id);
+    if (item) await setProjectMeta(item, item.name, item.description, folder);
+  }
+}
+
+// An undo is the same run in the other direction, with no review and its own four steps.
+async function runFolderMove() {
+  const undoing = Boolean(move.undo);
+  if (projectBusy || (!undoing && !move.model)) return;
+  projectBusy = true;
+  const stopped = [];
+  const closing = !undoing && move.model.blockers.length > 0;
+  const waits = () => moveChats().some((chat) => chat.busy && move.wait.has(chat.id));
+  Object.assign(move, {
+    phase: 'progress', at: 0, notice: '', warning: '', cancelled: false, reopened: 0, waiting: waits(),
+    status: { text: '', bad: false },
+    steps: undoing ? ['undo-chats', 'undo-restore', 'undo-move', 'undo-reopen']
+      : [waits() && 'wait', 'chats', closing && 'apps', 'run', 'save', 'reopen'].filter(Boolean),
+  });
+  drawMove(true);
+  let ran = false;
+  try {
+    while (waits() && !move.cancelled) await movePause(1000);
+    move.waiting = false;
+    if (move.cancelled) {
+      move.phase = 'review';
+      return;
+    }
+    // Read before anything moves: afterwards a workspace's default folder follows its chats.
+    const owners = move.undo?.owners ?? ownerMoves(projectModel.items.values(), move.from, move.to, move.home);
+    moveStep(undoing ? 'undo-chats' : 'chats');
+    await stopMoveChats(stopped);
+    if (undoing) moveStep('undo-restore');
+    // Fresh pids: stopping the chats ended their processes, and apps may have changed while the review was open.
+    const dry = await deck.moveFolder(move.from, move.to, { dryRun: true });
+    if (dry.error) throw dry.error;
+    const fresh = reviewModel(dry);
+    const plan = closePlan(fresh.blockers, move.approved);
+    if (plan.unapproved.length) {
+      // An undo only closes the apps the user already let the move close.
+      if (undoing) throw t('move.error.undo-apps', { apps: plan.unapproved.join(', ') });
+      await reopenMoveChats(stopped);
+      Object.assign(move, { phase: 'review', step: 2, model: fresh, notice: t('move.apps.new') });
+      return;
+    }
+    move.model = fresh;
+    if (closing) moveStep('apps');
+    moveStep(undoing ? 'undo-move' : 'run');
+    ran = true;
+    const result = await deck.moveFolder(move.from, move.to, { closeApps: plan.pids, reopen: move.reopen && plan.pids.length > 0 });
+    ran = false;
+    move.outcome = { ...runOutcome(result), backup: result.backup ?? '', notes: reviewModel(result).notes };
+    if (!move.outcome.ok) {
+      await reopenMoveChats(stopped);
+      move.phase = 'failed';
+      return;
+    }
+    if (!undoing) move.undoable = {
+      id: move.id, name: move.name, rename: move.rename, home: move.home, from: move.from, to: move.to,
+      owners, approved: [...move.approved],
+    };
+    moveStep(undoing ? 'undo-reopen' : 'save');
+    try {
+      await saveFolderMove(fresh.from || expandHome(move.from, move.home), fresh.to || expandHome(move.to, move.home), owners);
+    } catch (error) {
+      move.warning = t('move.error.deck', { error: String(error) });
+    }
+    if (!undoing) moveStep('reopen');
+    move.reopened = await reopenMoveChats(stopped);
+    move.phase = move.undo ? 'undone' : 'result';
+  } catch (error) {
+    move.outcome = { ...runOutcome({ error: String(error) }), unknown: ran };
+    await reopenMoveChats(stopped);
+    move.phase = 'failed';
+  } finally {
+    projectBusy = false;
+    projectSignature = '';
+    drawMove(true);
+    await refreshAfterProjectChange();
+  }
+}
+
+// Undo starts at once, from the success view or from the undo bar: no review and no second click.
+function startFolderUndo(done) {
+  if (projectBusy || (move && !['result', 'failed'].includes(move.phase))) return offerFolderUndo(done);
+  move = {
+    id: done.id, name: done.name, rename: done.rename, home: done.home, from: done.to, to: done.from,
+    undo: { owners: done.owners, of: done }, phase: 'progress', step: 2, check: 0, loading: false, error: '', model: null,
+    approved: new Set(done.approved), wait: new Set(), own: new Set(), reopen: true,
+    command: false, notice: '', warning: '', filing: null, status: { text: '', bad: false },
+  };
+  if (!moveDialog.open) moveDialog.showModal();
+  runFolderMove();
+}
+
+function offerFolderUndo(done) {
+  projectUndo(t(done.rename ? 'move.bar.renamed' : 'move.bar.moved', { name: done.name }), () => startFolderUndo(done));
+}
+
+async function retryFolderMove() {
+  Object.assign(move, { phase: 'progress', steps: ['check'], at: 0, waiting: false, warning: '' });
+  drawMove(true);
+  const state = move;
+  let error = '';
+  let model = null;
+  try {
+    const result = await deck.moveFolder(state.from, state.to, { dryRun: true });
+    if (result.error) error = result.error;
+    else model = reviewModel(result);
+  } catch (failure) {
+    error = t('move.error.check', { error: String(failure) });
+  }
+  if (move !== state) return;
+  if (error) {
+    Object.assign(move, { phase: 'failed', outcome: runOutcome({ error }) });
+  } else {
+    Object.assign(move, { phase: 'review', step: 2, model, error: '', approved: new Set(model.blockers.map((blocker) => blocker.app)) });
+  }
+  drawMove(true);
+}
+
+moveDialog.addEventListener('cancel', (event) => {
+  if (move?.phase === 'progress') event.preventDefault();
+});
+moveDialog.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && move?.phase === 'progress') event.preventDefault();
+});
+moveDialog.addEventListener('close', () => {
+  if (move?.phase === 'progress') return moveDialog.showModal();
+  clearTimeout(move?.timer);
+  if (move?.phase === 'result' && move.undoable) offerFolderUndo(move.undoable);
+  move = null;
+  moveDialog.replaceChildren();
+  if (projectsVisible()) focusProject(projectSelected);
+});
+
+// A group without a folder of its own works in its parent's: moving that folder would move the parent's work.
+function inheritedFolderDialog(item, from, to) {
+  const facts = node('pre', 'dlg-preview project-path', `${t('move.from')}: ${from}\n${t('move.to')}: ${to}`);
+  openProjectDialog({
+    title: t('move.title.move', { name: item.name }), note: t('move.inherits', { name: item.name }),
+    verb: t('projects.save-folder'), body: [facts],
+    submit: () => () => changeProject(t('projects.folder-updated', { name: item.name }), (step) => {
+      const current = projectModel.items.get(item.id) ?? item;
+      return step(setProjectMeta(current, current.name, current.description, to));
+    }),
+  });
+}
+
+function openFolderMove(node, from, to, { rename }) {
+  const item = node;
+  // The caller may still hold the project form open; this dialog opens once that one has closed.
+  setTimeout(async () => {
+    if (move || moveDialog.open) return;
+    if (item.kind === 'group' && !item.folder) return inheritedFolderDialog(item, from, to);
+    move = {
+      id: item.id, name: item.name, from, to, rename, home: '', phase: 'review', step: 1, check: 0,
+      loading: true, error: '', model: null, approved: new Set(), wait: new Set(), own: new Set(), reopen: true,
+      command: false, notice: '', warning: '', undo: null, filing: null, status: { text: '', bad: false },
+    };
+    const state = move;
+    drawMove();
+    moveDialog.showModal();
+    moveDialog.querySelector('#folder-move-to')?.focus();
+    try {
+      // The Deck sessions folder is <home>/Frugal Deck/Sessions.
+      state.home = cleanPath(await deck.defaultFolder()).split('/').slice(0, -2).join('/');
+    } catch (error) {
+      if (move !== state) return;
+      Object.assign(state, { loading: false, error: t('move.error.check', { error: String(error) }) });
+      return paintMoveCheck();
+    }
+    if (move !== state) return;
+    drawMove();
+    moveDialog.querySelector('#folder-move-to')?.focus();
+    checkFolderMove();
+  });
+}
+
+function projectFolderDialog(item, opener) {
+  const folder = projectFolderOptions(item.kind, projectOwnsFolder(item) ? 'custom' : 'default', item.path,
+    () => effectiveFolder({ ...item, folder: null, chatFolder: null }, projectParentPath(item), projectMainFolder()));
+  folder.wire(openProjectDialog({
+    title: t('projects.change-folder-for', { name: item.name }), note: t('projects.change-folder-hint'),
+    verb: t('projects.review-move'), opener, body: folder.body,
+    submit(form) {
+      if (folder.own() && pathError(folder.input.value)) return projectInvalid(form, 'projects.error.path', folder.input);
+      const stored = folder.own() ? cleanPath(folder.input.value) : null;
+      const to = effectiveFolder({ ...item, folder: stored, chatFolder: null }, projectParentPath(item), projectMainFolder());
+      const result = folderChange(item, item.path, to, stored);
+      if (result === 'move') return () => openFolderMove(item, item.path, to, { rename: false });
+      if (result) return projectInvalid(form, result, folder.own() ? folder.input : null);
+      return () => changeProject(t('projects.folder-updated', { name: item.name }), (step) => step(setProjectMeta(item, item.name, item.description, stored)));
+    },
+  }));
+}
+
+function renameProjectFolderDialog(item, opener) {
+  const from = item.path.replace(/\/$/, '');
+  const cut = from.lastIndexOf('/');
+  const oldName = from.slice(cut + 1);
+  const root = /^(?:[A-Za-z]:|~)?$|^\/\/[^/]+\/[^/]+$/.test(from);
+  const { input, body } = projectDialogField('name', t('projects.folder-name'), oldName);
+  openProjectDialog({
+    title: t('projects.rename-folder'), note: item.path, verb: t('projects.review-rename'), opener, body,
+    submit(form) {
+      const name = input.value.trim();
+      if (folderNameError(name)) return projectInvalid(form, 'projects.error.folder-name', input);
+      if (name === oldName) return projectInvalid(form, 'projects.error.same-name', input);
+      const to = from.slice(0, cut + 1) + name;
+      if (root || pathError(to)) return projectInvalid(form, 'projects.error.path', input);
+      return () => openFolderMove(item, item.path, to, { rename: true });
+    },
+  });
+}
+
+function mainProjectFolderDialog(opener) {
+  if (projectMainFolderState().disabled) return;
+  const key = 'projects.root';
+  const field = projectPathField(projectMainFolder());
+  openProjectDialog({
+    title: t('projects.change-main-folder'), note: t('projects.main-folder-hint'),
+    verb: t('projects.save-folder'), opener, body: [field.line],
+    submit(form) {
+      if (pathError(field.input.value)) return projectInvalid(form, 'projects.error.path', field.input);
+      const value = cleanPath(field.input.value);
+      if (value === projectMainFolder()) return projectInvalid(form, 'projects.error.same-folder', field.input);
+      return async () => {
+        const before = frugalItem(frugalSettingsData, key, 'path')?.value ?? '';
+        if (!await saveFrugalSetting(key, value)) throw frugalState(key, frugalItem(frugalSettingsData, key, 'path')).message;
+        await refreshAfterProjectChange();
+        const undo = async () => {
+          if (!await saveFrugalSetting(key, before)) {
+            projectUndo(t('projects.error.save', { error: frugalState(key, frugalItem(frugalSettingsData, key, 'path')).message }), undo);
+            return;
+          }
+          clearProjectSelection();
+          await refreshAfterProjectChange();
+          projectUndo(t('projects.undone'), null, 4500);
+        };
+        projectUndo(t('projects.main-folder-updated'), undo);
+      };
+    },
+  });
 }
 
 const PERF_SAVE_MS = 400;
@@ -10361,6 +12892,10 @@ function frugalView(key, type, state, draw) {
 function drawFrugalRows() {
   for (const [key, { type, draw }] of frugalViews) draw(frugalItem(frugalSettingsData, key, type));
   drawHandoffAutoHint();
+  if (projectsVisible()) {
+    renderProjectSettings();
+    paintProjectIndex();
+  }
 }
 
 // The plugin's own threshold, or its default while the list is missing or not read yet.
@@ -12793,10 +15328,11 @@ $('sort-scope').onchange = () => {
 };
 $('sort-close').onclick = () => sortDialog.close();
 $('undo-run').onclick = () => {
-  if (undoAction) undoAction();
-  else deck.undoLink();
+  const undo = undoAction;
   undoAction = null;
   $('undo-bar').hidden = true;
+  if (undo) undo();
+  else deck.undoLink();
 };
 $('undo-close').onclick = () => {
   $('undo-bar').hidden = true;
@@ -13852,6 +16388,7 @@ deck.onSessionProgress((progress) => {
   if (!currentIndex?.indexing) return;
   currentIndex.progress = progress;
   drawIndexStatus(currentIndex);
+  if (projectsVisible()) paintProjectIndexState();
 });
 deck.onSessions((index) => {
   if (index.days !== Number(sidebarDays())) return;
