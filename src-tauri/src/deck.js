@@ -266,6 +266,8 @@
     getAllSessions: (ids) => invoke('sessions:all', { ids }),
     recordFolderMove: (from, to) => invoke('record:folder-move', { from, to }),
     moveFolder: (from, to, { dryRun = false, closeApps = [], reopen = false } = {}) => invoke('projects:move', { from, to, dryRun, closeApps, reopen }),
+    exportChats: (from, date) => invoke('chats:export', { from, date }),
+    importChats: () => invoke('chats:import'),
     importSessions: (ids) => invoke('import:sessions', { ids }),
     searchMessages: (query) => invoke('sessions:search', { query }),
     findMessages: (query) => invoke('sessions:find', { query }),

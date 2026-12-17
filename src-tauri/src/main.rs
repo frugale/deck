@@ -5,6 +5,7 @@ mod ai_models;
 mod activity;
 mod archive;
 mod chat;
+mod chats_export;
 #[path = "../../setup/src/consolidation.rs"]
 #[allow(dead_code)]
 mod consolidation;
@@ -265,6 +266,8 @@ fn main() {
             index::sessions_all,
             index::record_folder_move,
             projects_move::projects_move,
+            chats_export::chats_export,
+            chats_export::chats_import,
             index::import_sessions,
             index::sessions_search,
             index::sessions_find,
