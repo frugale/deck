@@ -72,4 +72,9 @@ assert.equal(trustPromptKey(screen('No, exit', '❯ Yes, I trust this folder')),
 assert.notEqual(trustPromptKey(newer), '\r');
 assert.equal(trustPromptKey(newer.with(at(newer, 'Yes, I trust this folder'), 'Yes, I trust this folder and more')), null);
 
+// Cursor drawn as '›' and the guide line ending in its URL.
+const arrow = newer.map((line) => line.replace(/^❯ /, '› ')).with(at(newer, 'asking. Security guide'), 'asking. Security guide: https://code.claude.com/docs/en/security');
+assert.equal(terminalTrustPromptKey(terminal(arrow)), '\x1b[B');
+assert.equal(trustPromptKey(screen('No, exit', '› Yes, I trust this folder')), '\r');
+
 console.log('trust ok');
