@@ -338,6 +338,8 @@ document.addEventListener('click', (event) => {
 });
 
 function showPane(name) {
+  // A pane shorter than the last one would keep its scroll and open under the tab bar.
+  document.querySelector('.rx-side').scrollTop = 0;
   for (const tab of $$('.rail__tab')) tab.setAttribute('aria-selected', String(tab.dataset.p === name));
   for (const pane of $$('.pane')) pane.hidden = pane.dataset.p !== name;
   drawFramePlacement();

@@ -248,14 +248,16 @@
 .lvl { display: inline-grid; grid-template-columns: repeat(4, 3px); grid-template-rows: 12px; align-items: end; gap: 2px; height: 12px; }
 .lvl i { height: 30%; border-radius: 1px; background: var(--color-ok); transition: height 120ms linear; }
 
-.rx-side { display: grid; align-content: start; padding: 0 var(--space-md) var(--space-md) 0; }
+.rx-side { display: grid; align-content: start; padding: 0 var(--space-md) var(--space-md) 0; scroll-padding-block-start: calc(var(--space-md) + var(--size-control) + var(--space-xs) + var(--rule-hair) + var(--space-sm)); }
 
 .rail { display: flex; justify-content: space-between; gap: var(--space-2xs); position: sticky; top: 0; z-index: 1; margin-bottom: var(--space-sm); padding: var(--space-md) 0 var(--space-xs); border-bottom: 1px solid var(--color-rule); background: var(--color-paper); }
 .rail__tab { display: grid; place-items: center; width: var(--size-control); height: var(--size-control); border: 0; border-radius: var(--radius-pill); background: none; color: var(--color-muted); cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
 .rail__tab:hover { background: var(--color-highlight); color: var(--color-ink); }
 .rail__tab[aria-selected="true"] { background: var(--color-accent-soft); color: var(--color-accent); }
 .rail__tab:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
-.pane { display: grid; gap: var(--space-xs); align-content: start; }
+/* app.css styles .pane for split view; Rec's panes stay in the flow under the tab bar. */
+.pane { position: static; display: grid; gap: var(--space-xs); align-content: start; overflow: visible; isolation: auto; border-radius: 0; background: none; }
+.pane::after { content: none; }
 .pane[hidden] { display: none; }
 .pane__title { margin: var(--space-xs) 0 0; padding-inline: var(--space-2xs); color: var(--color-muted); font-size: var(--text-xs); font-weight: 400; }
 .pane__title:first-child { margin-block-start: 0; }
