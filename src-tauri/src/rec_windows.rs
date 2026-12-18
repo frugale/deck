@@ -120,6 +120,7 @@ fn build_window(app: &AppHandle, label: &str) -> Result<WebviewWindow> {
         PermissionKind::Camera | PermissionKind::Microphone => PermissionResponse::Allow,
         _ => PermissionResponse::Default,
     });
+    let builder = match crate::browser_args() { Some(args) => builder.additional_browser_args(&args), None => builder };
 
     if matches!(label, "rec" | "snap") {
         // Deck Snap starts as its launcher and sizes itself to each view (snap.mjs).

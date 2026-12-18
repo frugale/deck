@@ -101,6 +101,13 @@ fn normal_bounds(window: &WebviewWindow) -> Option<Bounds> {
     Some(Bounds { x: position.x.round() as i64, y: position.y.round() as i64, width: size.width.round() as i64, height: size.height.round() as i64, maximized: false })
 }
 
+// WebView2 159 ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS next to the app's own arguments, so test runs (CDP port) pass it
+// here. Every window must use the same arguments, or WebView2 refuses to create the later ones.
+pub(crate) fn browser_args() -> Option<String> {
+    std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").ok()
+        .map(|extra| format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection {extra}"))
+}
+
 fn main() {
     let args: Vec<String> = std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()).collect();
     if args.get(1).is_some_and(|arg| arg == elevated::FLAG) {
@@ -149,10 +156,7 @@ fn main() {
                 Some(b) => builder.position(b.x as f64, b.y as f64),
                 None => builder.center(),
             };
-            // WebView2 159 ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS next to the app's own arguments, so test runs (CDP port) pass it here.
-            if let Ok(extra) = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
-                builder = builder.additional_browser_args(&format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection {extra}"));
-            }
+            if let Some(args) = browser_args() { builder = builder.additional_browser_args(&args); }
             let window = builder
                 .title("Frugal Deck")
                 .inner_size(saved.map_or(1200.0, |b| b.width as f64), saved.map_or(800.0, |b| b.height as f64))
