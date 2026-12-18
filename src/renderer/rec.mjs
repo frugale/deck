@@ -25,7 +25,7 @@ addEventListener('storage', (event) => {
 // recorder_start's options under the names the old record dialog saved in 'recorderOptions', then what only Deck Rec uses.
 const DEFAULTS = {
   kind: 'monitor', monitor: 0, hwnd: null, rect: null,
-  mic: true, micDevice: null, micGain: 1, system: true, app: null, systemGain: 1,
+  mic: true, micDevice: null, micGain: 1, system: true, systemDevice: 'all', app: null, systemGain: 1,
   fps: 60, height: 1080, clicks: true, zoom: false, game: false, cursor: true, noise: false, gate: false, tracks: false,
   mode: 'full', pin: false, ratio: 'free', transcribe: true, engine: null, language: 'auto', sendTo: 'ask', countdown: 3,
   frame: { style: 'corners', color: 'rec', image: null, tag: true, placements: {} },
@@ -165,6 +165,9 @@ function draw() {
     mute.dataset.tip = t(muted ? 'rec.unmute' : 'rec.mute');
   }
   pick($('app'), s.app);
+  pick($('system-device'), s.systemDevice);
+  // One app's output is recorded on its own, whatever the outputs.
+  $('system-device').disabled = s.app !== null;
   pick($('mic-device'), s.micDevice);
   for (const [id, gain] of [['system-gain', s.systemGain], ['mic-gain', s.micGain]]) {
     $(id).value = Math.round(gain * 100);
@@ -270,7 +273,7 @@ async function checkLocal() {
 
 // What each control sets, as a path into the settings.
 const FIELDS = {
-  window: 'hwnd', ratio: 'ratio', 'camera-source': 'camera.device', 'camera-device': 'camera.device', app: 'app', 'mic-device': 'micDevice',
+  window: 'hwnd', ratio: 'ratio', 'camera-source': 'camera.device', 'camera-device': 'camera.device', app: 'app', 'mic-device': 'micDevice', 'system-device': 'systemDevice',
   'system-gain': 'systemGain', 'mic-gain': 'micGain', noise: 'noise', gate: 'gate', tracks: 'tracks', 'cam-on': 'camera.on', 'frame-tag': 'frame.tag',
   'bar-show': 'bar.show', 'bar-video': 'bar.inVideo', 'bar-shrink': 'bar.shrink', 'bar-draw-camera': 'bar.drawOverCamera', quality: 'height', cursor: 'cursor', clicks: 'clicks',
   zoom: 'zoom', game: 'game', transcribe: 'transcribe', engine: 'engine', language: 'language', 'send-to': 'sendTo',
@@ -548,7 +551,7 @@ async function loadSources() {
     return draw();
   }
   sources = result;
-  const { monitors, windows, mics } = result;
+  const { monitors, windows, mics, outputs } = result;
   const select = $('window');
   select.replaceChildren(...(windows.length ? windows.map((window) => new Option(`${window.title} · ${window.process}`, window.hwnd)) : [new Option(t('recorder.window.empty'), '')]));
   select.disabled = !windows.length;
@@ -558,10 +561,12 @@ async function loadSources() {
   }
   $('app').replaceChildren($('app').options[0], ...[...apps].map(([pid, name]) => new Option(name, pid)));
   $('mic-device').replaceChildren($('mic-device').options[0], ...mics.map((mic) => new Option(mic.name, mic.id)));
+  $('system-device').replaceChildren(...[...$('system-device').options].slice(0, 2), ...outputs.map((output) => new Option(output.name, output.id)));
   if (!monitors[s.monitor]) Object.assign(s, { monitor: 0, rect: null });
   if (!windows.some((window) => window.hwnd === s.hwnd)) s.hwnd = windows[0]?.hwnd ?? null;
   if (s.app !== null && !apps.has(s.app)) s.app = null;
   if (s.micDevice && !mics.some((mic) => mic.id === s.micDevice)) s.micDevice = null;
+  if (!['all', 'default'].includes(s.systemDevice) && !outputs.some((output) => output.id === s.systemDevice)) s.systemDevice = 'all';
   drawMap(monitors);
   draw();
   syncLive();
@@ -695,7 +700,7 @@ async function syncCamera() {
 // Meters: a level monitor runs while the window shows the Record tab and nothing records; a recording sends its own levels.
 let metering = 'null';
 function syncMeters() {
-  const options = active() && !recording() ? { mic: s.mic, micDevice: s.micDevice, micGain: s.micGain, system: s.system, app: s.app, systemGain: s.systemGain } : null;
+  const options = active() && !recording() ? { mic: s.mic, micDevice: s.micDevice, micGain: s.micGain, system: s.system, systemDevice: s.systemDevice, app: s.app, systemGain: s.systemGain } : null;
   const key = JSON.stringify(options);
   if (key === metering) return;
   metering = key;
@@ -1076,7 +1081,7 @@ const hideCam = () => {
 function recordOptions() {
   // "Original" asks for the largest size: the recorder only halves a source taller than it.
   const options = {
-    kind: s.kind, mic: s.mic, micDevice: s.micDevice, micGain: s.micGain, system: s.system, app: s.app, systemGain: s.systemGain,
+    kind: s.kind, mic: s.mic, micDevice: s.micDevice, micGain: s.micGain, system: s.system, systemDevice: s.systemDevice, app: s.app, systemGain: s.systemGain,
     fps: s.fps, height: s.height || 2160, clicks: s.clicks, zoom: s.zoom, game: s.game, cursor: s.cursor, noise: s.noise, gate: s.gate, tracks: s.tracks,
   };
   if (s.kind === 'window') options.hwnd = s.hwnd;

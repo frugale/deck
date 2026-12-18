@@ -291,6 +291,7 @@
 .ch + .ch { padding-block-start: var(--space-xs); border-block-start: var(--rule-hair) solid var(--color-rule); }
 .ch__head { display: flex; align-items: center; gap: var(--space-xs); font-size: var(--text-sm); }
 .ch__head > .icon { display: none; }
+.ch__out { display: flex; }
 .ch__src > button, .ch__src selectedcontent { white-space: nowrap; }
 .ch__name { flex: none; }
 .ch__src { flex: 1; min-width: 0; min-height: var(--size-control-xs); font-size: var(--text-xs); }

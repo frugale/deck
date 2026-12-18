@@ -134,6 +134,7 @@
         <div class="mix">
           <div class="ch" data-ch="system">
             <div class="ch__head"><svg class="icon icon--sm" aria-hidden="true"><use href="#r-speaker"/></svg><span class="ch__name" data-i18n="rec.system">System</span><select id="app" class="ch__src" aria-label="System: source" data-i18n-aria-label="rec.system.source"><option value="" data-i18n="recorder.audio.app.all">All apps</option></select><button class="btn btn--icon btn--ghost ch__mute" type="button" aria-pressed="false" aria-label="Mute system" data-tip="Mute" data-i18n-aria-label="rec.mute.system" data-i18n-tip="rec.mute"><svg class="icon icon--sm" aria-hidden="true"><use href="#r-speaker"/></svg></button></div>
+            <div class="ch__out"><select id="system-device" class="ch__src" aria-label="System: output device" data-i18n-aria-label="rec.system.output"><option value="all" data-i18n="recorder.audio.out.all">All outputs</option><option value="default" data-i18n="recorder.audio.out.default">Default output</option></select></div>
             <div class="ch__fader"><div class="ch__track"><div class="vu"></div><input id="system-gain" class="fader" type="range" min="0" max="200" value="100" aria-label="Volume: system" data-i18n-aria-label="rec.volume.system"></div><output class="ch__val" for="system-gain">100%</output></div>
           </div>
           <div class="ch" data-ch="mic">

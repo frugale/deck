@@ -414,12 +414,28 @@ pub(crate) enum Source {
     Region(usize, [u32; 4]),
 }
 
+// What the System channel records: every output mixed, the default output, or one output by id. One app's output ignores it.
+#[derive(Clone, Debug, Default, PartialEq)]
+enum Output {
+    #[default]
+    All,
+    Default,
+    Device(String),
+}
+
+impl Output {
+    fn device(&self) -> Option<String> {
+        match self { Self::Device(id) => Some(id.clone()), _ => None }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 struct Options {
     source: Source,
     mic: bool,
     mic_device: Option<String>,
     system: bool,
+    output: Output,
     fps: u32,
     height: u32,
     clicks: bool,
@@ -439,6 +455,7 @@ struct Audio {
     mic: bool,
     mic_device: Option<String>,
     system: bool,
+    output: Output,
     app: Option<u32>,
     mic_gain: f32,
     system_gain: f32,
@@ -460,7 +477,14 @@ fn parse_audio(options: &Value, mic: bool, system: bool) -> Result<Audio> {
         Value::String(id) if !id.is_empty() => Some(id.clone()),
         _ => return Err(invalid()),
     };
-    Ok(Audio { mic, mic_device, system, app: app.filter(|_| system), mic_gain, system_gain })
+    let output = match &options["systemDevice"] {
+        Value::Null => Output::All,
+        Value::String(id) if id == "all" => Output::All,
+        Value::String(id) if id == "default" => Output::Default,
+        Value::String(id) if !id.is_empty() => Output::Device(id.clone()),
+        _ => return Err(invalid()),
+    };
+    Ok(Audio { mic, mic_device, system, output, app: app.filter(|_| system), mic_gain, system_gain })
 }
 
 fn parse_options(options: &Value, monitors: &[(u32, u32)], window_exists: impl Fn(isize) -> bool) -> Result<Options> {
@@ -469,9 +493,9 @@ fn parse_options(options: &Value, monitors: &[(u32, u32)], window_exists: impl F
     let (Some(mic), Some(system)) = (options["mic"].as_bool(), options["system"].as_bool()) else { return Err(invalid()) };
     let (clicks, zoom, noise, tracks) = (flag(options, "clicks")?, flag(options, "zoom")?, flag(options, "noise")?, flag(options, "tracks")?);
     let cursor = match &options["cursor"] { Value::Null => true, Value::Bool(on) => *on, _ => return Err(invalid()) };
-    let Audio { app, mic_gain, system_gain, mic_device, .. } = parse_audio(options, mic, system)?;
+    let Audio { app, mic_gain, system_gain, mic_device, output, .. } = parse_audio(options, mic, system)?;
     let source = parse_source(options, monitors, window_exists)?;
-    Ok(Options { source, mic, mic_device, system, fps, height, clicks: clicks && !game, zoom: zoom && !game, game, app, mic_gain, system_gain, cursor, noise, tracks })
+    Ok(Options { source, mic, mic_device, system, output, fps, height, clicks: clicks && !game, zoom: zoom && !game, game, app, mic_gain, system_gain, cursor, noise, tracks })
 }
 
 fn flag(options: &Value, key: &str) -> Result<bool> {
@@ -1059,10 +1083,108 @@ fn app_loopback(pid: u32) -> std::result::Result<wasapi::AudioClient, wasapi::Wa
     Ok(client)
 }
 
-// The microphone, the default output in loopback, or one app's output, as 48 kHz stereo f32.
-fn record_audio(stop: &AtomicBool, queue: &Queue, device: Option<String>, loopback: bool, app: Option<u32>) {
+// The sum of the buffers sample by sample, clamped to -1..1; the longest one sets the length.
+fn mix_outputs(buffers: &[Vec<f32>]) -> Vec<f32> {
+    let mut mixed = vec![0.0f32; buffers.iter().map(Vec::len).max().unwrap_or(0)];
+    for buffer in buffers {
+        for (out, sample) in mixed.iter_mut().zip(buffer) { *out += sample; }
+    }
+    mixed.iter_mut().for_each(|sample| *sample = sample.clamp(-1.0, 1.0));
+    mixed
+}
+
+// The next `due` samples of every FIFO summed and clamped. A FIFO that holds less contributes silence for the rest;
+// one that holds more than `due` plus 200 ms loses its oldest samples first, so the latency cannot grow.
+fn mix_fifos(fifos: &mut [VecDeque<f32>], due: usize) -> Vec<f32> {
+    let keep = due + RATE as usize / 5 * 2;
+    let mut buffers = vec![vec![0.0f32; due]];
+    for fifo in fifos.iter_mut() {
+        let excess = fifo.len().saturating_sub(keep);
+        fifo.drain(..excess);
+        let take = fifo.len().min(due);
+        let mut buffer: Vec<f32> = fifo.drain(..take).collect();
+        buffer.resize(due, 0.0);
+        buffers.push(buffer);
+    }
+    mix_outputs(&buffers)
+}
+
+// One output's loopback stream inside the all-outputs mix.
+struct Tap {
+    id: String,
+    client: wasapi::AudioClient,
+    capture: wasapi::AudioCaptureClient,
+    bytes: VecDeque<u8>,
+    fifo: VecDeque<f32>,
+}
+
+impl Tap {
+    fn open(device: &wasapi::Device) -> std::result::Result<Self, wasapi::WasapiError> {
+        let id = device.get_id()?;
+        let mut client = device.get_iaudioclient()?;
+        client.initialize_client(&format(), wasapi::Direction::Capture, wasapi::StreamMode::PollingShared { autoconvert: true, buffer_duration_hns: 2_000_000 }, None)?;
+        let capture = client.get_audiocaptureclient()?;
+        client.start_stream()?;
+        Ok(Self { id, client, capture, bytes: VecDeque::new(), fifo: VecDeque::new() })
+    }
+
+    // Moves what the output played since the last call into its FIFO; an error once the output is gone.
+    fn read(&mut self) -> std::result::Result<(), wasapi::WasapiError> {
+        self.capture.read_from_device_to_deque(&mut self.bytes)?;
+        let whole = self.bytes.len() / 4 * 4;
+        let bytes: Vec<u8> = self.bytes.drain(..whole).collect();
+        self.fifo.extend(bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])));
+        Ok(())
+    }
+}
+
+// Every active output in loopback, mixed into one stream paced by the wall clock: a silent output delivers nothing,
+// so each poll takes exactly the samples due from every output's FIFO and pads the missing ones with silence.
+// An output that fails to open or goes away is dropped without stopping the rest; outputs that appear later join at the next scan.
+fn record_outputs(stop: &AtomicBool, queue: &Queue) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let enumerator = wasapi::DeviceEnumerator::new()?;
+    let (mut taps, mut failed): (Vec<Tap>, Vec<String>) = (Vec::new(), Vec::new());
+    let mut scanned: Option<Instant> = None;
+    let (start, mut emitted) = (Instant::now(), 0usize);
+    while !stop.load(Ordering::Relaxed) {
+        if scanned.is_none_or(|at| at.elapsed() >= Duration::from_secs(2)) {
+            scanned = Some(Instant::now());
+            if let Ok(devices) = enumerator.get_device_collection(wasapi::Direction::Render) {
+                for device in &devices {
+                    let Ok(device) = device else { continue };
+                    let Ok(id) = device.get_id() else { continue };
+                    if taps.iter().any(|tap| tap.id == id) || failed.contains(&id) { continue; }
+                    match Tap::open(&device) {
+                        Ok(tap) => taps.push(tap),
+                        Err(error) => { crate::debug_log!("recorder", "Output {id} skipped: {error}"); failed.push(id); }
+                    }
+                }
+            }
+        }
+        thread::sleep(Duration::from_millis(10));
+        taps.retain_mut(|tap| match tap.read() {
+            Ok(()) => true,
+            Err(error) => { crate::debug_log!("recorder", "Output {} dropped: {error}", tap.id); false }
+        });
+        // 50 ms behind the clock, so a packet that lands a little late is still in its FIFO and leaves no gap.
+        let due = ((start.elapsed().saturating_sub(Duration::from_millis(50)).as_millis() as u64 * RATE / 1000) as usize * 2).saturating_sub(emitted);
+        let due = due - due % 2;
+        if due == 0 { continue; }
+        let mut fifos: Vec<VecDeque<f32>> = taps.iter_mut().map(|tap| std::mem::take(&mut tap.fifo)).collect();
+        let mixed = mix_fifos(&mut fifos, due);
+        for (tap, fifo) in taps.iter_mut().zip(fifos) { tap.fifo = fifo; }
+        queue.lock().unwrap().extend(mixed);
+        emitted += due;
+    }
+    for tap in &taps { let _ = tap.client.stop_stream(); }
+    Ok(())
+}
+
+// The microphone, the default output in loopback, every output mixed (`all`), or one app's output, as 48 kHz stereo f32.
+fn record_audio(stop: &AtomicBool, queue: &Queue, device: Option<String>, loopback: bool, app: Option<u32>, all: bool) {
     let result = (|| -> std::result::Result<(), Box<dyn std::error::Error>> {
         wasapi::initialize_mta().ok()?;
+        if all && app.is_none() { return record_outputs(stop, queue); }
         let (client, event) = match app {
             Some(pid) => { let client = app_loopback(pid)?; let event = client.set_get_eventhandle()?; (client, Some(event)) }
             None => {
@@ -1573,6 +1695,7 @@ fn monitor(app: AppHandle, options: Option<Value>) -> Result<Value> {
     let audio = parse_audio(&options, flag("mic"), flag("system"))?;
     if session.is_some() { return Ok(json!({"ok": true, "monitoring": false})); }
     if let Some(id) = &audio.mic_device { wasapi::DeviceEnumerator::new().and_then(|e| e.get_device(id)).map_err(text)?; }
+    if let Some(id) = audio.output.device().filter(|_| audio.system && audio.app.is_none()) { wasapi::DeviceEnumerator::new().and_then(|e| e.get_device(&id)).map_err(text)?; }
     if let Some(pid) = audio.app { app_loopback(pid).map_err(text)?; }
     let meter = Arc::new(Meter::default());
     let (mut threads, mut sources) = (Vec::new(), Vec::new());
@@ -1580,8 +1703,9 @@ fn monitor(app: AppHandle, options: Option<Value>) -> Result<Value> {
         if !on { continue; }
         let queue = Queue::default();
         sources.push((usize::from(!is_mic), gain, queue.clone()));
-        let (meter, device, app) = (meter.clone(), audio.mic_device.clone().filter(|_| is_mic), audio.app.filter(|_| !is_mic));
-        threads.push(thread::spawn(move || record_audio(&meter.stop, &queue, device, !is_mic, app)));
+        let (device, all) = if is_mic { (audio.mic_device.clone(), false) } else { (audio.output.device(), audio.output == Output::All) };
+        let (meter, app) = (meter.clone(), audio.app.filter(|_| !is_mic));
+        threads.push(thread::spawn(move || record_audio(&meter.stop, &queue, device, !is_mic, app, all)));
     }
     let drain = meter.clone();
     threads.push(thread::spawn(move || while !drain.stop.load(Ordering::Relaxed) {
@@ -1762,8 +1886,9 @@ fn launch(app: AppHandle, options: &Options, monitors: &[Monitor], folder: &Path
             if !on { continue; }
             let queue = Queue::default();
             sources.push((is_mic, gain, queue.clone()));
-            let (shared, device, app) = (shared.clone(), options.mic_device.clone().filter(|_| is_mic), options.app.filter(|_| !is_mic));
-            threads.push(thread::spawn(move || record_audio(&shared.stop, &queue, device, !is_mic, app)));
+            let (device, all) = if is_mic { (options.mic_device.clone(), false) } else { (options.output.device(), options.output == Output::All) };
+            let (shared, app) = (shared.clone(), options.app.filter(|_| !is_mic));
+            threads.push(thread::spawn(move || record_audio(&shared.stop, &queue, device, !is_mic, app, all)));
         }
         let (shared, noise, gate) = (shared.clone(), options.mic && options.noise, options.mic && gate);
         threads.push(thread::spawn(move || mix(&shared, sources, wavs, noise, gate)));
@@ -1837,6 +1962,7 @@ fn start(app: AppHandle, options: &Value) -> Result<Value> {
     let options = parse_options(options, &sizes, window_exists)?;
     stop_monitor();
     if let Some(id) = &options.mic_device { wasapi::DeviceEnumerator::new().and_then(|e| e.get_device(id)).map_err(text)?; }
+    if let Some(id) = options.output.device().filter(|_| options.system && options.app.is_none()) { wasapi::DeviceEnumerator::new().and_then(|e| e.get_device(&id)).map_err(text)?; }
     // The client is not Send: tried here to fail early, opened again on the audio thread.
     if let Some(pid) = options.app { app_loopback(pid).map_err(text)?; }
     let (kind, crop, size) = match options.source {
@@ -2062,12 +2188,14 @@ pub async fn recorder_sources(app: AppHandle) -> Value {
             let pid = w.process_id().ok().filter(|&pid| pid != own)?;
             Some(json!({"hwnd": w.as_raw_hwnd() as isize, "title": title, "process": w.process_name().unwrap_or_default(), "pid": pid}))
         }).collect();
-        let devices = wasapi::DeviceEnumerator::new().and_then(|e| e.get_device_collection(wasapi::Direction::Capture)).map_err(text)?;
-        let mics: Vec<Value> = (&devices).into_iter().filter_map(|d| {
-            let d = d.ok()?;
-            Some(json!({"id": d.get_id().ok()?, "name": d.get_friendlyname().unwrap_or_default()}))
-        }).collect();
-        Ok(json!({"monitors": monitors, "windows": windows, "mics": mics}))
+        let endpoints = |direction: wasapi::Direction| -> Result<Vec<Value>> {
+            let devices = wasapi::DeviceEnumerator::new().and_then(|e| e.get_device_collection(direction)).map_err(text)?;
+            Ok((&devices).into_iter().filter_map(|d| {
+                let d = d.ok()?;
+                Some(json!({"id": d.get_id().ok()?, "name": d.get_friendlyname().unwrap_or_default()}))
+            }).collect())
+        };
+        Ok(json!({"monitors": monitors, "windows": windows, "mics": endpoints(wasapi::Direction::Capture)?, "outputs": endpoints(wasapi::Direction::Render)?}))
     }).await
 }
 
@@ -2572,11 +2700,48 @@ mod tests {
     }
 
     #[test]
+    fn mixing_outputs() {
+        // Buffers of different lengths add where they overlap; the longer one's tail stays as it is.
+        assert_eq!(mix_outputs(&[vec![0.25, 0.5, 0.125], vec![0.25, -0.25]]), vec![0.5, 0.25, 0.125]);
+        // The sum is clamped to -1..1.
+        assert_eq!(mix_outputs(&[vec![0.75, -0.75, 0.5], vec![0.5, -0.5, 0.25]]), vec![1.0, -1.0, 0.75]);
+        // An empty source changes nothing, and nothing at all gives nothing.
+        assert_eq!(mix_outputs(&[vec![0.5, -0.5], vec![]]), vec![0.5, -0.5]);
+        assert_eq!(mix_outputs(&[vec![], vec![]]), Vec::<f32>::new());
+        assert_eq!(mix_outputs(&[]), Vec::<f32>::new());
+    }
+
+    #[test]
+    fn mixing_fifos() {
+        let fifo = |samples: &[f32]| samples.iter().copied().collect::<VecDeque<f32>>();
+        // Each FIFO gives `due` samples; a short one is padded with silence and a long one keeps its remainder.
+        let mut fifos = [fifo(&[0.25, 0.5, 0.125, 0.0]), fifo(&[0.25, -0.25])];
+        assert_eq!(mix_fifos(&mut fifos, 4), vec![0.5, 0.25, 0.125, 0.0]);
+        assert!(fifos[1].is_empty());
+        let mut fifos = [fifo(&[0.5, 0.5, 0.25, 0.25, 0.125, 0.125]), fifo(&[])];
+        assert_eq!(mix_fifos(&mut fifos, 4), vec![0.5, 0.5, 0.25, 0.25]);
+        assert_eq!(fifos[0], fifo(&[0.125, 0.125]));
+        // A silent output contributes zeros, and no output at all still gives `due` samples of silence.
+        assert_eq!(mix_fifos(&mut [fifo(&[])], 4), vec![0.0; 4]);
+        assert_eq!(mix_fifos(&mut [], 4), vec![0.0; 4]);
+        assert_eq!(mix_fifos(&mut [fifo(&[0.5])], 0), Vec::<f32>::new());
+        // The sum is clamped to -1..1.
+        assert_eq!(mix_fifos(&mut [fifo(&[0.75, -0.75]), fifo(&[0.5, -0.5])], 2), vec![1.0, -1.0]);
+        // Beyond `due` plus 200 ms the oldest samples are dropped, so the latency cannot grow.
+        let keep = 4 + RATE as usize / 5 * 2;
+        let mut fifos = [(0..keep + 3).map(|i| i as f32).collect::<VecDeque<f32>>()];
+        let mixed = mix_fifos(&mut fifos, 4);
+        assert_eq!(mixed, vec![3.0f32, 4.0, 5.0, 6.0].iter().map(|v| v.clamp(-1.0, 1.0)).collect::<Vec<_>>());
+        assert_eq!(fifos[0].len(), keep - 4);
+        assert_eq!(fifos[0].front().copied(), Some(7.0));
+    }
+
+    #[test]
     fn options_validation() {
         let monitors = [(1920, 1080), (2560, 1440)];
         let ok = |options: Value| parse_options(&options, &monitors, |hwnd| hwnd == 42);
         let base = json!({"kind": "monitor", "monitor": 1, "mic": true, "micDevice": null, "system": false, "fps": 60, "height": 1080});
-        assert_eq!(ok(base.clone()).unwrap(), Options { source: Source::Monitor(1), mic: true, mic_device: None, system: false, fps: 60, height: 1080,
+        assert_eq!(ok(base.clone()).unwrap(), Options { source: Source::Monitor(1), mic: true, mic_device: None, system: false, output: Output::All, fps: 60, height: 1080,
             clicks: false, zoom: false, game: false, app: None, mic_gain: 1.0, system_gain: 1.0, cursor: true, noise: false, tracks: false });
         let with = |key: &str, value: Value| { let mut o = base.clone(); o[key] = value; ok(o) };
         assert!(!with("cursor", json!(false)).unwrap().cursor);
@@ -2584,10 +2749,13 @@ mod tests {
         assert!(with("noise", json!(true)).unwrap().noise);
         assert!(with("tracks", json!(true)).unwrap().tracks);
         assert_eq!(with("micDevice", json!("{0.0.1}")).unwrap().mic_device.as_deref(), Some("{0.0.1}"));
+        for (value, output) in [(json!(null), Output::All), (json!("all"), Output::All), (json!("default"), Output::Default), (json!("{0.0.0}.{1}"), Output::Device("{0.0.0}.{1}".into()))] {
+            assert_eq!(with("systemDevice", value).unwrap().output, output);
+        }
         for height in [720, 1440, 2160] { assert_eq!(with("height", json!(height)).unwrap().height, height); }
         assert!(with("clicks", json!(true)).unwrap().clicks);
         assert!(with("zoom", json!(true)).unwrap().zoom);
-        for (key, value) in [("fps", json!(24)), ("height", json!(480)), ("kind", json!("tab")), ("mic", json!("yes")), ("micDevice", json!(3)), ("monitor", json!(-1)),
+        for (key, value) in [("fps", json!(24)), ("height", json!(480)), ("kind", json!("tab")), ("mic", json!("yes")), ("micDevice", json!(3)), ("systemDevice", json!(3)), ("systemDevice", json!("")), ("monitor", json!(-1)),
             ("clicks", json!("yes")), ("zoom", json!(1)), ("cursor", json!("no")), ("noise", json!(1)), ("tracks", json!("yes")), ("game", json!("on")), ("app", json!(0)), ("app", json!(-4)), ("app", json!("12")), ("app", json!(1u64 << 33))] {
             assert_eq!(with(key, value).unwrap_err(), "Invalid request.", "{key}");
         }
