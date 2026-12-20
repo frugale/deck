@@ -400,3 +400,17 @@
 .lib .empty--center .tile { width: var(--size-control); height: var(--size-control); margin-block-end: var(--space-xs); border-radius: var(--radius-sm); }
 .empty__title { margin: 0; color: var(--color-ink); font-size: var(--text-md); font-weight: 500; }
 .empty__text { max-width: 22rem; margin: 0 0 var(--space-xs); color: var(--color-muted); }
+
+/* ---------- v3: the floating bar ---------- */
+.mini__time { font-family: inherit; }
+.mini__time b { color: var(--color-rec); font-weight: 500; }
+.mini__time i { width: 8px; height: 8px; box-shadow: none; }
+.mini__aud[aria-pressed="true"] { background: none; }
+.mini__stop .icon, #mini [data-keep] .icon use[href="#i-square"] { fill: currentColor; }
+
+/* ---------- v3: Recording ready card ---------- */
+.done { grid-template-columns: 13rem minmax(0, 1fr); gap: var(--space-sm) var(--space-md); width: min(40rem, 100%); padding: var(--space-sm); }
+.done__body { gap: var(--space-xs); align-self: center; }
+.done h3 { font-size: var(--text-md); }
+.done > :is(.done__acts, .done__meta) { grid-column: 1 / -1; }
+.done__acts { margin-block-start: 0; }

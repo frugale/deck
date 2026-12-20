@@ -131,7 +131,7 @@ function drawNotes(notes) {
   $('notes').replaceChildren(...notes.map((note) => {
     const row = document.createElement('div');
     row.className = 'note';
-    row.innerHTML = '<b></b><span></span><button class="btn btn--icon btn--ghost note__x" type="button"><svg class="icon icon--sm"><use href="#r-x"/></svg></button>';
+    row.innerHTML = '<b></b><span></span><button class="btn btn--icon btn--ghost note__x" type="button"><svg class="icon icon--sm"><use href="#i-x"/></svg></button>';
     row.querySelector('b').textContent = clock(note.ms);
     row.querySelector('span').textContent = note.text;
     const remove = row.querySelector('button');
@@ -148,7 +148,7 @@ function drawBar() {
   mini.toggleAttribute('data-paused', paused);
   mini.toggleAttribute('data-collapsed', Boolean(session.collapsed));
   const pause = $('pause');
-  pause.querySelector('use').setAttribute('href', paused ? '#r-play' : '#r-pause');
+  pause.querySelector('use').setAttribute('href', paused ? '#i-play' : '#i-pause');
   pause.setAttribute('aria-label', t(paused ? 'rec.bar.resume' : 'rec.bar.pause'));
   pause.dataset.tip = t(paused ? 'rec.bar.resume.tip' : 'rec.bar.pause');
   for (const button of document.querySelectorAll('[data-mute]')) {
@@ -161,7 +161,7 @@ function drawBar() {
   $('pen').setAttribute('aria-pressed', Boolean(session.pen));
   $('spot').setAttribute('aria-pressed', Boolean(session.spot));
   const collapse = $('collapse');
-  collapse.querySelector('use').setAttribute('href', session.collapsed ? '#r-expand' : '#r-collapse');
+  collapse.querySelector('use').setAttribute('href', session.collapsed ? '#i-chevron-up' : '#i-minimize-2');
   collapse.dataset.tip = t(session.collapsed ? 'rec.bar.expand.tip' : 'rec.bar.collapse.tip');
   $('sub').hidden = !session.pen;
   for (const swatch of document.querySelectorAll('[data-color]')) swatch.setAttribute('aria-pressed', swatch.dataset.color === session.penColor);
