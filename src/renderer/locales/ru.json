@@ -3133,5 +3133,22 @@
   "settings.about.accounts": "Что Deck использует для ваших чатов, делегированной работы и собственных функций ИИ.",
   "settings.about.extensions": "Плагин может принести навыки, команды и собственные серверы MCP. Выключенный плагин не загружается ни в чатах, ни в делегированной работе.",
   "settings.about.system": "Конфиденциальность, сохранённые сеансы, производительность и обновления.",
-  "settings.about.debug": "Журнал Deck и то, что выполняется сейчас."
+  "settings.about.debug": "Журнал Deck и то, что выполняется сейчас.",
+  "settings.chats.model.label": "Модель по умолчанию",
+  "settings.chats.model.hint": "С ней начинается новый чат. Её можно сменить в самом чате.",
+  "settings.chats.model.default": "По умолчанию в Claude Code",
+  "settings.chats.effort.label": "Усилие по умолчанию",
+  "settings.chats.effort.hint": "Чем больше усилие, тем дольше модель думает перед ответом.",
+  "settings.tasks.title": "Задачи",
+  "settings.tasks.display.label": "Вид задач",
+  "settings.tasks.display.hint": "Выберите, сколько подробностей показывать для каждой задачи.",
+  "settings.tasks.display.one": "Одна строка",
+  "settings.tasks.display.two": "Две строки",
+  "settings.tasks.display.preview": "Предпросмотр вида задач",
+  "settings.tasks.sample.review": "Проверить миграцию",
+  "settings.tasks.sample.routes": "Проверить новые маршруты",
+  "settings.terminal.title": "Терминал",
+  "settings.terminal.history.label": "Вид истории терминала",
+  "settings.notifications.toasts": "Уведомления",
+  "settings.summaries.summarizing": "Сводка"
 }

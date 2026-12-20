@@ -3133,5 +3133,22 @@
   "settings.about.accounts": "Z czego Deck korzysta w Twoich czatach, w pracy zleconej i we własnych funkcjach AI.",
   "settings.about.extensions": "Wtyczka może wnieść umiejętności, polecenia i własne serwery MCP. Wyłączona nie jest ładowana w czatach ani w pracy zleconej.",
   "settings.about.system": "Prywatność, przechowywane sesje, wydajność i aktualizacje.",
-  "settings.about.debug": "Dziennik Deck i to, co działa w tej chwili."
+  "settings.about.debug": "Dziennik Deck i to, co działa w tej chwili.",
+  "settings.chats.model.label": "Domyślny model",
+  "settings.chats.model.hint": "Z tym modelem startuje nowy czat. Możesz go zmienić w czacie.",
+  "settings.chats.model.default": "Domyślny w Claude Code",
+  "settings.chats.effort.label": "Domyślny wysiłek",
+  "settings.chats.effort.hint": "Większy wysiłek dłużej myśli przed odpowiedzią.",
+  "settings.tasks.title": "Zadania",
+  "settings.tasks.display.label": "Widok zadań",
+  "settings.tasks.display.hint": "Wybierz, ile szczegółów pokazywać dla każdego zadania.",
+  "settings.tasks.display.one": "Jeden wiersz",
+  "settings.tasks.display.two": "Dwa wiersze",
+  "settings.tasks.display.preview": "Podgląd widoku zadań",
+  "settings.tasks.sample.review": "Przejrzyj migrację",
+  "settings.tasks.sample.routes": "Sprawdź nowe trasy",
+  "settings.terminal.title": "Terminal",
+  "settings.terminal.history.label": "Widok historii terminala",
+  "settings.notifications.toasts": "Powiadomienia",
+  "settings.summaries.summarizing": "Streszczanie"
 }

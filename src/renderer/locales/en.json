@@ -2991,5 +2991,22 @@
   "settings.about.accounts": "What Deck uses for your chats, delegated work and its own AI features.",
   "settings.about.extensions": "A plugin can bring skills, commands and its own MCP servers. Off means it is not loaded in chats or in delegated work.",
   "settings.about.system": "Privacy, stored sessions, performance and updates.",
-  "settings.about.debug": "The Deck log and what is running right now."
+  "settings.about.debug": "The Deck log and what is running right now.",
+  "settings.chats.model.label": "Default model",
+  "settings.chats.model.hint": "What a new chat starts with. You can change it inside the chat.",
+  "settings.chats.model.default": "Claude Code default",
+  "settings.chats.effort.label": "Default effort",
+  "settings.chats.effort.hint": "More effort thinks longer before it answers.",
+  "settings.tasks.title": "Tasks",
+  "settings.tasks.display.label": "Task display",
+  "settings.tasks.display.hint": "Choose how much detail is shown for each task.",
+  "settings.tasks.display.one": "One line",
+  "settings.tasks.display.two": "Two lines",
+  "settings.tasks.display.preview": "Task display preview",
+  "settings.tasks.sample.review": "Review the migration",
+  "settings.tasks.sample.routes": "Check the new routes",
+  "settings.terminal.title": "Terminal",
+  "settings.terminal.history.label": "Terminal history view",
+  "settings.notifications.toasts": "Toasts",
+  "settings.summaries.summarizing": "Summarizing"
 }

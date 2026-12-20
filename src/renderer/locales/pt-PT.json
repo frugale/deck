@@ -2993,5 +2993,22 @@
   "settings.about.accounts": "O que o Deck usa para os teus chats, trabalho delegado e funcionalidades de IA próprias.",
   "settings.about.extensions": "Um plugin pode trazer competências, comandos e servidores MCP próprios. Desligado significa que não é carregado nos chats nem no trabalho delegado.",
   "settings.about.system": "Privacidade, sessões guardadas, desempenho e atualizações.",
-  "settings.about.debug": "O registo do Deck e o que está a ser executado agora."
+  "settings.about.debug": "O registo do Deck e o que está a ser executado agora.",
+  "settings.chats.model.label": "Modelo predefinido",
+  "settings.chats.model.hint": "Com qual um novo chat começa. Pode alterá-lo dentro do chat.",
+  "settings.chats.model.default": "Predefinição do Claude Code",
+  "settings.chats.effort.label": "Esforço predefinido",
+  "settings.chats.effort.hint": "Mais esforço pensa durante mais tempo antes de responder.",
+  "settings.tasks.title": "Tarefas",
+  "settings.tasks.display.label": "Apresentação das tarefas",
+  "settings.tasks.display.hint": "Escolha quanto detalhe é mostrado em cada tarefa.",
+  "settings.tasks.display.one": "Uma linha",
+  "settings.tasks.display.two": "Duas linhas",
+  "settings.tasks.display.preview": "Pré-visualização das tarefas",
+  "settings.tasks.sample.review": "Rever a migração",
+  "settings.tasks.sample.routes": "Verificar as novas rotas",
+  "settings.terminal.title": "Terminal",
+  "settings.terminal.history.label": "Vista do histórico do terminal",
+  "settings.notifications.toasts": "Avisos",
+  "settings.summaries.summarizing": "Resumir"
 }

@@ -2920,5 +2920,22 @@
   "settings.about.accounts": "Deck이 채팅, 위임한 작업, 자체 AI 기능에 사용하는 항목입니다.",
   "settings.about.extensions": "플러그인은 스킬, 명령, 자체 MCP 서버를 제공할 수 있습니다. 끄면 채팅과 위임한 작업에서 로드되지 않습니다.",
   "settings.about.system": "개인 정보 보호, 저장된 세션, 성능, 업데이트.",
-  "settings.about.debug": "Deck 로그와 지금 실행 중인 항목."
+  "settings.about.debug": "Deck 로그와 지금 실행 중인 항목.",
+  "settings.chats.model.label": "기본 모델",
+  "settings.chats.model.hint": "새 채팅이 시작할 때 쓰는 모델입니다. 채팅 안에서 바꿀 수 있습니다.",
+  "settings.chats.model.default": "Claude Code 기본값",
+  "settings.chats.effort.label": "기본 노력 수준",
+  "settings.chats.effort.hint": "노력이 클수록 답하기 전에 더 오래 생각합니다.",
+  "settings.tasks.title": "작업",
+  "settings.tasks.display.label": "작업 표시",
+  "settings.tasks.display.hint": "각 작업에 표시할 세부 정보의 양을 고릅니다.",
+  "settings.tasks.display.one": "한 줄",
+  "settings.tasks.display.two": "두 줄",
+  "settings.tasks.display.preview": "작업 표시 미리 보기",
+  "settings.tasks.sample.review": "마이그레이션 검토",
+  "settings.tasks.sample.routes": "새 경로 확인",
+  "settings.terminal.title": "터미널",
+  "settings.terminal.history.label": "터미널 기록 보기",
+  "settings.notifications.toasts": "토스트",
+  "settings.summaries.summarizing": "요약"
 }

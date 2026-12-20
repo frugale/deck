@@ -1443,10 +1443,6 @@ body { transition: opacity var(--dur-short) var(--ease-out); }
 .info-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--icon); height: var(--icon); margin-inline-start: var(--space-3xs); padding: 0; border: 0; border-radius: 50%; background: none; color: var(--color-muted); opacity: 0.6; vertical-align: middle; cursor: help; transition: opacity var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
 .info-mark svg { width: var(--icon-sm); height: var(--icon-sm); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 .info-mark:hover, .info-mark:focus-visible { color: var(--color-ink); opacity: 1; }
-.notify-pos { display: grid; grid-template-columns: repeat(2, var(--size-control-sm)); gap: var(--space-2xs); }
-.notify-pos button { height: 20px; padding: 0; border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-xs); background: var(--color-control); cursor: pointer; transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out); }
-.notify-pos button:hover { border-color: var(--color-rule-2); }
-.notify-pos button[aria-pressed="true"] { border-color: var(--color-ink-2); background: var(--color-select); }
 /* A status with nothing to undo shows in full. */
 .undo-bar:has(#undo-run[hidden]) #undo-text { max-width: none; white-space: normal; }
 /* Deck Rec: the toolbar button; its window is rec.html with rec.css. */
@@ -1650,10 +1646,10 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 #settings-dialog :is(select, input).settings__select:hover:not(:disabled) { border-color: var(--color-rule-2); }
 #settings-dialog :is(select.settings__select:is(:focus-visible, :open), input.settings__select:focus-visible) { border-color: var(--color-accent); box-shadow: var(--shadow-ring); outline: none; }
 #settings-dialog :is(select, input).settings__select:disabled { opacity: 0.6; }
-/* Settings, variant A */
-#settings-dialog :is(.section, .nav, .main__head) select, #settings-dialog :is(.section, .nav, .main__head) .field, #settings-dialog :is(.section, .nav, .main__head) .keys, #settings-dialog :is(.section, .nav, .main__head) .search input { border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-pill); background: var(--color-paper-3); box-shadow: var(--shadow-inset); transition: border-color var(--dur-micro) var(--ease-out), box-shadow var(--dur-micro) var(--ease-out); }
-#settings-dialog :is(.section, .nav, .main__head) select:hover:not(:disabled), #settings-dialog :is(.section, .nav, .main__head) .field:hover:not(:has(:disabled)), #settings-dialog :is(.section, .nav, .main__head) .keys:hover:not(:disabled), #settings-dialog :is(.section, .nav, .main__head) .search input:hover { border-color: var(--color-rule-2); }
-#settings-dialog :is(.section, .nav, .main__head) select:focus-visible, #settings-dialog :is(.section, .nav, .main__head) select:open, #settings-dialog :is(.section, .nav, .main__head) .field:focus-within, #settings-dialog :is(.section, .nav, .main__head) .keys:focus-visible, #settings-dialog :is(.section, .nav, .main__head) .search input:focus-visible:not(.is-quiet) { border-color: var(--color-accent); box-shadow: var(--shadow-ring); outline: none; }
+/* Settings fields take the kit field tokens */
+#settings-dialog :is(.section, .nav, .main__head) select, #settings-dialog :is(.section, .nav, .main__head) .field, #settings-dialog :is(.section, .nav, .main__head) .keys, #settings-dialog :is(.section, .nav, .main__head) .search input { border: 0; border-radius: var(--field-radius); background: var(--field-bg); box-shadow: var(--field-edge); transition: background-color var(--dur-micro) var(--ease-out), box-shadow var(--dur-micro) var(--ease-out); }
+#settings-dialog :is(.section, .nav, .main__head) select:hover:not(:disabled), #settings-dialog :is(.section, .nav, .main__head) .field:hover:not(:has(:disabled)), #settings-dialog :is(.section, .nav, .main__head) .keys:hover:not(:disabled), #settings-dialog :is(.section, .nav, .main__head) .search input:hover { background: var(--field-bg-hover); box-shadow: var(--field-edge-hover); }
+#settings-dialog :is(.section, .nav, .main__head) select:focus-visible, #settings-dialog :is(.section, .nav, .main__head) select:open, #settings-dialog :is(.section, .nav, .main__head) .field:focus-within, #settings-dialog :is(.section, .nav, .main__head) .keys:focus-visible, #settings-dialog :is(.section, .nav, .main__head) .search input:focus-visible:not(.is-quiet) { background: var(--field-bg-hover); box-shadow: var(--field-edge-focus); outline: none; }
 #settings-dialog :is(.section, .nav, .main__head) select:disabled, #settings-dialog :is(.section, .nav, .main__head) .field:has(:disabled), #settings-dialog :is(.section, .nav, .main__head) .keys:disabled { opacity: 0.6; cursor: not-allowed; }
 #settings-dialog :is(.section, .nav, .main__head) select, #settings-dialog :is(.section, .nav, .main__head) select::picker(select) { appearance: base-select; }
 #settings-dialog :is(.section, .nav, .main__head) select { display: flex; align-items: center; gap: var(--space-xs); width: auto; min-width: 9rem; min-height: var(--size-control-sm); padding-inline: var(--space-sm) var(--space-xs); color: var(--color-ink); cursor: pointer; }
@@ -1777,6 +1773,10 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 #settings-dialog [data-section="accounts"] :is(.pv-panel, .group) > .empty { padding: 0 0 0 var(--space-md); border-radius: 0; background: none; font-size: var(--text-xs); }
 #settings-dialog [data-section="accounts"] .row .empty { padding: 0; }
 #settings-dialog .group--multi { gap: 0; }
+/* box titles of a subsection with several boxes: smaller and muted; the text lines up with the row labels, the icon hangs in the gutter */
+#settings-dialog .group__title.group__title--sec { margin-block: 0; padding-inline: var(--box-pad); color: var(--color-muted); font-size: var(--text-xs); }
+#settings-dialog .group--multi > .group__title + .group { margin-block-start: var(--space-md); }
+#settings-dialog .task-samples { display: grid; gap: var(--space-3xs); padding-block: var(--space-xs); border-block-start: var(--rule-hair) solid var(--color-rule); }
 /* Frugal tag: one small mark on every setting the plugin owns */
 .ftag { display: inline-flex; align-items: center; gap: var(--space-3xs); flex: none; height: 1rem; margin-inline-start: var(--space-xs); padding-inline: var(--space-2xs) 5px; border-radius: var(--radius-sm); background: var(--color-control); color: var(--color-ink-2); font-size: 0.6875rem; font-weight: 500; line-height: 1; vertical-align: baseline; cursor: default; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
 #settings-dialog .ftag .icon { width: 10px; height: 10px; color: var(--color-ink-2); stroke-width: 1.75; }
@@ -1796,7 +1796,7 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 #settings-dialog .row__warn .btn { margin-inline-start: auto; height: var(--size-control-xs); font-size: var(--text-xs); }
 #settings-training-state { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-xs); }
 #settings-training-state[hidden], #settings-training-state:not(.row__warn) > .icon { display: none; }
-#settings-dialog .group__rows { padding-inline: var(--space-md); border-radius: var(--radius-card); background: var(--color-paper-2); }
+#settings-dialog .group__rows { border-radius: var(--radius-card); background: var(--color-paper-2); }
 #settings-dialog .row + .row { border-block-start: var(--rule-hair) solid var(--color-rule); }
 #settings-dialog .group__title--act { display: flex; align-items: center; gap: var(--space-xs); }
 #settings-dialog .group__title--act .btn { margin-inline-start: auto; height: var(--size-control-xs); font-size: var(--text-xs); }
@@ -2125,13 +2125,6 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 }
 
 /* Summaries */
-.sum-head { margin: 0; padding-block: var(--space-xs) var(--space-3xs); border-block-start: var(--rule-hair) solid var(--color-rule); color: var(--color-muted); font-size: var(--text-xs); font-weight: 500; }
-#settings-dialog .row.row--sum { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-block: var(--space-3xs); }
-#settings-dialog .row--sum > .row__ctl { justify-content: end; min-height: 0; }
-#settings-dialog .row.row--sum:last-child { padding-block-end: var(--space-xs); }
-.row--sum .seg label { min-height: calc(var(--size-control-xs) - 4px); }
-.row--sum .seg:has(:disabled) { opacity: 0.45; }
-.row--sum .seg:has(:disabled) :is(label, input) { cursor: not-allowed; }
 .fail { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs); padding: var(--space-2xs) var(--space-xs); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-card); color: var(--color-ink); font-size: 0.8125rem; }
 .fail__orig { padding: 0; border: 0; background: none; color: var(--color-ink); font-size: var(--text-xs); text-decoration: underline; cursor: pointer; }
 .fail__orig:hover { filter: brightness(1.14); }

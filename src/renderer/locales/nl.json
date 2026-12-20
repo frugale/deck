@@ -2991,5 +2991,22 @@
   "settings.about.accounts": "Wat Deck gebruikt voor je chats, uitbesteed werk en de eigen AI-functies.",
   "settings.about.extensions": "Een plug-in kan vaardigheden, opdrachten en eigen MCP-servers meebrengen. Uit betekent dat hij niet wordt geladen in chats of in uitbesteed werk.",
   "settings.about.system": "Privacy, opgeslagen sessies, prestaties en updates.",
-  "settings.about.debug": "Het Deck-logboek en wat er nu draait."
+  "settings.about.debug": "Het Deck-logboek en wat er nu draait.",
+  "settings.chats.model.label": "Standaardmodel",
+  "settings.chats.model.hint": "Waarmee een nieuwe chat begint. Je kunt het in de chat wijzigen.",
+  "settings.chats.model.default": "Standaard van Claude Code",
+  "settings.chats.effort.label": "Standaardinzet",
+  "settings.chats.effort.hint": "Meer inzet denkt langer na voordat hij antwoordt.",
+  "settings.tasks.title": "Taken",
+  "settings.tasks.display.label": "Taakweergave",
+  "settings.tasks.display.hint": "Kies hoeveel detail er per taak wordt getoond.",
+  "settings.tasks.display.one": "Eén regel",
+  "settings.tasks.display.two": "Twee regels",
+  "settings.tasks.display.preview": "Voorbeeld van de taakweergave",
+  "settings.tasks.sample.review": "De migratie beoordelen",
+  "settings.tasks.sample.routes": "De nieuwe routes controleren",
+  "settings.terminal.title": "Terminal",
+  "settings.terminal.history.label": "Weergave van de terminalgeschiedenis",
+  "settings.notifications.toasts": "Meldingen",
+  "settings.summaries.summarizing": "Samenvatten"
 }

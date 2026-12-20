@@ -2991,5 +2991,22 @@
   "settings.about.accounts": "Was Deck für deine Chats, ausgelagerte Arbeit und eigene KI-Funktionen nutzt.",
   "settings.about.extensions": "Ein Plugin kann Skills, Befehle und eigene MCP-Server mitbringen. Aus bedeutet, dass es weder in Chats noch in ausgelagerter Arbeit geladen wird.",
   "settings.about.system": "Datenschutz, gespeicherte Sitzungen, Leistung und Updates.",
-  "settings.about.debug": "Das Deck-Protokoll und was gerade läuft."
+  "settings.about.debug": "Das Deck-Protokoll und was gerade läuft.",
+  "settings.chats.model.label": "Standardmodell",
+  "settings.chats.model.hint": "Damit startet ein neuer Chat. Du kannst es im Chat ändern.",
+  "settings.chats.model.default": "Claude-Code-Standard",
+  "settings.chats.effort.label": "Standardaufwand",
+  "settings.chats.effort.hint": "Mehr Aufwand denkt länger nach, bevor er antwortet.",
+  "settings.tasks.title": "Aufgaben",
+  "settings.tasks.display.label": "Aufgabenanzeige",
+  "settings.tasks.display.hint": "Wähle, wie viele Details zu jeder Aufgabe angezeigt werden.",
+  "settings.tasks.display.one": "Eine Zeile",
+  "settings.tasks.display.two": "Zwei Zeilen",
+  "settings.tasks.display.preview": "Vorschau der Aufgabenanzeige",
+  "settings.tasks.sample.review": "Migration prüfen",
+  "settings.tasks.sample.routes": "Neue Routen prüfen",
+  "settings.terminal.title": "Terminal",
+  "settings.terminal.history.label": "Ansicht des Terminalverlaufs",
+  "settings.notifications.toasts": "Hinweise",
+  "settings.summaries.summarizing": "Zusammenfassen"
 }

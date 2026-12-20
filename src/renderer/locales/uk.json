@@ -3133,5 +3133,22 @@
   "settings.about.accounts": "Що Deck використовує для ваших чатів, делегованої роботи та власних функцій ШІ.",
   "settings.about.extensions": "Плагін може принести навички, команди та власні сервери MCP. Вимкнений плагін не завантажується ні в чатах, ні в делегованій роботі.",
   "settings.about.system": "Конфіденційність, збережені сеанси, продуктивність та оновлення.",
-  "settings.about.debug": "Журнал Deck і те, що виконується просто зараз."
+  "settings.about.debug": "Журнал Deck і те, що виконується просто зараз.",
+  "settings.chats.model.label": "Модель за замовчуванням",
+  "settings.chats.model.hint": "З нею починається новий чат. Її можна змінити в самому чаті.",
+  "settings.chats.model.default": "За замовчуванням у Claude Code",
+  "settings.chats.effort.label": "Зусилля за замовчуванням",
+  "settings.chats.effort.hint": "Більше зусилля довше думає перед відповіддю.",
+  "settings.tasks.title": "Завдання",
+  "settings.tasks.display.label": "Вигляд завдань",
+  "settings.tasks.display.hint": "Виберіть, скільки подробиць показувати для кожного завдання.",
+  "settings.tasks.display.one": "Один рядок",
+  "settings.tasks.display.two": "Два рядки",
+  "settings.tasks.display.preview": "Попередній перегляд завдань",
+  "settings.tasks.sample.review": "Переглянути міграцію",
+  "settings.tasks.sample.routes": "Перевірити нові маршрути",
+  "settings.terminal.title": "Термінал",
+  "settings.terminal.history.label": "Вигляд історії термінала",
+  "settings.notifications.toasts": "Сповіщення",
+  "settings.summaries.summarizing": "Підсумовування"
 }

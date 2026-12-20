@@ -119,6 +119,10 @@ pub struct StartOptions {
     admin: Value,
     #[serde(default)]
     frugal: Value,
+    #[serde(default)]
+    model: Value,
+    #[serde(default)]
+    effort: Value,
 }
 
 #[derive(Deserialize)]
@@ -408,7 +412,7 @@ fn chat_plugin_dirs(accounts: &Accounts, account: &Value, states: &Value, picked
 
 // main.js launchChat. The place is the session whose chat sets the group and workspace, the source chat's for a handoff.
 #[allow(clippy::too_many_arguments)]
-fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u16), resume: bool, group: &Value, space: &Value, account: &Value, prompt: Option<&str>, bypass: bool, admin: bool, chain_rules: bool, output: Channel<Value>) -> Value {
+fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u16), resume: bool, group: &Value, space: &Value, account: &Value, prompt: Option<&str>, flags: &[&str], bypass: bool, admin: bool, chain_rules: bool, output: Channel<Value>) -> Value {
     let Some(claude) = find_claude() else {
         return json!({ "error": no_claude() });
     };
@@ -507,6 +511,7 @@ fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u
         command.args(["--mcp-config", &config.to_string()]);
     }
     command.args([if resume { "--resume" } else { "--session-id" }, id, "--settings", &settings.to_string()]);
+    command.args(flags);
     // A chat opened in the Deck belongs to the Deck.
     if let Err(error) = crate::index::mark_deck_session(id) {
         crate::debug_log!("chat", "{id}: could not mark Deck session: {error}");
@@ -603,13 +608,19 @@ fn start(app: &AppHandle, options: StartOptions, output: Channel<Value>) -> Valu
         (account, frugal)
     };
     let prompt = frugal.then_some(crate::compat::MODE_COMMAND);
+    // Settings > Chats > New chats: only known names reach the command line.
+    let mut flags = vec![];
+    if !resume {
+        if let Some(model) = options.model.as_str().filter(|m| ["haiku", "sonnet", "opus", "fable"].contains(m)) { flags.extend(["--model", model]); }
+        if let Some(effort) = options.effort.as_str().filter(|e| ["low", "medium", "high", "xhigh", "max"].contains(e)) { flags.extend(["--effort", effort]); }
+    }
     // Reopening an archived session brings its whole chat back to the sidebar.
     if let Some(chat) = index.session(&options.id).filter(|s| resume && s["archived"] == true).map(|s| s["chatId"].clone()) {
         let ids: Vec<Value> = index.get("sessions").as_array().into_iter().flatten().filter(|s| s["chatId"] == chat).map(|s| s["id"].clone()).collect();
         let ids = Value::Array(ids);
         index.run(move |db, _| crate::index::save_archived(db, &ids, false));
     }
-    let mut started = launch(app, &options.id, &options.id, folder, (options.cols, options.rows), resume, &options.group, &options.space, &account, prompt, options.bypass == true, options.admin == true, true, output);
+    let mut started = launch(app, &options.id, &options.id, folder, (options.cols, options.rows), resume, &options.group, &options.space, &account, prompt, &flags, options.bypass == true, options.admin == true, true, output);
     if started["ok"] == true {
         started["frugal"] = json!(frugal);
     }
@@ -643,7 +654,7 @@ fn continue_chat(app: &AppHandle, o: ContinueOptions, output: Channel<Value>) ->
         return invalid();
     };
     let prompt = handoff_prompt(text);
-    launch(app, &o.id, &o.from, folder, (o.cols, o.rows), false, &Value::Null, &Value::Null, &account, Some(&prompt), o.bypass == true, o.admin == true, o.rules != Some(false), output)
+    launch(app, &o.id, &o.from, folder, (o.cols, o.rows), false, &Value::Null, &Value::Null, &account, Some(&prompt), &[], o.bypass == true, o.admin == true, o.rules != Some(false), output)
 }
 
 // Waits for the old claude.exe to exit, so it runs off the main thread.
@@ -701,7 +712,7 @@ fn switch_account(app: &AppHandle, o: SwitchOptions, output: Channel<Value>) -> 
     let _ = chat.exited.recv();
     drop(chat);
     let _ = app.emit("chat:restarting", [&o.id]);
-    let mut started = launch(app, &o.id, &o.id, folder, (o.cols, o.rows), resume, &group, &space, &account, None, bypass, admin, true, output);
+    let mut started = launch(app, &o.id, &o.id, folder, (o.cols, o.rows), resume, &group, &space, &account, None, &[], bypass, admin, true, output);
     if started["error"].is_string() {
         started["stopped"] = json!(true);
     }

@@ -2991,5 +2991,22 @@
   "settings.about.accounts": "Deck’in sohbetleriniz, devredilen işler ve kendi yapay zekâ özellikleri için kullandıkları.",
   "settings.about.extensions": "Bir eklenti beceriler, komutlar ve kendi MCP sunucularını getirebilir. Kapalıysa ne sohbetlerde ne de devredilen işlerde yüklenir.",
   "settings.about.system": "Gizlilik, saklanan oturumlar, performans ve güncellemeler.",
-  "settings.about.debug": "Deck günlüğü ve şu anda çalışanlar."
+  "settings.about.debug": "Deck günlüğü ve şu anda çalışanlar.",
+  "settings.chats.model.label": "Varsayılan model",
+  "settings.chats.model.hint": "Yeni bir sohbetin başladığı model. Sohbetin içinde değiştirebilirsiniz.",
+  "settings.chats.model.default": "Claude Code varsayılanı",
+  "settings.chats.effort.label": "Varsayılan çaba",
+  "settings.chats.effort.hint": "Daha fazla çaba, yanıtlamadan önce daha uzun düşünür.",
+  "settings.tasks.title": "Görevler",
+  "settings.tasks.display.label": "Görev görünümü",
+  "settings.tasks.display.hint": "Her görev için ne kadar ayrıntı gösterileceğini seçin.",
+  "settings.tasks.display.one": "Tek satır",
+  "settings.tasks.display.two": "İki satır",
+  "settings.tasks.display.preview": "Görev görünümü önizlemesi",
+  "settings.tasks.sample.review": "Geçişi gözden geçir",
+  "settings.tasks.sample.routes": "Yeni rotaları kontrol et",
+  "settings.terminal.title": "Terminal",
+  "settings.terminal.history.label": "Terminal geçmişi görünümü",
+  "settings.notifications.toasts": "Bildirimler",
+  "settings.summaries.summarizing": "Özetleme"
 }

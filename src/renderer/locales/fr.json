@@ -2993,5 +2993,22 @@
   "settings.about.accounts": "Ce que Deck utilise pour vos chats, le travail délégué et ses propres fonctions d’IA.",
   "settings.about.extensions": "Un plugin peut apporter des compétences, des commandes et ses propres serveurs MCP. Désactivé, il n’est chargé ni dans les chats ni dans le travail délégué.",
   "settings.about.system": "Confidentialité, sessions stockées, performances et mises à jour.",
-  "settings.about.debug": "Le journal de Deck et ce qui s’exécute en ce moment."
+  "settings.about.debug": "Le journal de Deck et ce qui s’exécute en ce moment.",
+  "settings.chats.model.label": "Modèle par défaut",
+  "settings.chats.model.hint": "Celui avec lequel démarre un nouveau chat. Vous pouvez le changer dans le chat.",
+  "settings.chats.model.default": "Par défaut de Claude Code",
+  "settings.chats.effort.label": "Effort par défaut",
+  "settings.chats.effort.hint": "Plus d’effort réfléchit plus longtemps avant de répondre.",
+  "settings.tasks.title": "Tâches",
+  "settings.tasks.display.label": "Affichage des tâches",
+  "settings.tasks.display.hint": "Choisissez le niveau de détail affiché pour chaque tâche.",
+  "settings.tasks.display.one": "Une ligne",
+  "settings.tasks.display.two": "Deux lignes",
+  "settings.tasks.display.preview": "Aperçu de l’affichage des tâches",
+  "settings.tasks.sample.review": "Relire la migration",
+  "settings.tasks.sample.routes": "Vérifier les nouvelles routes",
+  "settings.terminal.title": "Terminal",
+  "settings.terminal.history.label": "Vue de l’historique du terminal",
+  "settings.notifications.toasts": "Notifications",
+  "settings.summaries.summarizing": "Résumé"
 }

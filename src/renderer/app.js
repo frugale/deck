@@ -737,10 +737,13 @@ function noticeAccounts(before, after) {
   for (const key of limited.keys()) limitedAccounts.add(key);
 }
 
+// A segmented control shows a value by checking its radio; none matches when the value is unset.
+const checkSeg = (seg, value) => { for (const radio of seg.querySelectorAll('input[type=radio]')) radio.checked = radio.value === String(value); };
+
 // Settings > Notifications.
 function syncNotifySettings() {
   const settings = readNotifySettings(localStorage);
-  for (const button of document.querySelectorAll('.notify-pos [data-position]')) button.setAttribute('aria-pressed', String(button.dataset.position === settings.position));
+  checkSeg($('settings-notify-position'), settings.position);
   $('settings-notify-duration').value = String(settings.duration);
   $('settings-notify-max').value = String(settings.max);
   for (const input of document.querySelectorAll('[data-notify-kind]')) input.checked = settings.kinds[input.dataset.notifyKind];
@@ -754,7 +757,7 @@ const setNotify = (name, value) => {
   notifications.apply();
   syncSummaryNotice();
 };
-for (const button of document.querySelectorAll('.notify-pos [data-position]')) button.onclick = () => setNotify('position', button.dataset.position);
+$('settings-notify-position').onchange = (event) => setNotify('position', event.target.value);
 $('settings-notify-duration').onchange = (event) => setNotify('duration', event.target.value);
 $('settings-notify-max').onchange = (event) => setNotify('max', event.target.value);
 for (const input of document.querySelectorAll('[data-notify-kind]')) input.onchange = () => setNotify(`kind.${input.dataset.notifyKind}`, input.checked);
@@ -3143,6 +3146,12 @@ function fillDockPick(select, values, marks, label, tip) {
 }
 fillDockPick($('dock-model'), DOCK_MODELS, INFO_MODEL_MARKS, (key) => key[0].toUpperCase() + key.slice(1), (key) => t(`dock.model.${key}.tip`));
 fillDockPick($('dock-effort'), DOCK_EFFORTS, INFO_EFFORT_MARKS, (key) => t(`common.effort.${key}`), (key) => t(`dock.effort.${key}.tip`));
+// Settings > Chats > New chats: empty keeps Claude Code's own default.
+fillDockPick($('settings-default-model'), DOCK_MODELS, INFO_MODEL_MARKS, (key) => key[0].toUpperCase() + key.slice(1), (key) => t(`dock.model.${key}.tip`));
+$('settings-default-model').firstElementChild.after(Object.assign(document.createElement('option'), { value: '', textContent: t('settings.chats.model.default') }));
+const defaultModel = () => (DOCK_MODELS.includes(localStorage.getItem('defaultModel')) ? localStorage.getItem('defaultModel') : '');
+const defaultEffort = () => (DOCK_EFFORTS.includes(localStorage.getItem('defaultEffort')) ? localStorage.getItem('defaultEffort') : '');
+const taskDisplay = () => (localStorage.getItem('taskDisplay') === 'one' ? 'one' : 'two');
 
 // What the chat reports wins; a choice just made shows until the status line catches up, or for a few seconds.
 function dockPicked(chat, kind, real) {
@@ -4713,7 +4722,7 @@ function drawSubagents(tasks, commands) {
     items.push({ command, running: isRunningCommand(command), at: Date.parse(command.at) || 0 });
   }
   items.sort((a, b) => b.running - a.running || b.at - a.at);
-  drawActivitySection('info-tasks', items, infoTasksExpanded, ({ task, command }) => task ? taskRow(task, true) : commandRow(command), 'info.tasks.more');
+  drawActivitySection('info-tasks', items, infoTasksExpanded, ({ task, command }) => task ? taskRow(task, taskDisplay() === 'two') : commandRow(command), 'info.tasks.more');
   const running = items.filter((item) => item.running).length;
   sectionSum('info-tasks', running && t('info.sum.running', { count: running }), String(items.length));
 }
@@ -7060,7 +7069,7 @@ async function openChat({ id, cwd, name, resume, group, space, handoff, chain, l
   chat.bypassOn = chatBypass(chat, handoff);
   chat.adminOn = await confirmAdmin(chat.bypassOn, chatAdmin(chat, handoff));
   const result = await (handoff ? deck.continueIn({ ...size, ...handoff, bypass: chat.bypassOn, admin: chat.adminOn })
-    : deck.start({ ...size, cwd, resume, group, space: chat.pendingSpace, bypass: chat.bypassOn, admin: chat.adminOn, frugal: !resume && startsWithFrugal() }));
+    : deck.start({ ...size, cwd, resume, group, space: chat.pendingSpace, bypass: chat.bypassOn, admin: chat.adminOn, frugal: !resume && startsWithFrugal(), model: defaultModel(), effort: defaultEffort() }));
   if (result.error) {
     chat.state = 'error';
     chat.error = result.error;
@@ -10307,7 +10316,7 @@ $('mcp-dialog').querySelector('.settings__nav').onclick = (event) => {
 };
 
 const SETTINGS_MOVED = {
-  notifications: ['general', 'notifications'], appearance: ['general', 'appearance'], permissions: ['general', 'permissions'],
+  notifications: ['chats', 'notifications'], appearance: ['general', 'appearance'], permissions: ['general', 'permissions'],
   handoff: ['chats', 'handoff'], recorder: ['tools', 'rec'], voice: ['tools', 'dictation'], keys: ['shortcuts'],
   providers: ['accounts'], plugins: ['extensions', 'plugins'], mcp: ['extensions', 'mcp'],
   privacy: ['system', 'privacy'], performance: ['system', 'performance'], updates: ['system', 'updates'], activity: ['debug', 'activity'],
@@ -13158,14 +13167,19 @@ async function openSettings(section = localStorage.getItem('settingsSection')) {
   $('settings-mic').checked = allowsMic();
   $('settings-clipboard').checked = allowsClipboard();
   $('settings-details-refresh').value = detailsRefresh();
-  $('settings-handoff-mode').value = handoffMode();
-  $('settings-handoff-history').value = handoffHistory();
+  checkSeg($('settings-handoff-mode'), handoffMode());
+  syncHandoffModeHint();
+  checkSeg($('settings-handoff-history'), handoffHistory());
+  $('settings-default-model').value = defaultModel();
+  checkSeg($('settings-default-effort'), defaultEffort());
+  checkSeg($('settings-task-display'), taskDisplay());
+  drawTaskSamples();
   $('settings-handoff-auto').checked = handoffAuto();
   $('settings-handoff-delay').value = handoffDelay();
   syncHandoffDelay();
   $('settings-handoff-note').checked = handoffNotes();
   syncAccentRow();
-  $('settings-tooltips').value = tooltipPlacement();
+  checkSeg($('settings-tooltips'), tooltipPlacement());
   $('settings-reopen').checked = reopensChats();
   $('settings-recorder').checked = recorderOn();
   $('settings-snap').checked = snapOn();
@@ -13597,7 +13611,29 @@ $('settings-sidebar-days').onchange = (event) => {
   localStorage.setItem('sidebarDays', event.target.value);
   loadSidebar();
 };
-$('settings-handoff-mode').onchange = (event) => localStorage.setItem('handoffMode', event.target.value);
+const syncHandoffModeHint = () => { $('settings-handoff-mode-hint').textContent = t(`settings.handoff.mode.${handoffMode()}.hint`); };
+$('settings-handoff-mode').onchange = (event) => {
+  localStorage.setItem('handoffMode', event.target.value);
+  syncHandoffModeHint();
+};
+$('settings-default-model').onchange = (event) => localStorage.setItem('defaultModel', event.target.value);
+$('settings-default-effort').onchange = (event) => localStorage.setItem('defaultEffort', event.target.value);
+// Sample rows drawn by the real task row, so the preview matches Chat details.
+function drawTaskSamples() {
+  const now = Date.now();
+  const samples = [
+    { key: 'sample:review', kind: 'delegate', description: t('settings.tasks.sample.review'), running: true, updatedAt: now - 72000 },
+    { key: 'sample:agent-routes.jsonl', description: t('settings.tasks.sample.routes'), seconds: 34 },
+    { key: 'sample:build', kind: 'run', check: 'npm run build', running: true, updatedAt: now - 18000 },
+  ];
+  $('settings-task-samples').replaceChildren(...samples.map((task) => taskRow(task, taskDisplay() === 'two')));
+}
+$('settings-task-samples').inert = true;
+$('settings-task-display').onchange = (event) => {
+  localStorage.setItem('taskDisplay', event.target.value);
+  drawTaskSamples();
+  drawSubagents(infoTasks, infoCommands);
+};
 $('settings-handoff-history').onchange = (event) => localStorage.setItem('handoffHistory', event.target.value);
 
 // Frugale plugin settings. Each one sits in its own Settings section with a Frugale tag, and one cached list feeds every row.

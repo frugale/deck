@@ -2920,5 +2920,22 @@
   "settings.about.accounts": "Deck 为你的聊天、委派的工作和自身 AI 功能所使用的内容。",
   "settings.about.extensions": "插件可以带来技能、命令和自己的 MCP 服务器。关闭后，它不会在聊天或委派的工作中加载。",
   "settings.about.system": "隐私、已存储的会话、性能和更新。",
-  "settings.about.debug": "Deck 日志以及此刻正在运行的内容。"
+  "settings.about.debug": "Deck 日志以及此刻正在运行的内容。",
+  "settings.chats.model.label": "默认模型",
+  "settings.chats.model.hint": "新聊天开始时使用的模型。可以在聊天中更改。",
+  "settings.chats.model.default": "Claude Code 默认",
+  "settings.chats.effort.label": "默认投入程度",
+  "settings.chats.effort.hint": "投入越多，回答前思考越久。",
+  "settings.tasks.title": "任务",
+  "settings.tasks.display.label": "任务显示",
+  "settings.tasks.display.hint": "选择每个任务显示多少细节。",
+  "settings.tasks.display.one": "一行",
+  "settings.tasks.display.two": "两行",
+  "settings.tasks.display.preview": "任务显示预览",
+  "settings.tasks.sample.review": "审查迁移",
+  "settings.tasks.sample.routes": "检查新路由",
+  "settings.terminal.title": "终端",
+  "settings.terminal.history.label": "终端历史视图",
+  "settings.notifications.toasts": "通知",
+  "settings.summaries.summarizing": "摘要"
 }

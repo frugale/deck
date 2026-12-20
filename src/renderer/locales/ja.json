@@ -2920,5 +2920,22 @@
   "settings.about.accounts": "チャット、委任した作業、Deck 自身の AI 機能で使うものを設定します。",
   "settings.about.extensions": "プラグインはスキル、コマンド、独自の MCP サーバーを追加できます。オフにすると、チャットでも委任した作業でも読み込まれません。",
   "settings.about.system": "プライバシー、保存されたセッション、パフォーマンス、アップデート。",
-  "settings.about.debug": "Deck のログと、今実行中のもの。"
+  "settings.about.debug": "Deck のログと、今実行中のもの。",
+  "settings.chats.model.label": "既定のモデル",
+  "settings.chats.model.hint": "新しいチャットで最初に使うモデルです。チャット内で変更できます。",
+  "settings.chats.model.default": "Claude Code の既定",
+  "settings.chats.effort.label": "既定の努力レベル",
+  "settings.chats.effort.hint": "努力レベルが高いほど、答える前に長く考えます。",
+  "settings.tasks.title": "タスク",
+  "settings.tasks.display.label": "タスクの表示",
+  "settings.tasks.display.hint": "各タスクに表示する詳細の量を選びます。",
+  "settings.tasks.display.one": "1 行",
+  "settings.tasks.display.two": "2 行",
+  "settings.tasks.display.preview": "タスク表示のプレビュー",
+  "settings.tasks.sample.review": "移行をレビュー",
+  "settings.tasks.sample.routes": "新しいルートを確認",
+  "settings.terminal.title": "ターミナル",
+  "settings.terminal.history.label": "ターミナル履歴の表示",
+  "settings.notifications.toasts": "トースト",
+  "settings.summaries.summarizing": "要約"
 }

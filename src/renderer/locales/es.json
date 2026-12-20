@@ -2993,5 +2993,22 @@
   "settings.about.accounts": "Lo que Deck usa para tus chats, el trabajo delegado y sus propias funciones de IA.",
   "settings.about.extensions": "Un complemento puede traer habilidades, comandos y sus propios servidores MCP. Desactivado significa que no se carga en los chats ni en el trabajo delegado.",
   "settings.about.system": "Privacidad, sesiones guardadas, rendimiento y actualizaciones.",
-  "settings.about.debug": "El registro de Deck y lo que se está ejecutando ahora."
+  "settings.about.debug": "El registro de Deck y lo que se está ejecutando ahora.",
+  "settings.chats.model.label": "Modelo predeterminado",
+  "settings.chats.model.hint": "Con el que empieza un chat nuevo. Puedes cambiarlo dentro del chat.",
+  "settings.chats.model.default": "Predeterminado de Claude Code",
+  "settings.chats.effort.label": "Esfuerzo predeterminado",
+  "settings.chats.effort.hint": "Más esfuerzo piensa más antes de responder.",
+  "settings.tasks.title": "Tareas",
+  "settings.tasks.display.label": "Vista de tareas",
+  "settings.tasks.display.hint": "Elige cuánto detalle se muestra de cada tarea.",
+  "settings.tasks.display.one": "Una línea",
+  "settings.tasks.display.two": "Dos líneas",
+  "settings.tasks.display.preview": "Vista previa de tareas",
+  "settings.tasks.sample.review": "Revisar la migración",
+  "settings.tasks.sample.routes": "Comprobar las rutas nuevas",
+  "settings.terminal.title": "Terminal",
+  "settings.terminal.history.label": "Vista del historial de la terminal",
+  "settings.notifications.toasts": "Avisos",
+  "settings.summaries.summarizing": "Resumir"
 }

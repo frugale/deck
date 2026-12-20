@@ -2993,5 +2993,22 @@
   "settings.about.accounts": "Cosa usa Deck per le tue chat, il lavoro delegato e le sue funzioni di IA.",
   "settings.about.extensions": "Un plugin può portare competenze, comandi e propri server MCP. Disattivato significa che non viene caricato nelle chat né nel lavoro delegato.",
   "settings.about.system": "Privacy, sessioni archiviate, prestazioni e aggiornamenti.",
-  "settings.about.debug": "Il registro di Deck e cosa è in esecuzione adesso."
+  "settings.about.debug": "Il registro di Deck e cosa è in esecuzione adesso.",
+  "settings.chats.model.label": "Modello predefinito",
+  "settings.chats.model.hint": "Quello con cui parte una nuova chat. Puoi cambiarlo nella chat.",
+  "settings.chats.model.default": "Predefinito di Claude Code",
+  "settings.chats.effort.label": "Impegno predefinito",
+  "settings.chats.effort.hint": "Più impegno ragiona più a lungo prima di rispondere.",
+  "settings.tasks.title": "Attività",
+  "settings.tasks.display.label": "Visualizzazione attività",
+  "settings.tasks.display.hint": "Scegli quanti dettagli mostrare per ogni attività.",
+  "settings.tasks.display.one": "Una riga",
+  "settings.tasks.display.two": "Due righe",
+  "settings.tasks.display.preview": "Anteprima delle attività",
+  "settings.tasks.sample.review": "Rivedi la migrazione",
+  "settings.tasks.sample.routes": "Controlla le nuove route",
+  "settings.terminal.title": "Terminale",
+  "settings.terminal.history.label": "Vista della cronologia del terminale",
+  "settings.notifications.toasts": "Avvisi",
+  "settings.summaries.summarizing": "Riepilogo"
 }
