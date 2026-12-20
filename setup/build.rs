@@ -39,7 +39,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../src-tauri/tauri.conf.json");
     let config: serde_json::Value = serde_json::from_str(&fs::read_to_string("../src-tauri/tauri.conf.json").unwrap()).unwrap();
     let version = config["version"].as_str().unwrap();
-    let nsis = Path::new("../src-tauri/target/release/bundle/nsis").join(format!("Frugal Deck_{version}_x64-setup.exe"));
+    let nsis = Path::new("../src-tauri/target/release/bundle/nsis").join(format!("Frugale Deck_{version}_x64-setup.exe"));
     assert!(nsis.is_file(), "{} is missing: run cargo tauri build in src-tauri first", nsis.display());
     let nsis = std::path::absolute(nsis).unwrap();
     println!("cargo:rerun-if-changed={}", nsis.display());
