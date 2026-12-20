@@ -216,3 +216,9 @@ input[type="color"].sw::-webkit-color-swatch-wrapper, input[type="color"].sw::-w
 .launch .status__state { color: var(--color-ink); font-size: var(--text-xs); font-weight: 500; }
 .launch .summary { font-family: inherit; font-size: var(--text-xs); }
 .launch__side .opt > :not(.opt__text) { flex: none; }
+
+/* ---------- v3: editor chrome and status bar ---------- */
+.ed .rec__foot { min-height: var(--size-row); padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md); color: var(--color-muted); font-size: var(--text-xs); }
+.ed .status__state { color: var(--color-ink); font-size: var(--text-xs); font-weight: 500; }
+.ed .summary { font-family: inherit; font-size: var(--text-xs); }
+#snap-new { margin-inline-start: var(--space-xs); }
