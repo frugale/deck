@@ -1,11 +1,11 @@
 ---
 name: deck-ui
-description: UI and UX rules for the Frugal Deck renderer (src/renderer). Use before adding or changing any screen, dialog, control, style, state, or UI text in Frugal Deck, and when porting an approved preview or auditing its UI consistency.
+description: UI and UX rules for the Frugale Deck renderer (src/renderer). Use before adding or changing any screen, dialog, control, style, state, or UI text in Frugale Deck, and when porting an approved preview or auditing its UI consistency.
 ---
 
 # Deck UI
 
-Frugal Deck is a dense, dark, terminal-first desktop app. Every screen is a tool, not a page. Hallmark's floor applies (tokens, `:focus-visible`, no `transition: all`, reduced motion); its page rules (hero, 80 words, container, section gaps) do not.
+Frugale Deck is a dense, dark, terminal-first desktop app. Every screen is a tool, not a page. Hallmark's floor applies (tokens, `:focus-visible`, no `transition: all`, reduced motion); its page rules (hero, 80 words, container, section gaps) do not.
 
 Files: `src/renderer/tokens.css` (tokens), `base.css` (reset), `app.css` (components), `index.html` (markup), `app.js` (behavior).
 
@@ -15,14 +15,17 @@ Deck has one design, set in December 2026 by the approved previews below. It rep
 
 ## Reference previews
 
-The reference implementations live in `~/.frugal-deck/previews/<name>/index.html`:
+The reference implementation is the v3 preview in `~/.frugale/deck/previews/deck-ui-v2/`, approved in December 2026. `BRIEF.md` there holds its rules; the numbered user decisions behind it are in `Documents/Playground/deck-notes/DECK-UI-V2-FEEDBACK.md`.
 
-| Preview | Screen |
+| File | Screen |
 |---|---|
-| `principal` | main window: title bar, tabs, sidebar, stage, info panel, tools popover |
-| `proveedores` | Settings: collapsible nav with subsections, Providers, Extensions, Tools > Dictation; replaces `ajustes` |
-| `ajustes` | Settings, variant A (`data-v="a"`, groups as surfaces); superseded by `proveedores` |
-| `conversacion` | a chat's earlier sessions above the terminal |
+| `deck.html` | main window: title bar and tabs, sidebar tree, stage, split, right panel (Chat, Tasks, Monitors, Commands, Processes), handoff, history, zooms |
+| `settings.html` | Settings: nav with subsections, every section, row search |
+| `kit.html`, `kit.css`, `kit.js` | the components every screen uses (`kitTreeDrag` for drag to reorder) |
+| `rec.html` | Deck Rec |
+| `snap.html` | Deck Snap |
+
+The older previews in `~/.frugale/deck/previews/` (`principal`, `proveedores`, `ajustes`, `conversacion`, ...) are superseded by v3.
 
 When a screen has a preview, the preview is the spec and every rule below yields to it. A screen without one follows the closest preview: a dialog looks like the Settings models dialog (`.mdl`), a list like Settings rows or the main window's activity list, a menu like `.menu`, a form like the MCP Add panel. A new screen big enough to need its own look gets a preview first, approved by the user before any code.
 
@@ -32,6 +35,10 @@ When a screen has a preview, the preview is the spec and every rule below yields
 - Preview text is Spanish or English sample copy. Ship it as English keys in `locales/en.json` and translate into all 15 base locales. No Spanish string in markup or code.
 - After porting, compare the real build with the preview side by side, screenshot per section, and fix every visible difference before handing back.
 - When the user asks for a change the preview does not have (for example a lighter conversation background), apply it and update the preview to match.
+
+## Accent
+
+The accent is only for: the brand mark, primary buttons, checked switches and checks, keyboard focus, and the working-chat icon. Selection, tabs, chips, Chat details, downloads, the Settings nav and guide lines stay neutral. There is one animated working icon (`st--frame`), the same in the sidebar, tabs, stage title, split panes and State.
 
 ## Tokens
 
