@@ -1737,8 +1737,6 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 #settings-dialog .pv-panel.is-flash::after { content: ""; position: absolute; inset: calc(-1 * var(--space-xs)); border-radius: var(--radius-card); background: color-mix(in oklch, var(--color-ink) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-ink) 35%, transparent); pointer-events: none; animation: pv-flash var(--dur-settings-flash) var(--ease-out) forwards; }
 @keyframes pv-flash { 0%, 40% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #settings-dialog .pv-panel.is-flash::after { animation-timing-function: steps(1, end); } }
-#settings-dialog .ext-scope { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-xs) var(--space-sm); }
-#settings-dialog .ext-scope select { width: 17rem; max-width: 100%; }
 #settings-dialog .ext-scoped { display: grid; gap: var(--space-lg); }
 #settings-dialog [data-scope="all"] .ext-scoped, #settings-dialog [data-scope]:not([data-scope="all"]) .ext-all { display: none; }
 #settings-dialog .inherited > summary > .icon { transition: rotate var(--dur-short) var(--ease-out); }
@@ -1991,10 +1989,10 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 .ord li.is-over-bot { box-shadow: inset 0 -2px 0 var(--color-ink); }
 .ord li.is-moved { animation: moved var(--dur-once) var(--ease-out); }
 @keyframes moved { from { background: var(--color-select); } }
-:is(#settings-dialog, #mcp-dialog) .area textarea, :is(#settings-dialog, #mcp-dialog) .area .line { width: 100%; padding: var(--space-xs) var(--space-sm); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-pill); background: var(--color-paper-3); box-shadow: var(--shadow-inset); color: var(--color-ink); font: inherit; outline: none; resize: none; }
-:is(#settings-dialog, #mcp-dialog) .area textarea { min-height: 4.25rem; border-radius: var(--radius-card); }
-:is(#settings-dialog, #mcp-dialog) .area :is(textarea, .line):hover { border-color: var(--color-rule-2); }
-:is(#settings-dialog, #mcp-dialog) .area :is(textarea, .line):focus { border-color: var(--color-accent); box-shadow: var(--shadow-ring); }
+:is(#settings-dialog, #mcp-dialog) .area textarea, :is(#settings-dialog, #mcp-dialog) .area .line { width: 100%; padding: var(--space-xs) var(--space-sm); border: 0; border-radius: var(--field-radius); background: var(--field-bg); box-shadow: var(--field-edge); color: var(--color-ink); font: inherit; outline: none; resize: none; }
+:is(#settings-dialog, #mcp-dialog) .area textarea { min-height: 4.25rem; border-radius: var(--field-radius-lg); }
+:is(#settings-dialog, #mcp-dialog) .area :is(textarea, .line):hover { background: var(--field-bg-hover); box-shadow: var(--field-edge-hover); }
+:is(#settings-dialog, #mcp-dialog) .area :is(textarea, .line):focus { background: var(--field-bg-hover); box-shadow: var(--field-edge-focus); }
 :is(#settings-dialog, #mcp-dialog) .area :is(textarea, .line):disabled { opacity: 0.6; cursor: not-allowed; }
 :is(#settings-dialog, #mcp-dialog) .area p:empty { display: none; }
 :is(#settings-dialog, #mcp-dialog) .area__foot > .line { flex: 1; }

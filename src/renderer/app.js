@@ -14641,11 +14641,13 @@ function removedRow(entry) {
   return row;
 }
 
-function mcpGroup(title, rows, empty = '') {
+function mcpGroup(title, rows, empty = '', glyph = 'server') {
   const group = node('div', 'group');
   const list = node('div', 'group__rows');
   list.append(...(rows.length ? rows.map(mcpRow) : [node('p', 'mcp__empty', empty)]));
-  group.append(node('h3', 'group__title', title), list);
+  const head = node('h3', 'group__title group__title--sec');
+  head.append(icon(glyph), node('span', '', title));
+  group.append(head, list);
   return group;
 }
 
@@ -14714,8 +14716,8 @@ function drawMcp(result) {
   const deckGroup = mcpGroup(t('mcp.group.deck'), deckServers.map(([name, config]) => deckRow(name, config, checked(name), (result.signedIn ?? []).includes(name), (result.needsAuth ?? []).includes(name))), t('mcp.deck-servers.none'));
   deckGroup.id = 'mcp-deck';
   list.replaceChildren(
-    ...(rows.some(fromPlugin) ? [mcpGroup(t('mcp.group.plugins'), rows.filter(fromPlugin))] : []),
-    ...[...owners].map(([owner, group]) => mcpGroup(owner ? t('mcp.group.account', { name: owner }) : t('mcp.account-servers.title'), group)),
+    ...(rows.some(fromPlugin) ? [mcpGroup(t('mcp.group.plugins'), rows.filter(fromPlugin), '', 'puzzle')] : []),
+    ...[...owners].map(([owner, group]) => mcpGroup(owner ? t('mcp.group.account', { name: owner }) : t('mcp.account-servers.title'), group, '', 'user')),
     deckGroup,
   );
   // Not connected and Removed are their own tabs; the folder dialog shows its tab only when it holds something.
@@ -15643,7 +15645,7 @@ $('chat-manage').onclick = () => {
   openExtensions(kind, place.group ? { type: 'group', name: place.group, folder: chat.cwd } : place.space ? { type: 'workspace', name: place.space, folder: chat.cwd } : { type: 'all' });
 };
 // Settings > Extensions: MCP servers or plugins for All chats, or what one workspace or group changes on top of them.
-let extKind = 'plugins';
+let extKind = 'mcp';
 // { type: 'all' }, or { type: 'workspace' | 'group', name, folder }: MCP lists run in the folder of one of its chats.
 let extScope = { type: 'all' };
 let extData = null;

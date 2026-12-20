@@ -668,8 +668,8 @@
         </div></details>
         <details class="tree tree--path" data-sec="extensions"><summary class="navrow" data-section="extensions"><svg class="icon" aria-hidden="true"><use href="#i-plug"/></svg><span class="navrow__t" data-i18n="extensions.title">Extensions</span><svg class="icon icon--sm tree__chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
         <div class="tree__kids">
-          <button class="navrow" type="button" data-section="extensions" data-sub="plugins"><svg class="icon" aria-hidden="true"><use href="#i-puzzle"/></svg><span class="navrow__t" data-i18n="plugins.title">Plugins</span><span class="navrow__meta n" hidden></span></button>
           <button class="navrow" type="button" data-section="extensions" data-sub="mcp"><svg class="icon" aria-hidden="true"><use href="#i-server"/></svg><span class="navrow__t" data-i18n="mcp.title">MCP servers</span><span class="navrow__meta n" hidden></span></button>
+          <button class="navrow" type="button" data-section="extensions" data-sub="plugins"><svg class="icon" aria-hidden="true"><use href="#i-puzzle"/></svg><span class="navrow__t" data-i18n="plugins.title">Plugins</span><span class="navrow__meta n" hidden></span></button>
         </div></details>
       </div>
       <div class="nav nav__grp">
@@ -1030,19 +1030,15 @@
       </section>
       <section class="section" data-section="extensions" data-scope="all" aria-label="Extensions" data-i18n-aria-label="extensions.title" hidden>
         <h2><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-plug"/></svg></span><span data-i18n="extensions.title">Extensions</span></h2>
-        <div class="ext-scope">
-          <label class="row__label" for="ext-scope" data-i18n="extensions.scope.label">Scope of the changes</label>
-          <select id="ext-scope"><button><selectedcontent></selectedcontent></button></select>
-        </div>
-        <p class="lead" id="ext-mcp-guide" data-i18n="extensions.usage.hint">Active loads the server for chats and delegates. Delegates only keeps it out of chats to save context. Off prevents it from loading. Claude Code still asks before using each tool.</p>
-        <p class="lead" id="ext-plugins-guide" data-i18n="plugins.installed.hint">Active: loaded in every chat. Auto: Deck loads it when the task asks for it. Off: not loaded. Changes apply to chats started or restarted from now on.</p>
+        <div class="group"><div class="group__rows"><div class="row"><div class="row__text"><label class="row__label" for="ext-scope" data-i18n="extensions.scope.label">Scope of the changes</label><p class="row__hint" id="ext-mcp-guide" data-i18n="extensions.usage.hint">Active loads the server for chats and delegates. Delegates only keeps it out of chats to save context. Off prevents it from loading. Claude Code still asks before using each tool.</p><p class="row__hint" id="ext-plugins-guide" data-i18n="plugins.installed.hint">Active: loaded in every chat. Auto: Deck loads it when the task asks for it. Off: not loaded. Changes apply to chats started or restarted from now on.</p></div><div class="row__ctl"><select class="select" id="ext-scope"><button><selectedcontent></selectedcontent></button></select></div></div></div></div>
         <div class="pv-panel" data-subp="plugins" id="ext-plugins">
+          <h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-puzzle"/></svg></span><span data-i18n="plugins.title">Plugins</span></h3>
         <div class="group ext-all" data-group="plugins-installed">
-          <h3 class="group__title group__title--act"><span data-i18n="plugins.installed.title">Installed</span><button id="plugins-clean" class="btn btn--ghost" type="button" data-tip="Find plugins and MCP servers in every account, bring them into the Deck store and remove old copies, with a backup" data-i18n-tip="common.import-clean.tip" data-i18n="common.import-clean.label">Import and clean…</button></h3>
+          <h3 class="group__title group__title--sec group__title--act"><svg class="icon" aria-hidden="true"><use href="#i-puzzle"/></svg><span data-i18n="plugins.installed.title">Installed</span><button id="plugins-clean" class="btn btn--ghost" type="button" data-tip="Find plugins and MCP servers in every account, bring them into the Deck store and remove old copies, with a backup" data-i18n-tip="common.import-clean.tip" data-i18n="common.import-clean.label">Import and clean…</button></h3>
           <div id="plugins-list" class="group__rows"></div>
         </div>
         <div class="group ext-all" data-group="plugins-recommend">
-          <h3 class="group__title" data-i18n="plugins.recommend.title">Recommend</h3>
+          <h3 class="group__title group__title--sec"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"/></svg><span data-i18n="plugins.recommend.title">Recommend</span></h3>
           <div class="group__rows"><div class="area">
             <textarea id="plugins-task" maxlength="2000" aria-label="What will you work on?" data-i18n-aria-label="common.task.label" placeholder="Fix the login page, write the release notes" data-i18n-placeholder="common.task.placeholder"></textarea>
             <div class="area__foot">
@@ -1053,7 +1049,7 @@
           </div></div>
         </div>
         <div class="group ext-all" data-group="plugins-install">
-          <h3 class="group__title" data-i18n="plugins.install.title">Install</h3>
+          <h3 class="group__title group__title--sec"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span data-i18n="plugins.install.title">Install</span></h3>
           <div class="group__rows">
             <div class="area"><div class="area__foot">
               <input id="plugins-request" class="line" type="text" maxlength="2000" autocomplete="off" aria-label="What should it do?" data-i18n-aria-label="plugins.install.request.label" placeholder="Review pull requests, work with Figma" data-i18n-placeholder="plugins.install.request.placeholder">
@@ -1093,6 +1089,7 @@
           </div>
         </div>
         <div class="pv-panel" data-subp="mcp" id="ext-mcp" hidden>
+          <h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-server"/></svg></span><span data-i18n="mcp.title">MCP servers</span></h3>
           <div id="settings-mcp" class="ext-all"></div>
         </div>
         <div class="menu pop catalog-pop" id="ext-picker" popover="auto" aria-label="Add from the catalog" data-i18n-aria-label="extensions.picker.label" role="region">
@@ -1352,7 +1349,7 @@
           <div id="mcp-list" class="panel"></div>
         </div>
         <div class="panel" data-panel="failing" hidden><div class="group"><h3 class="group__title ext-only" data-i18n="mcp.failing.title">Not connected</h3><div id="mcp-failing" class="group__rows"></div></div></div>
-        <div class="panel" data-panel="recommend" hidden><div class="group"><h3 class="group__title ext-only" data-i18n="mcp.recommend.title">Recommend</h3><div class="group__rows"><div class="area">
+        <div class="panel" data-panel="recommend" hidden><div class="group"><h3 class="group__title group__title--sec ext-only"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"/></svg><span data-i18n="mcp.recommend.title">Recommend</span></h3><div class="group__rows"><div class="area">
           <label class="row__label" for="mcp-task" data-i18n="common.task.label">What will you work on?</label>
           <textarea id="mcp-task" maxlength="2000" placeholder="Fix the login page, write the release notes" data-i18n-placeholder="common.task.placeholder"></textarea>
           <div class="area__foot">
@@ -1361,7 +1358,7 @@
             <button id="mcp-recommend" class="btn btn--accent" type="button" data-i18n="common.recommend">Recommend</button>
           </div>
         </div></div></div></div>
-        <div class="panel" data-panel="add" hidden><div class="group"><h3 class="group__title ext-only" data-i18n="mcp.add.title">Add server</h3><div class="group__rows"><div class="area">
+        <div class="panel" data-panel="add" hidden><div class="group"><h3 class="group__title group__title--sec ext-only"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span data-i18n="mcp.add.title">Add server</span></h3><div class="group__rows"><div class="area">
           <div id="mcp-add-section" class="mcp__suggest" hidden>
             <span class="row__label" data-i18n="mcp.add.suggestions">Suggestions</span>
             <div id="mcp-suggest" class="chips"></div>
