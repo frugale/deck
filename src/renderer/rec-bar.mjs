@@ -164,9 +164,9 @@ function drawBar() {
   collapse.querySelector('use').setAttribute('href', session.collapsed ? '#i-chevron-up' : '#i-minimize-2');
   collapse.dataset.tip = t(session.collapsed ? 'rec.bar.expand.tip' : 'rec.bar.collapse.tip');
   $('sub').hidden = !session.pen;
-  for (const swatch of document.querySelectorAll('[data-color]')) swatch.setAttribute('aria-pressed', swatch.dataset.color === session.penColor);
-  for (const radio of document.querySelectorAll('input[name="tool"]')) radio.checked = radio.value === session.penTool;
-  $('fade').checked = Boolean(session.penFade);
+  for (const swatch of document.querySelectorAll('input[name="pen-color"]')) swatch.checked = swatch.value === session.penColor;
+  for (const button of document.querySelectorAll('[data-tool]')) button.setAttribute('aria-pressed', String(button.dataset.tool === session.penTool));
+  $('fade').setAttribute('aria-pressed', String(Boolean(session.penFade)));
   tick();
 }
 
@@ -249,9 +249,10 @@ $('spot').onclick = () => act('spot', { on: !session.spot });
 $('note').onclick = () => (noteOpen ? closeNote() : setNote(true));
 $('collapse').onclick = () => act('collapse', { on: !session.collapsed });
 
-for (const swatch of document.querySelectorAll('[data-color]')) swatch.onclick = () => act('pen-set', { penColor: swatch.dataset.color });
-for (const radio of document.querySelectorAll('input[name="tool"]')) radio.onchange = () => act('pen-set', { penTool: radio.value });
-$('fade').onchange = () => act('pen-set', { penFade: $('fade').checked });
+for (const swatch of document.querySelectorAll('input[name="pen-color"]')) swatch.onchange = () => act('pen-set', { penColor: swatch.value });
+for (const button of document.querySelectorAll('[data-tool]')) button.onclick = () => act('pen-set', { penTool: button.dataset.tool });
+$('fade').onclick = () => act('pen-set', { penFade: !session.penFade });
+$('pen-done').onclick = () => act('pen', { on: false });
 $('undo').onclick = () => ink('undo');
 $('clear').onclick = () => ink('clear');
 
@@ -268,6 +269,8 @@ addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && confirming) {
     setConfirming(false);
     $('discard').focus();
+  } else if (event.key === 'Escape' && session?.pen && $('notepop').hidden) {
+    act('pen', { on: false });
   } else if (session?.pen && event.ctrlKey && event.key.toLowerCase() === 'z' && event.target !== text) {
     event.preventDefault();
     ink('undo');

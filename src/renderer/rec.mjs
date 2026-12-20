@@ -785,7 +785,7 @@ const OVERLAYS = ['rec-frame', 'rec-ink', 'rec-bar', 'rec-cam'];
 const CAM_SCALES = { s: 0.75, m: 1, l: 1.5 };
 const fresh = () => ({
   phase: 'idle', count: 0, ms: 0, at: Date.now(), id: null, display: null, target: null, muted: { mic: !s.mic, system: !s.system },
-  pen: false, spot: false, cam: false, collapsed: false, penTool: 'stroke', penColor: 'rec', penFade: true, notes: [], noteOpen: false, done: null,
+  pen: false, spot: false, cam: false, collapsed: false, penTool: 'stroke', penColor: 'pen-red', penFade: true, notes: [], noteOpen: false, done: null,
 });
 let session = fresh();
 // What this recording was started with: Deck Rec's options may change while it runs.
