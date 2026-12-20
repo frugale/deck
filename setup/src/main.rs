@@ -1,7 +1,10 @@
-// Frugal Deck's setup: a window in the Deck's style around the NSIS installer from `cargo tauri build`, which runs silently inside it.
+// Frugale Deck's setup: a window in the Deck's style around the NSIS installer from `cargo tauri build`, which runs silently inside it.
 // With --uninstall it is also the uninstaller Windows opens (installer.nsh copies it beside the Deck), with the data choices.
 #![windows_subsystem = "windows"]
 
+#[path = "../../src-tauri/src/compat.rs"]
+#[allow(dead_code)]
+mod compat;
 mod consolidation;
 #[path = "../../src-tauri/src/i18n.rs"]
 mod i18n;
@@ -20,7 +23,12 @@ use tauri_plugin_dialog::DialogExt;
 
 const NSIS: &[u8] = include_bytes!(env!("DECK_NSIS"));
 const VERSION: &str = env!("DECK_VERSION");
-const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Frugal Deck";
+const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Frugale Deck";
+// What the Deck was called before the rename: installing replaces it.
+const OLD_UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Frugal Deck";
+const OLD_NAME: &str = "Frugal Deck";
+const OLD_EXE: &str = "frugal-deck.exe";
+const EXE: &str = "frugale-deck.exe";
 // ShellExecuteEx's error when the administrator prompt is refused.
 const CANCELLED: i32 = 0x8007_04C7_u32 as i32;
 // The Deck's "Keep transcripts" value in each account's settings.json (accounts.rs KEEP_DAYS).
@@ -30,24 +38,78 @@ const KEEP_DAYS: i64 = 3650;
 static UNINSTALL_FROM: OnceLock<PathBuf> = OnceLock::new();
 
 fn folder() -> PathBuf {
-    std::env::temp_dir().join("frugal-deck-setup")
+    std::env::temp_dir().join("frugale-deck-setup")
 }
 
 fn write_nsis() -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(folder())?;
-    let file = folder().join(format!("Frugal Deck_{VERSION}_x64-setup.exe"));
+    let file = folder().join(format!("Frugale Deck_{VERSION}_x64-setup.exe"));
     std::fs::write(&file, NSIS)?;
     Ok(file)
 }
 
+// A registry value of an install's uninstall key, per user first: (mode, value).
+fn uninstall_value(key: &str, name: &str) -> Option<(&'static str, String)> {
+    [("HKCU", "user"), ("HKLM", "machine")].into_iter().find_map(|(root, mode)| {
+        let output = Command::new(system32("reg.exe")).args(["query", &format!("{root}\\{key}"), "/v", name, "/reg:64"]).creation_flags(NO_WINDOW).output().ok()?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        let line = text.lines().find(|line| line.trim_start().starts_with(name))?;
+        // "    DisplayVersion    REG_SZ    0.1.0": the value is what follows the type.
+        let value = line.split_once("REG_SZ").or_else(|| line.split_once("REG_EXPAND_SZ"))?.1.trim().to_owned();
+        output.status.success().then_some((mode, value))
+    })
+}
+
 // The install NSIS would update, per user first, with its version.
 fn installed() -> Option<Value> {
-    [("HKCU", "user"), ("HKLM", "machine")].into_iter().find_map(|(root, mode)| {
-        let output = Command::new(system32("reg.exe")).args(["query", &format!("{root}\\{UNINSTALL_KEY}"), "/v", "DisplayVersion", "/reg:64"]).creation_flags(NO_WINDOW).output().ok()?;
-        let text = String::from_utf8_lossy(&output.stdout);
-        let version = text.lines().find(|line| line.contains("DisplayVersion"))?.split_whitespace().last()?.to_owned();
-        output.status.success().then(|| json!({ "mode": mode, "version": version }))
-    })
+    uninstall_value(UNINSTALL_KEY, "DisplayVersion").map(|(mode, version)| json!({ "mode": mode, "version": version }))
+}
+
+// The install of the Deck under its old name, which installing replaces.
+fn old_installed() -> Option<Value> {
+    uninstall_value(OLD_UNINSTALL_KEY, "DisplayVersion").map(|(mode, version)| json!({ "mode": mode, "version": version }))
+}
+
+// Removes the old-name install: its own uninstaller first (shortcuts, registry entry, program files, administrator task), then
+// whatever it left of those. Only program files go; the data folders are never touched.
+fn remove_old_install() -> Result<(), String> {
+    let Some((mode, _)) = uninstall_value(OLD_UNINSTALL_KEY, "DisplayVersion") else { return Ok(()) };
+    let _ = Command::new(system32("taskkill.exe")).args(["/F", "/T", "/IM", OLD_EXE]).creation_flags(NO_WINDOW).status();
+    let location = uninstall_value(OLD_UNINSTALL_KEY, "InstallLocation").map(|(_, path)| PathBuf::from(path.trim_matches('"')));
+    let default = if mode == "user" { std::env::var_os("LOCALAPPDATA").map(|dir| PathBuf::from(dir).join("Programs").join(OLD_NAME)) } else { std::env::var_os("ProgramFiles").map(|dir| PathBuf::from(dir).join(OLD_NAME)) };
+    // Only a folder that holds the old program counts; its uninstaller may ask for administrator rights.
+    let program = location.into_iter().chain(default).find(|dir| dir.join(OLD_EXE).is_file() || dir.join("uninstall.exe").is_file());
+    if let Some(dir) = &program {
+        let uninstaller = dir.join("uninstall.exe");
+        if uninstaller.is_file() {
+            match run(&uninstaller, "/S") {
+                Ok(_) => {}
+                Err(error) if error.code().0 == CANCELLED => return Err(i18n::t("error.administrator-permission-not-granted", &[])),
+                Err(error) => return Err(i18n::t("setup.error.program-removal", &[("error", &error.message())])),
+            }
+            // uninstall.exe hands over to a copy of itself and exits at once.
+            let start = Instant::now();
+            while dir.join(OLD_EXE).exists() && start.elapsed() < Duration::from_secs(60) { std::thread::sleep(Duration::from_millis(250)); }
+        }
+    }
+    // What the uninstaller did not get to (or was not there for): the shortcuts, the registry entry and the program folder.
+    let mut errors = Vec::new();
+    let under = |var: &str, rest: &str| std::env::var_os(var).map(|dir| PathBuf::from(dir).join(rest));
+    let wide: Vec<u8> = OLD_EXE.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let starts_old_exe = |file: &Path| std::fs::read(file).is_ok_and(|bytes| {
+        bytes.windows(OLD_EXE.len()).any(|part| part.eq_ignore_ascii_case(OLD_EXE.as_bytes())) || bytes.windows(wide.len()).any(|part| part.eq_ignore_ascii_case(&wide))
+    });
+    let menus = [under("APPDATA", r"Microsoft\Windows\Start Menu\Programs"), under("ProgramData", r"Microsoft\Windows\Start Menu\Programs"), under("USERPROFILE", "Desktop"), under("PUBLIC", "Desktop")];
+    for dir in menus.into_iter().flatten() {
+        // Only a shortcut that starts the old exe, never a file of the user's with the same name.
+        let file = dir.join(format!("{OLD_NAME}.lnk"));
+        if file.is_file() && starts_old_exe(&file) { remove(&file, &mut errors); }
+    }
+    if let Some(dir) = program.filter(|dir| dir.file_name().is_some_and(|name| name == OLD_NAME)) { remove(&dir, &mut errors); }
+    for root in ["HKCU", "HKLM"] {
+        let _ = Command::new(system32("reg.exe")).args(["delete", &format!("{root}\\{OLD_UNINSTALL_KEY}"), "/f", "/reg:64"]).creation_flags(NO_WINDOW).output();
+    }
+    if errors.is_empty() { Ok(()) } else { Err(i18n::t("setup.error.program-removal", &[("error", &errors.join("; "))])) }
 }
 
 // The installer asks for administrator rights in its manifest, which CreateProcess refuses and ShellExecute prompts for.
@@ -89,31 +151,31 @@ fn documents() -> Option<PathBuf> {
 
 // The sessions the Deck started (chat.rs record_session); older ones count as Claude Code's.
 fn deck_ids(home: &Path) -> HashSet<String> {
-    std::fs::read_to_string(home.join(".frugal-deck").join("sessions.txt")).unwrap_or_default()
+    std::fs::read_to_string(compat::deck_dir(home).join("sessions.txt")).unwrap_or_default()
         .lines().map(|line| line.trim().to_owned()).filter(|line| !line.is_empty()).collect()
 }
 
 fn index_files(home: &Path) -> Vec<PathBuf> {
-    let deck = home.join(".frugal-deck");
+    let deck = compat::deck_dir(home);
     ["deck.db", "deck.db-wal", "deck.db-shm", "sessions.txt"].iter().map(|name| deck.join(name)).collect()
 }
 
 // The Deck's settings: its own and the renderer's (ui.json), the WebView2 folder that holds localStorage, and the voice models.
 fn settings_paths(home: &Path) -> Vec<PathBuf> {
-    let deck = home.join(".frugal-deck");
+    let deck = compat::deck_dir(home);
     let mut paths = vec![deck.join("settings.json"), deck.join("ui.json")];
+    // The old names stay listed: a Deck that was never started under the new name still has its data there.
     if let Some(roaming) = std::env::var_os("APPDATA").map(PathBuf::from) {
-        paths.push(roaming.join("hq.frugal.deck"));
-        paths.push(roaming.join("frugal-deck"));
+        paths.extend(["hq.frugale.deck", "frugale-deck", "hq.frugal.deck", "frugal-deck"].map(|name| roaming.join(name)));
     }
     if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
-        paths.push(local.join("hq.frugal.deck"));
+        paths.extend(["hq.frugale.deck", "hq.frugal.deck"].map(|name| local.join(name)));
     }
     paths
 }
 
 fn ui_file(home: &Path) -> PathBuf {
-    home.join(".frugal-deck").join("ui.json")
+    compat::deck_dir(home).join("ui.json")
 }
 
 // What an earlier install left, for the installer's notice and the uninstaller's choices.
@@ -141,8 +203,8 @@ fn data(home: &Path) -> Value {
 fn folders() -> Value {
     let var = |name: &str| std::env::var(name).ok();
     json!({
-        "user": var("LOCALAPPDATA").map(|dir| format!(r"{dir}\Programs\Frugal Deck")),
-        "machine": var("ProgramFiles").map(|dir| format!(r"{dir}\Frugal Deck")),
+        "user": var("LOCALAPPDATA").map(|dir| format!(r"{dir}\Programs\Frugale Deck")),
+        "machine": var("ProgramFiles").map(|dir| format!(r"{dir}\Frugale Deck")),
         "programFiles": var("ProgramFiles"),
     })
 }
@@ -153,7 +215,7 @@ async fn info() -> Value {
     let home = home().ok();
     json!({
         "version": VERSION,
-        "installed": installed(),
+        "installed": installed().or_else(old_installed),
         "uninstall": uninstall,
         "data": home.as_ref().map(|h| data(h)),
         "folders": folders(),
@@ -175,7 +237,7 @@ fn find_cli(name: &str) -> Option<PathBuf> {
 }
 
 fn frugal_accounts(home: &Path) -> Vec<Value> {
-    read_json(&home.join(".frugal/accounts.json")).and_then(|data| data["accounts"].as_array().cloned()).unwrap_or_default()
+    read_json(&crate::compat::data_dir(home).join("accounts.json")).and_then(|data| data["accounts"].as_array().cloned()).unwrap_or_default()
 }
 
 // The first line of `<tool> --version` as a bare version ("v24.1.0" and "2.1.5 (Claude Code)" both give the number).
@@ -203,14 +265,20 @@ fn claude_cli() -> Option<PathBuf> {
 }
 
 fn store_dir(home: &Path) -> PathBuf {
-    home.join(".frugal-deck").join("store")
+    compat::deck_dir(home).join("store")
 }
 
 // Plugin id -> installed version in the Deck's store (what the Deck's plugin store installs into).
 fn store_plugins(home: &Path) -> Value {
     let installed = read_json(&store_dir(home).join("plugins/installed_plugins.json")).unwrap_or_else(|| json!({}));
-    let plugins = installed["plugins"].as_object().into_iter().flatten().filter(|(_, entries)| entries.as_array().is_some_and(|list| !list.is_empty()));
-    Value::Object(plugins.map(|(id, entries)| (id.clone(), entries[0]["version"].clone())).collect())
+    let plugins = installed["plugins"].as_object().into_iter().flatten().filter(|(id, entries)| {
+        !compat::is_plugin_id(id) && entries.as_array().is_some_and(|list| !list.is_empty())
+    });
+    let mut versions = serde_json::Map::from_iter(plugins.map(|(id, entries)| (id.clone(), entries[0]["version"].clone())));
+    if let Some((_, entry, _)) = compat::resolve_plugin(&store_dir(home), &installed) {
+        versions.insert("frugal".into(), entry["version"].clone());
+    }
+    Value::Object(versions)
 }
 
 // What is already on this PC, with versions: null when missing.
@@ -224,10 +292,9 @@ fn components(home: Option<&Path>) -> Value {
     })
 }
 
-// frugal, and Anthropic's official plugins: (plugin id, marketplace name, marketplace source) as the Deck's plugin store adds them (update.rs FRUGAL_REPO).
+// Anthropic's official plugins: plugin id, marketplace name, and marketplace source.
 fn plugin_source(id: &str) -> Option<(String, &'static str, &'static str)> {
     match id {
-        "frugal" => Some(("frugal@frugal".into(), "frugal", "frugal-hq/frugal")),
         "frontend-design" | "code-review" | "commit-commands" | "security-guidance" => Some((format!("{id}@claude-plugins-official"), "claude-plugins-official", "anthropics/claude-plugins-official")),
         _ => None,
     }
@@ -259,15 +326,23 @@ fn install_claude() -> Result<(), String> {
 
 // Installs into the Deck's store like its plugin store does: `claude plugin install` with the store as the config folder.
 fn install_plugin(id: &str) -> Result<(), String> {
-    let (plugin, market, source) = plugin_source(id).ok_or_else(|| i18n::t("setup.error.unknown-component", &[]))?;
     let home = home()?;
-    if store_plugins(&home).get(&plugin).is_some() { return Ok(()); }
+    let component = if id == "frugal" { None } else { Some(plugin_source(id).ok_or_else(|| i18n::t("setup.error.unknown-component", &[]))?) };
+    let installed_id = component.as_ref().map_or(id, |(plugin, _, _)| plugin.as_str());
+    if store_plugins(&home).get(installed_id).is_some() { return Ok(()); }
     let claude = claude_cli().ok_or_else(|| i18n::t("error.no-claude", &[]))?;
     let store = store_dir(&home);
     std::fs::create_dir_all(&store).map_err(|error| error.to_string())?;
     let step = |args: &[&str]| logged(Command::new(&claude).args(args).env("CLAUDE_CONFIG_DIR", &store).current_dir(&home), Duration::from_secs(300));
-    let known = read_json(&store.join("plugins/known_marketplaces.json")).is_some_and(|known| known.get(market).is_some());
-    if !known { step(&["plugin", "marketplace", "add", source])?; }
+    let known = || read_json(&store.join("plugins/known_marketplaces.json")).unwrap_or_default();
+    let plugin = if let Some((plugin, market, source)) = component {
+        if known().get(market).is_none() { step(&["plugin", "marketplace", "add", source])?; }
+        plugin
+    } else {
+        if compat::marketplace(&known()).is_none() { step(&["plugin", "marketplace", "add", compat::GITHUB_MARKETPLACE])?; }
+        compat::marketplace(&known()).and_then(compat::plugin_id)
+            .ok_or_else(|| i18n::t("error.frugal-marketplace-missing", &[]))?.to_owned()
+    };
     step(&["plugin", "install", &plugin]).map(|_| ())
 }
 
@@ -344,9 +419,9 @@ fn move_db_aside(dir: &Path, stamp: u64) -> std::io::Result<PathBuf> {
 async fn install_opencode() -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(|| {
         let home = home()?;
-        let frugal = [home.join(".frugal-deck/store"), home.join(".claude")].iter().find_map(|dir| {
-            let install = read_json(&dir.join("plugins/installed_plugins.json"))?;
-            Some(PathBuf::from(install["plugins"]["frugal@frugal"][0]["installPath"].as_str()?)).filter(|dir| dir.is_dir())
+        let frugal = [store_dir(&home), home.join(".claude")].iter().find_map(|dir| {
+            let installed = read_json(&dir.join("plugins/installed_plugins.json"))?;
+            compat::resolve_plugin(dir, &installed).map(|(_, _, path)| path)
         });
         let script = frugal.ok_or_else(|| i18n::t("error.install-frugal-first", &[]))?.join("accounts/server.py");
         if find_cli("opencode").is_none() {
@@ -405,12 +480,12 @@ fn set_ui(key: String, value: String) -> Result<(), String> {
     Ok(())
 }
 
-// The folder picker; the chosen folder always ends in "Frugal Deck".
+// The folder picker; the chosen folder always ends in "Frugale Deck".
 #[tauri::command]
 async fn pick_folder(app: AppHandle) -> Option<String> {
     let picked = tauri::async_runtime::spawn_blocking(move || app.dialog().file().blocking_pick_folder()).await.ok()??;
     let path = picked.into_path().ok()?;
-    let path = if path.file_name().is_some_and(|name| name == "Frugal Deck") { path } else { path.join("Frugal Deck") };
+    let path = if path.file_name().is_some_and(|name| name == "Frugale Deck") { path } else { path.join("Frugale Deck") };
     Some(path.to_string_lossy().into_owned())
 }
 
@@ -426,9 +501,16 @@ fn valid_folder(folder: &str) -> Result<(), String> {
 async fn install(everyone: bool, open: bool, folder: Option<String>) -> Result<(), String> {
     if let Some(folder) = &folder { valid_folder(folder)?; }
     tauri::async_runtime::spawn_blocking(move || {
+        // The Deck under its old name goes first: its shortcuts, registry entry and program folder, never its data.
+        let old = old_installed();
+        remove_old_install()?;
         let nsis = write_nsis().map_err(|error| error.to_string())?;
-        // An existing install keeps its mode and folder; /R opens the Deck as the user once it is in place.
-        let mode = if installed().is_some() { "" } else if everyone { " /AllUsers" } else { " /CurrentUser" };
+        // An existing install keeps its mode and folder (the replaced one keeps its mode); /R opens the Deck as the user once it is in place.
+        let mode = match (&old, installed().is_some()) {
+            (_, true) => "",
+            (Some(old), false) => if old["mode"] == "machine" { " /AllUsers" } else { " /CurrentUser" },
+            (None, false) => if everyone { " /AllUsers" } else { " /CurrentUser" },
+        };
         // /SETUP= lets installer.nsh copy this exe beside the Deck as its uninstaller.
         let setup = std::env::current_exe().map(|exe| format!(" /SETUP=\"{}\"", exe.display())).unwrap_or_default();
         // /D= must come last and unquoted; an existing install keeps its folder.
@@ -447,10 +529,10 @@ async fn install(everyone: bool, open: bool, folder: Option<String>) -> Result<(
 }
 
 fn free_name(dir: &Path) -> PathBuf {
-    let mut file = dir.join("Frugal Deck backup.zip");
+    let mut file = dir.join("Frugale Deck backup.zip");
     for n in 2.. {
         if !file.exists() { break; }
-        file = dir.join(format!("Frugal Deck backup ({n}).zip"));
+        file = dir.join(format!("Frugale Deck backup ({n}).zip"));
     }
     file
 }
@@ -468,7 +550,7 @@ async fn uninstall(app: AppHandle, deck: bool, claude: bool, groups: bool, setti
         let step = |name: &str| { let _ = app.emit("step", name); };
 
         step("close");
-        let _ = Command::new(system32("taskkill.exe")).args(["/F", "/T", "/IM", "frugal-deck.exe"]).creation_flags(NO_WINDOW).status();
+        for exe in [EXE, OLD_EXE] { let _ = Command::new(system32("taskkill.exe")).args(["/F", "/T", "/IM", exe]).creation_flags(NO_WINDOW).status(); }
         std::thread::sleep(Duration::from_millis(500));
 
         // The sessions to delete, as they are now: the backup below must hold the current configuration, not a restored one.
@@ -484,9 +566,9 @@ async fn uninstall(app: AppHandle, deck: bool, claude: bool, groups: bool, setti
             let dir = documents().unwrap_or_else(|| home.clone());
             let zip = free_name(&dir);
             // Paths relative to home, one per line, for tar -T: the Deck's folder (index, archive, settings) and the sessions to delete.
-            let deck_dir = home.join(".frugal-deck");
+            let deck_dir = compat::deck_dir(&home);
             let mut list: Vec<String> = Vec::new();
-            if deck_dir.exists() { list.push(".frugal-deck".into()); }
+            if deck_dir.exists() { list.extend(deck_dir.file_name().map(|name| name.to_string_lossy().into_owned())); }
             list.extend(doomed.iter().filter(|p| !p.starts_with(&deck_dir)).filter_map(|p| p.strip_prefix(&home).ok()).map(|p| p.to_string_lossy().into_owned()));
             if !list.is_empty() {
                 std::fs::create_dir_all(folder()).map_err(|e| e.to_string())?;
@@ -498,7 +580,7 @@ async fn uninstall(app: AppHandle, deck: bool, claude: bool, groups: bool, setti
 
         if let Some(dir) = UNINSTALL_FROM.get() {
             step("program");
-            let deck_exe = dir.join("frugal-deck.exe");
+            let deck_exe = dir.join(EXE);
             match run(&dir.join("uninstall.exe"), "/S") {
                 Ok(_) => {}
                 Err(error) if error.code().0 == CANCELLED => return Err(i18n::t("setup.error.uninstall-permission-denied", &[])),
@@ -542,8 +624,8 @@ async fn uninstall(app: AppHandle, deck: bool, claude: bool, groups: bool, setti
                 if let Err(error) = write_json(&file, &config) { errors.push(path_error(&file, error)); }
             }
         }
-        if deck && claude { remove(&home.join(".frugal-deck").join("archive"), &mut errors); }
-        let _ = std::fs::remove_dir(home.join(".frugal-deck"));
+        if deck && claude { remove(&compat::deck_dir(&home).join("archive"), &mut errors); }
+        for name in compat::DECK_DIRS { let _ = std::fs::remove_dir(home.join(name)); }
 
         step("done");
         Ok(json!({ "backup": saved, "errors": errors }))
@@ -571,7 +653,7 @@ fn main() {
             // Started from the install folder: run from a copy in %TEMP%, so uninstall.exe can remove that folder.
             None => {
                 if let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
-                    let copy = folder().join("Frugal Deck Uninstall.exe");
+                    let copy = folder().join("Frugale Deck Uninstall.exe");
                     let copied = std::fs::create_dir_all(folder()).and_then(|_| std::fs::copy(std::env::current_exe().unwrap(), &copy));
                     if copied.is_ok() && Command::new(&copy).arg("--uninstall").arg("--from").arg(&dir).spawn().is_ok() {
                         return;
@@ -607,7 +689,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![info, consolidation::inventory, consolidation::consolidate, consolidation::restore, set_language, set_ui, pick_folder, install, install_component, install_opencode, uninstall_command, reveal, quit])
         .run(tauri::generate_context!())
-        .expect("Frugal Deck Setup failed to start");
+        .expect("Frugale Deck Setup failed to start");
 }
 
 #[cfg(test)]

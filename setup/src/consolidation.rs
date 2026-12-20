@@ -54,14 +54,14 @@ fn dir_size(dir: &Path) -> u64 {
 }
 
 // Every session on disk by id: its transcript in an account's projects/<project>/, the <id>/ folder beside it
-// (subagents, tool results) and the Deck's archive copy, ~/.frugal-deck/archive/<path relative to home>.gz.
+// (subagents, tool results) and the Deck's archive copy, ~/.frugale-deck/archive/<path relative to home>.gz.
 pub(crate) fn sessions(home: &Path) -> HashMap<String, Vec<PathBuf>> {
     let mut found: HashMap<String, Vec<PathBuf>> = HashMap::new();
     for dir in claude_dirs(home) {
         sessions_in(&dir, &mut found);
     }
     let mut copies = Vec::new();
-    walk(&home.join(".frugal-deck").join("archive"), &mut copies);
+    walk(&crate::compat::deck_dir(home).join("archive"), &mut copies);
     for path in copies {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         if let Some(id) = name.strip_suffix(".jsonl.gz") { found.entry(id.to_owned()).or_default().push(path); }
@@ -95,7 +95,7 @@ pub(crate) fn write_json(file: &Path, value: &Value) -> std::io::Result<()> {
 }
 
 pub(crate) fn consolidation_file(home: &Path) -> PathBuf {
-    home.join(".frugal-deck").join("consolidation.json")
+    crate::compat::deck_dir(home).join("consolidation.json")
 }
 
 const INSTALLED_PLUGINS: &str = "plugins/installed_plugins.json";
@@ -103,7 +103,7 @@ const KNOWN_MARKETPLACES: &str = "plugins/known_marketplaces.json";
 static CONSOLIDATION: Mutex<()> = Mutex::new(());
 
 fn store_dir(home: &Path) -> PathBuf {
-    home.join(".frugal-deck").join("store")
+    crate::compat::deck_dir(home).join("store")
 }
 
 fn plugin_cache(dir: &Path) -> PathBuf {
@@ -275,7 +275,7 @@ pub(crate) async fn inventory() -> Value {
     let (mut accounts, mut copies, mut transcripts) = (Vec::new(), Vec::new(), Vec::new());
     if let Ok(home) = home() {
         let store = store_dir(&home);
-        let known_accounts = read_json(&home.join(".frugal/accounts.json")).unwrap_or_default();
+        let known_accounts = read_json(&crate::compat::data_dir(&home).join("accounts.json")).unwrap_or_default();
         let mut found_sessions = sessions(&home);
         sessions_in(&store, &mut found_sessions);
         let mut dirs = claude_dirs(&home);
@@ -595,7 +595,7 @@ fn plan_account(home: &Path, dirs: &[PathBuf], name: &str) -> Result<Vec<Consoli
     let dir = dirs.iter().find(|dir| dir.file_name().is_some_and(|folder| folder == name)).ok_or_else(|| crate::i18n::t("error.unknown-account", &[]))?;
     let config = load_config(home, &dir.join(".claude.json"))?;
     if !config["oauthAccount"].is_object() { return Err(crate::i18n::t("error.account-signed-out", &[])); }
-    let file = home.join(".frugal/accounts.json");
+    let file = crate::compat::data_dir(home).join("accounts.json");
     let mut accounts = load_config(home, &file)?;
     if registered(&accounts, dir) { return Ok(Vec::new()); }
     let id = name.strip_prefix(".claude-").unwrap_or("main");
@@ -695,7 +695,7 @@ fn copy_directory(home: &Path, source: &Path, destination: &Path) -> Result<(), 
 
 fn consolidation_scratch(home: &Path) -> Result<PathBuf, String> {
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|error| error.to_string())?.as_nanos();
-    let path = home.join(".frugal-deck").join("backups").join(format!(".consolidate-{}-{stamp}", std::process::id()));
+    let path = crate::compat::deck_dir(home).join("backups").join(format!(".consolidate-{}-{stamp}", std::process::id()));
     safe_relative(home, &path)?;
     fs::create_dir(&path).map_err(|error| path_error(&path, error))?;
     Ok(path)
@@ -831,7 +831,7 @@ pub(crate) async fn consolidate(app: tauri::AppHandle, actions: Value) -> Result
     }
 
     let mut manifest = consolidation_manifest(&home)?;
-    let backup_dir = home.join(".frugal-deck").join("backups");
+    let backup_dir = crate::compat::deck_dir(&home).join("backups");
     safe_relative(&home, &backup_dir)?;
     fs::create_dir_all(&backup_dir).map_err(|error| path_error(&backup_dir, error))?;
     let created_at = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|error| error.to_string())?.as_secs();
@@ -910,7 +910,7 @@ pub(crate) fn restore_config() -> Result<(), String> {
     let mut manifest = consolidation_manifest(&home)?;
     while let Some(backup) = manifest["backups"].as_array_mut().unwrap().pop() {
         let zip = home.join(backup["zip"].as_str().ok_or_else(|| crate::i18n::t("setup.error.backup-no-zip", &[]))?);
-        let backup_dir = home.join(".frugal-deck").join("backups");
+        let backup_dir = crate::compat::deck_dir(&home).join("backups");
         if zip.parent() != Some(backup_dir.as_path()) || zip.extension().is_none_or(|ext| ext != "zip") {
             return Err(crate::i18n::t("setup.error.invalid-backup-path", &[("path", &zip.display())]));
         }
@@ -1084,7 +1084,7 @@ mod tests {
         let temp = TempDir::new();
         let home = &temp.0;
         let store = store_dir(home);
-        assert_eq!(store, home.join(".frugal-deck").join("store"));
+        assert_eq!(store, home.join(".frugale-deck").join("store"));
         let installed = store.join(INSTALLED_PLUGINS);
         let known = store.join(KNOWN_MARKETPLACES);
         let cache = plugin_cache(&store).join("market").join("example").join("1.0");

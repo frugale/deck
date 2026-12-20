@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title data-i18n="setup.title">Frugal Deck Setup</title>
+<title data-i18n="setup.title">Frugale Deck Setup</title>
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="fonts/host-grotesk/400.css">
@@ -158,7 +158,7 @@
 </svg>
 
 <aside class="rail">
-  <div class="lockup"><svg aria-hidden="true"><use href="#logo"/></svg><span>Frugal Deck</span></div>
+  <div class="lockup"><svg aria-hidden="true"><use href="#logo"/></svg><span>Frugale Deck</span></div>
   <ol id="steps" class="steps"></ol>
   <p id="ver" class="ver"></p>
 </aside>
@@ -166,7 +166,7 @@
 <main>
   <button id="close" class="close" type="button" aria-label="Close" data-i18n-aria-label="setup.close"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"/></svg></button>
   <div class="head">
-    <h1 id="title" data-i18n="setup.install.title">Install Frugal Deck</h1>
+    <h1 id="title" data-i18n="setup.install.title">Install Frugale Deck</h1>
     <span id="start-failed-title" hidden data-i18n="setup.error.start">The setup could not start</span>
     <p id="subtitle"></p>
   </div>
@@ -179,10 +179,10 @@
 
     <!-- Install: Welcome -->
     <div data-views="welcome">
-      <p data-i18n="setup.about.description">Frugal Deck is a desktop client for Claude Code.</p>
-      <p class="note"><strong data-i18n="setup.about.privacy-title">Everything stays on this computer</strong><span data-i18n="setup.about.privacy">Frugal Deck has no servers and collects nothing.</span></p>
+      <p data-i18n="setup.about.description">Frugale Deck is a desktop client for Claude Code.</p>
+      <p class="note"><strong data-i18n="setup.about.privacy-title">Everything stays on this computer</strong><span data-i18n="setup.about.privacy">Frugale Deck has no servers and collects nothing.</span></p>
       <p id="found" class="note" hidden></p>
-      <label id="external-field" class="choice" hidden><input id="external" type="checkbox" checked><b id="external-label"></b><span class="muted" data-i18n="setup.about.external-hint">They stay where they are; Frugal Deck only lists them.</span></label>
+      <label id="external-field" class="choice" hidden><input id="external" type="checkbox" checked><b id="external-label"></b><span class="muted" data-i18n="setup.about.external-hint">They stay where they are; Frugale Deck only lists them.</span></label>
     </div>
 
     <!-- Install: Location -->
@@ -191,7 +191,7 @@
       <label class="choice" id="choice-machine"><input type="radio" name="mode" value="machine" checked><b data-i18n="setup.install.machine">Everyone on this PC</b><span class="muted" data-i18n="setup.install.machine-hint">In Program Files.</span></label>
       <div id="folder-row" class="folder"><span data-i18n="setup.install.folder">Install in</span><span id="folder-path" class="path muted"></span><button id="folder-change" class="btn btn--small" type="button" data-i18n="setup.install.change-folder">Change…</button></div>
       <p id="folder-warn" class="note note--warn" hidden data-i18n="setup.install.folder-warning">Administrator chats are safest in a folder only administrators can change, like Program Files.</p>
-      <label class="check"><input id="open" type="checkbox" checked><span data-i18n="setup.install.open">Open Frugal Deck when done</span></label>
+      <label class="check"><input id="open" type="checkbox" checked><span data-i18n="setup.install.open">Open Frugale Deck when done</span></label>
     </form>
 
     <!-- Install: Import and clean -->
@@ -225,7 +225,7 @@
     <div data-views="components">
       <div id="offline" class="note note--warn" hidden><strong data-i18n="setup.offline.title">You seem to be offline</strong><span data-i18n="setup.offline.text">You can still review the list. Downloads need a connection.</span></div>
       <div id="summary" class="sum" aria-live="polite"></div>
-      <div class="group-h"><h2 data-i18n="setup.group.required">Required for Frugal Deck</h2><span data-i18n="setup.group.required-hint">Installed only if missing</span></div>
+      <div class="group-h"><h2 data-i18n="setup.group.required">Required for Frugale Deck</h2><span data-i18n="setup.group.required-hint">Installed only if missing</span></div>
       <div id="list-required" class="list"></div>
       <div id="optional-group" hidden>
         <div class="group-h"><h2 data-i18n="setup.group.optional">Optional</h2><span data-i18n="setup.group.optional-hint">Uncheck what you don't want</span></div>
@@ -259,10 +259,10 @@
         <button id="keep-all" class="btn btn--small" type="button" data-i18n="setup.keep-everything">Keep everything</button>
         <button id="delete-all" class="btn btn--small" type="button" data-i18n="setup.remove.delete-everything">Delete everything</button>
       </div>
-      <label class="choice" id="row-deck"><input type="checkbox" name="deck"><b data-i18n="setup.remove.delete-deck">Delete sessions started in Frugal Deck</b><span class="muted" id="size-deck"></span></label>
+      <label class="choice" id="row-deck"><input type="checkbox" name="deck"><b data-i18n="setup.remove.delete-deck">Delete sessions started in Frugale Deck</b><span class="muted" id="size-deck"></span></label>
       <label class="choice choice--danger" id="row-claude"><input type="checkbox" name="claude"><b data-i18n="setup.remove.delete-claude">Delete Claude Code CLI and Claude Desktop sessions</b><span class="muted" id="size-claude"></span><span class="warn" data-i18n="setup.remove.claude-warning">Claude Code and Claude Desktop lose them too.</span></label>
       <label class="choice" id="row-groups"><input type="checkbox" name="groups"><b data-i18n="setup.remove.delete-groups">Delete groups, workspaces and the index</b><span class="muted" id="size-groups"></span></label>
-      <label class="choice" id="row-settings"><input type="checkbox" name="settings"><b data-i18n="setup.remove.delete-settings">Delete Frugal Deck settings</b><span class="muted" data-i18n="setup.remove.settings-hint">Your choices in Settings, the chats left open, and downloaded voice models.</span></label>
+      <label class="choice" id="row-settings"><input type="checkbox" name="settings"><b data-i18n="setup.remove.delete-settings">Delete Frugale Deck settings</b><span class="muted" data-i18n="setup.remove.settings-hint">Your choices in Settings, the chats left open, and downloaded voice models.</span></label>
       <p class="note"><strong data-i18n="setup.remove.accounts-title">Account folders are never deleted</strong><span data-i18n="setup.remove.accounts-text">Your ~/.claude-&lt;id&gt; folders and their sign-ins stay where they are.</span></p>
     </form>
 
@@ -402,7 +402,7 @@
       $('review-removed').innerHTML = li(t('setup.review.program'), esc(t('setup.review.program-text')))
         + li(t('setup.review.transcripts'), esc(t('setup.review.transcripts-text')))
         + rows.filter(([name]) => p[name]).map(([, key]) => li(t(key))).join('')
-        + (p.deck && p.claude ? li(t('setup.review.archive'), '<code>~/.frugal-deck/archive</code>') : '');
+        + (p.deck && p.claude ? li(t('setup.review.archive'), '<code>~/.frugale-deck/archive</code>') : '');
       $('review-kept').innerHTML = rows.filter(([name]) => !p[name] && !hidden[name]).map(([, key]) => li(t(key))).join('')
         + (p.deck && p.claude ? '' : li(t('setup.review.archive')))
         + li(t('setup.review.accounts'), '<code>~/.claude-&lt;id&gt;</code>')
@@ -617,7 +617,7 @@
     };
 
     // Components. Required ones are installed only when missing; the rest is up to the user.
-    const have = (id) => ({ claude: components.claude, node: components.node, webview: components.webview, frugal: components.plugins['frugal@frugal'] ?? null })[id]
+    const have = (id) => ({ claude: components.claude, node: components.node, webview: components.webview, frugal: components.plugins.frugal ?? null })[id]
       ?? components.plugins[`${id}@claude-plugins-official`] ?? null;
     const REQUIRED = ['deck', 'claude', 'node', 'webview', 'frugal'];
     const RECOMMENDED = ['lsf', 'tasteskill', 'frontend-design', 'code-review', 'commit-commands', 'security-guidance'];
@@ -638,7 +638,7 @@
       const locked = REQUIRED.includes(id);
       return locked || wanted[id] ? ['add', t('setup.status.will-install')] : ['no', t('setup.status.not-selected')];
     };
-    const name = (id) => ({ deck: 'Frugal Deck', claude: 'Claude Code CLI', node: 'Node.js + npm', webview: 'WebView2 Runtime', frugal: 'frugal plugin', opencode: 'OpenCode', lsf: 'lsf-logo-geometry-system skill', tasteskill: 'tasteskill' })[id] ?? id;
+    const name = (id) => ({ deck: 'Frugale Deck', claude: 'Claude Code CLI', node: 'Node.js + npm', webview: 'WebView2 Runtime', frugal: 'Frugale plugin', opencode: 'OpenCode', lsf: 'lsf-logo-geometry-system skill', tasteskill: 'tasteskill' })[id] ?? id;
     const row = (id, locked) => {
       const [kind, text] = status(id);
       const done = kind === 'inst';
