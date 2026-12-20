@@ -6,6 +6,7 @@ mod activity;
 mod archive;
 mod chat;
 mod chats_export;
+mod compat;
 #[path = "../../setup/src/consolidation.rs"]
 #[allow(dead_code)]
 mod consolidation;
@@ -17,6 +18,7 @@ mod i18n;
 mod index;
 mod local_models;
 mod mcp;
+mod migrate;
 mod organizer;
 mod plugins;
 mod os;
@@ -42,7 +44,7 @@ use tauri::{webview::Color, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindo
 
 // The renderer's localStorage, mirrored by deck.js, so a reinstall or a cleared WebView2 folder gets it back.
 fn ui_file() -> Option<std::path::PathBuf> {
-    Some(std::path::PathBuf::from(std::env::var_os("USERPROFILE")?).join(".frugal-deck").join("ui.json"))
+    Some(std::path::PathBuf::from(std::env::var_os("USERPROFILE")?).join(".frugale-deck").join("ui.json"))
 }
 
 #[tauri::command]
@@ -118,6 +120,8 @@ fn main() {
         statusline::edit(&std::env::var("DECK_EDIT_URL").unwrap_or_default(), args.get(2).map_or("", String::as_str));
         return;
     }
+    // Before any data file is opened and before the webview exists: the Frugal names become the Frugale names.
+    migrate::run();
     tauri::Builder::default()
         .setup(|app| {
             statusline::write_editor(&app.path().app_data_dir()?)?;
@@ -133,7 +137,7 @@ fn main() {
             if let Err(error) = accounts.migrate_deck_servers() {
                 debug_log!("mcp", "Failed to migrate Deck MCP servers: {error}");
             }
-            // Also covers accounts added to the Frugal pool outside the Deck.
+            // Also covers accounts added to the Frugale pool outside the Deck.
             let _ = accounts.apply_keep_transcripts();
             app.manage(Mutex::new(accounts));
             activity::init(app.handle().clone(), home, store.clone());
@@ -158,7 +162,7 @@ fn main() {
             };
             if let Some(args) = browser_args() { builder = builder.additional_browser_args(&args); }
             let window = builder
-                .title("Frugal Deck")
+                .title("Frugale Deck")
                 .inner_size(saved.map_or(1200.0, |b| b.width as f64), saved.map_or(800.0, |b| b.height as f64))
                 .decorations(false)
                 .background_color(Color(0x14, 0x17, 0x1b, 0xff))
@@ -477,7 +481,7 @@ fn main() {
             update::update_frugal_source
         ])
         .build(tauri::generate_context!())
-        .expect("Frugal Deck failed to start")
+        .expect("Frugale Deck failed to start")
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 debug_log!("deck", "exit");
