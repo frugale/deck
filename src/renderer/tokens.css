@@ -1,5 +1,6 @@
 :root {
   color-scheme: dark;
+  interpolate-size: allow-keywords;
   --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-3xl: 96px;
   --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem;
   --text-display: 1.728rem; --text-section: 1.2rem; --text-title: 1rem;
@@ -8,7 +9,6 @@
   --dur-spin: 700ms; --dur-pulse: 900ms; --dur-loop: 1400ms; --dur-sway: 3200ms; --dur-once: 420ms; --dur-sweep: 700ms;
   --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
   --color-paper: oklch(17% 0.008 250); --color-paper-2: oklch(21% 0.009 250); --color-paper-3: oklch(13.5% 0.007 250);
-  --sidebar-tile-bg: 33% 0.06; --sidebar-tile-ink: 85% 0.1; --sidebar-swatch: 72% 0.13;
   --color-ink: oklch(95% 0.005 250); --color-ink-2: oklch(83% 0.008 250); --color-muted: oklch(71% 0.01 250);
   --color-rule: oklch(31% 0.01 250); --color-rule-2: oklch(42% 0.012 250);
   --accent-hue: 80; --accent-l: 82%; --accent-c: 0.15; --color-accent: oklch(var(--accent-l) var(--accent-c) var(--accent-hue)); --color-accent-ink: oklch(18% 0.04 calc(var(--accent-hue) - 5)); --color-accent-soft: oklch(29% calc(var(--accent-c) / 3) var(--accent-hue)); --color-focus: var(--color-accent);
@@ -16,7 +16,7 @@
   --color-ok: oklch(76% 0.15 150); --color-warn: oklch(80% 0.14 80); --color-bad: oklch(70% 0.17 25); --color-bad-soft: oklch(24.5% 0.035 25);
   --font-display: "Host Grotesk", ui-sans-serif, system-ui, sans-serif; --font-body: var(--font-display);
   --font-outlier: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
-  --size-control-xs: 24px; --size-control-sm: 28px; --size-row: 32px; --size-control: 36px; --size-control-lg: 40px; --size-chrome: 46px; --size-chip: 18px;
+  --size-control-xs: 24px; --size-control-sm: 28px; --size-row: 32px; --size-control: 36px; --size-control-lg: 40px; --size-chrome: 46px; --size-chip: 20px;
   --icon-sm: 12px; --icon: 16px; --icon-lg: 20px; --radius-sm: 6px;
   --size-meter: 48px; --size-bar: 6px; --size-bar-sm: 4px; --size-thumb: 72px; --popover-width: 23rem; --tab-width: 15rem;
   --dialog-sm: 28rem; --dialog-md: 40rem; --dialog-lg: 56rem; --dialog-xl: 72rem;
@@ -24,27 +24,55 @@
   --color-control: oklch(28% 0.01 250); --color-control-2: oklch(24.5% 0.009 250); --color-highlight: oklch(100% 0 0 / 0.07); --color-scrim: oklch(0% 0 0 / 0.5);
   --shadow-card: 0 12px 32px oklch(0% 0 0 / 0.45); --shadow-float: 0 3px 10px oklch(0% 0 0 / 0.4);
   --shadow-inset: inset 0 1px 2px oklch(0% 0 0 / 0.35); --shadow-ring: var(--shadow-inset), 0 0 0 3px var(--color-accent-soft);
-  --color-claude: oklch(70% 0.14 40); --color-codex: oklch(82% 0.02 250); --color-opencode: oklch(80% 0.02 250); --color-api: oklch(74% 0.1 170); --size-account: 8.3125rem;
-  --color-grok: oklch(90% 0.01 250); --color-antigravity: oklch(78% 0.12 250);
-  --color-openrouter: oklch(76% 0.11 285); --color-hf: oklch(84% 0.14 90); --color-higgsfield: oklch(80% 0.13 145); --color-local: oklch(77% 0.12 245);
   --shadow-seg: 0 1px 2px oklch(0% 0 0 / 0.3);
   --color-shade: oklch(0% 0 0 / 0.12);
   --tracking-display: -0.03em; --display-weight: 500;
   --mask-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
   --mask-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 8.5 3.5 3.5L13 4.5'/%3E%3C/svg%3E");
-  --radius-track: 2px;
-  --radius-xs: 4px;
-  --side-w: 17.5rem;
-  --info-w: 17.5rem;
-  --dur-trace: 1800ms;
-  --color-chip-ps: oklch(75% 0.12 240);
-  --color-chip-mcp: oklch(76% 0.12 190);
   --mask-x: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m4.5 4.5 7 7M11.5 4.5l-7 7'/%3E%3C/svg%3E");
+  --radius-track: 2px; --radius-xs: 4px;
+  --side-w: 17.5rem; --info-w: 17.5rem; --pane-info-w: 14rem;
+  --dur-trace: 1800ms; --dur-settings-flash: 2.4s; --dur-tally: 1600ms;
+  --color-chip-ps: oklch(75% 0.12 240); --color-chip-mcp: oklch(76% 0.12 190);
   --color-rec: oklch(65% 0.22 25); --color-rec-ink: oklch(98% 0.01 25); --color-rec-soft: oklch(27% 0.07 25); --color-rec-glow: oklch(65% 0.22 25 / 0.45);
   --color-wall: oklch(23% 0.03 270); --color-wall-2: oklch(30% 0.06 300);
   --size-rec: 56px; --size-tile: 72px; --size-cam: 112px; --rec-side: 22rem;
-  --dur-settings-flash: 2.4s;
-  --dur-tally: 1600ms;
   --shadow-focus-pane: inset 0 0 0 1.5px var(--color-accent); --shadow-rest-pane: inset 0 0 0 1px var(--color-rule);
-  --pane-info-w: 14rem; --inner-radius: max(calc(var(--radius-card) / 2), calc(var(--radius-card) - var(--space-2xs)));
+  --inner-radius: max(calc(var(--radius-card) / 2), calc(var(--radius-card) - var(--space-2xs)));
+
+  /* v2 additions */
+  --text-meta: 0.6875rem;              /* dense meta: counts, limits, status bars, chips */
+  /* selection: a small NEUTRAL highlight (a lighter surface, brighter text and icon), inset from the row; no stem, never the accent */
+  --color-select: color-mix(in oklab, var(--color-ink) 11%, transparent); --color-select-ink: var(--color-ink); --select-inset: var(--space-3xs);
+  /* tree guide line: the vertical rule beside the children of an open workspace or group */
+  --tree-indent: calc(var(--space-xs) + var(--icon-sm) / 2); --color-tree: var(--color-rule); --color-tree-on: var(--color-muted);
+  --dur-tree: 260ms;
+  /* tree drag and drop (kitTreeDrag in kit.js) */
+  --drag-lift: 1.03; --drag-dim: 0.4; --drag-line: 2px; --drag-gap: var(--space-xs);
+  --color-drop: color-mix(in oklab, var(--color-ink) 16%, transparent); --color-drop-no: color-mix(in oklab, var(--color-bad) 18%, transparent);
+  --shadow-lift: 0 10px 24px oklch(0% 0 0 / 0.5);
+  --frame-w: 3px;                      /* corners of the recording frame */
+  --size-switch-h: 20px; --size-knob: 14px; --size-check: 16px; --size-swatch: 18px; --size-thumb-knob: 14px;
+  --opacity-disabled: 0.45;
+  --color-tip: var(--color-ink); --color-tip-ink: var(--color-paper-3);
+  --color-mark-card: var(--color-ink); --color-mark-tile: var(--color-accent);
+  --dur-view: var(--dur-short);
+  --nudge: 4px;                        /* travel of anything that slides in */
+  /* one annotation palette for Snap and Rec ink (fixed: drawn into images, must not follow the accent) */
+  --color-pen-red: oklch(63% 0.22 25); --color-pen-amber: oklch(82% 0.16 80); --color-pen-green: oklch(66% 0.17 150);
+  --color-pen-blue: oklch(56% 0.2 265); --color-pen-black: oklch(20% 0.01 250); --color-pen-white: oklch(98% 0 0);
+  /* fields and cards: proposal A "Soft" (default); the other proposals are below, chosen with data-field-style */
+  --field-bg: var(--color-control-2); --field-bg-hover: oklch(26.5% 0.01 250);
+  --field-edge: inset 0 1px 0 oklch(100% 0 0 / 0.04); --field-edge-hover: inset 0 0 0 1px var(--color-rule);
+  --field-edge-focus: inset 0 0 0 1px var(--color-accent), 0 0 0 3px var(--color-accent-soft);
+  --field-radius: var(--radius-pill); --field-radius-lg: var(--inner-radius);
+  --seg-thumb: var(--color-rule);
+  --card-bg: var(--color-paper-2); --card-edge: inset 0 1px 0 oklch(100% 0 0 / 0.035); --card-solid: var(--color-paper-2);
+
+  /* App-only tokens */
+  --font-term: "Cascadia Mono", Consolas, monospace;
+  --sidebar-tile-bg: 33% 0.06; --sidebar-tile-ink: 85% 0.1; --sidebar-swatch: 72% 0.13;
+  --color-claude: oklch(70% 0.14 40); --color-codex: oklch(82% 0.02 250); --color-opencode: oklch(80% 0.02 250); --color-api: oklch(74% 0.1 170); --size-account: 8.3125rem;
+  --color-grok: oklch(90% 0.01 250); --color-antigravity: oklch(78% 0.12 250);
+  --color-openrouter: oklch(76% 0.11 285); --color-hf: oklch(84% 0.14 90); --color-higgsfield: oklch(80% 0.13 145); --color-local: oklch(77% 0.12 245);
 }
