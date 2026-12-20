@@ -10246,6 +10246,8 @@ let settingsAtSection = true; // the section itself is chosen, not one of its su
 let settingsSpyHold = 0;
 let settingsUserScroll = false;
 const settingsPaged = (name) => name === 'accounts' || name === 'extensions';
+// Providers and Projects show one subsection at a time.
+const settingsOnePanel = (name) => name === 'accounts' || name === 'projects';
 const settingsTab = (name, sub) => settingsTabs.find((tab) => tab.dataset.section === name && tab.dataset.sub === sub);
 const settingsLabel = (tab) => t((tab.querySelector('.navrow__t') ?? tab).dataset.i18n);
 
@@ -10280,8 +10282,7 @@ function showSettingsNav(name, sub) {
   const top = settingsTab(name);
   top.parentElement.open = true;
   markSettingsNav();
-  // Providers shows one subsection at a time.
-  if (name === 'accounts') for (const panel of settingsBody.querySelectorAll('section[data-section="accounts"] [data-subp]')) panel.hidden = panel.dataset.subp !== sub;
+  if (settingsOnePanel(name)) for (const panel of settingsBody.querySelectorAll(`section[data-section="${name}"] [data-subp]`)) panel.hidden = panel.dataset.subp !== sub;
   $('settings-head-icon').setAttribute('href', top.querySelector('use').getAttribute('href'));
   const selected = settingsTab(name, sub);
   $('settings-head-title').textContent = selected && settingsPaged(name)
@@ -10341,7 +10342,7 @@ settingsBody.addEventListener('animationend', ({ target, animationName }) => {
 for (const kind of ['wheel', 'touchmove', 'keydown', 'pointerdown']) settingsBody.addEventListener(kind, () => { settingsUserScroll = true; }, { passive: true });
 settingsBody.addEventListener('scroll', () => {
   const name = settingsSection;
-  if (!settingsUserScroll || settingsPaged(name) || settingsSearch.value.trim() || Date.now() - settingsSpyHold < 200) return;
+  if (!settingsUserScroll || settingsPaged(name) || settingsOnePanel(name) || settingsSearch.value.trim() || Date.now() - settingsSpyHold < 200) return;
   const panels = [...settingsBody.querySelectorAll(`section[data-section="${name}"] [data-subp]`)];
   const top = settingsBody.getBoundingClientRect().top + 32;
   let panel = panels[0];
@@ -10404,7 +10405,7 @@ function applySettingsFilter() {
   let any = false;
   for (const section of settingsDialog.querySelectorAll('.body > section[data-section]')) {
     const name = section.dataset.section;
-    if (name === 'accounts') for (const panel of section.querySelectorAll('[data-subp]')) panel.hidden = false;
+    if (settingsOnePanel(name)) for (const panel of section.querySelectorAll('[data-subp]')) panel.hidden = false;
     const whole = settingsTabs.some((tab) => tab.dataset.section === name && !tab.disabled && settingsLabel(tab).toLowerCase().includes(query));
     let shown = whole;
     for (const item of section.querySelectorAll(SETTINGS_ITEMS)) {

@@ -3008,5 +3008,7 @@
   "settings.terminal.title": "Terminal",
   "settings.terminal.history.label": "Terminal geçmişi görünümü",
   "settings.notifications.toasts": "Bildirimler",
-  "settings.summaries.summarizing": "Özetleme"
+  "settings.summaries.summarizing": "Özetleme",
+  "projects.management": "Yönetim",
+  "projects.more": "Diğer seçenekler"
 }

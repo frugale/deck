@@ -3010,5 +3010,7 @@
   "settings.terminal.title": "Terminale",
   "settings.terminal.history.label": "Vista della cronologia del terminale",
   "settings.notifications.toasts": "Avvisi",
-  "settings.summaries.summarizing": "Riepilogo"
+  "settings.summaries.summarizing": "Riepilogo",
+  "projects.management": "Gestione",
+  "projects.more": "Altre opzioni"
 }

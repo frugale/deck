@@ -3150,5 +3150,7 @@
   "settings.terminal.title": "Термінал",
   "settings.terminal.history.label": "Вигляд історії термінала",
   "settings.notifications.toasts": "Сповіщення",
-  "settings.summaries.summarizing": "Підсумовування"
+  "settings.summaries.summarizing": "Підсумовування",
+  "projects.management": "Керування",
+  "projects.more": "Інші параметри"
 }

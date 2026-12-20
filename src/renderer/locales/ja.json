@@ -2937,5 +2937,7 @@
   "settings.terminal.title": "ターミナル",
   "settings.terminal.history.label": "ターミナル履歴の表示",
   "settings.notifications.toasts": "トースト",
-  "settings.summaries.summarizing": "要約"
+  "settings.summaries.summarizing": "要約",
+  "projects.management": "管理",
+  "projects.more": "その他のオプション"
 }

@@ -627,9 +627,8 @@
         </div></details>
         <details class="tree tree--path" data-sec="projects"><summary class="navrow" data-section="projects"><svg class="icon" aria-hidden="true"><use href="#i-projects"/></svg><span class="navrow__t" data-i18n="projects.title">Projects</span><svg class="icon icon--sm tree__chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
         <div class="tree__kids">
-          <button class="navrow" type="button" data-section="projects" data-sub="tree"><svg class="icon" aria-hidden="true"><use href="#i-topic"/></svg><span class="navrow__t" data-i18n="projects.tree">Workspaces and groups</span></button>
-          <button class="navrow" type="button" data-section="projects" data-sub="loose"><svg class="icon" aria-hidden="true"><use href="#i-inbox"/></svg><span class="navrow__t" data-i18n="projects.loose">Loose items</span></button>
-          <button class="navrow" type="button" data-section="projects" data-sub="large"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span class="navrow__t" data-i18n="projects.large">Large groups</span></button>
+          <button class="navrow" type="button" data-section="projects" data-sub="tree"><svg class="icon" aria-hidden="true"><use href="#i-topic"/></svg><span class="navrow__t" data-i18n="projects.management">Management</span></button>
+          <button class="navrow" type="button" data-section="projects" data-sub="more"><svg class="icon" aria-hidden="true"><use href="#i-inbox"/></svg><span class="navrow__t" data-i18n="projects.more">More options</span></button>
         </div></details>
         <details class="tree tree--path" data-sec="tools"><summary class="navrow" data-section="tools"><svg class="icon" aria-hidden="true"><use href="#i-tools"/></svg><span class="navrow__t" data-i18n="settings.tools.title">Tools</span><svg class="icon icon--sm tree__chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
         <div class="tree__kids">
@@ -767,24 +766,18 @@
         </div>
       </section>
             <section class="section" data-section="projects" aria-label="Projects" data-i18n-aria-label="projects.title" hidden>
-        <p class="lead" data-i18n="projects.lead">Organize your chats into workspaces and groups. Changes show up in the sidebar right away.</p>
         <div class="pv-panel" id="p-tree" data-subp="tree">
-          <div>
-            <div class="tree-head">
-              <span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-topic"/></svg></span>
-              <h3 data-i18n="projects.tree">Workspaces and groups</h3>
-              <span class="tree-head__total" id="project-total"></span>
-            </div>
-            <div class="projects-layout">
-              <div class="tree-box">
-                <div class="tree-tools">
-                  <label class="field tree-search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="project-search" placeholder="Search projects" data-i18n-placeholder="projects.search" aria-label="Search projects" data-i18n-aria-label="projects.search"></label>
+          <div class="pview--tree">
+              <div class="project-tree-box">
+                <div class="project-tools">
+                  <label class="field"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="project-search" placeholder="Search projects" data-i18n-placeholder="projects.search" aria-label="Search projects" data-i18n-aria-label="projects.search"></label>
+                  <span class="meta" id="project-total"></span>
                   <button class="btn btn--ghost" type="button" data-act="fold-all" data-i18n="projects.collapse-all">Collapse all</button>
                   <button class="btn" type="button" data-act="new-group"><svg class="icon" aria-hidden="true"><use href="#i-topic"/></svg><span data-i18n="projects.new-group-menu">New group…</span></button>
                   <button class="btn btn--accent" type="button" data-act="new-ws"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span data-i18n="projects.new-workspace-menu">New workspace…</span></button>
                 </div>
-                <div id="selection-bar" hidden>
-                  <span id="selection-total" role="status"></span>
+                <div class="project-tools" id="selection-bar" hidden>
+                  <span class="meta" id="selection-total" role="status"></span>
                   <button class="btn" id="selection-move" type="button" aria-haspopup="menu" aria-expanded="false" data-i18n="projects.selection-move">Move…</button>
                   <button class="btn btn--icon btn--ghost" id="selection-clear" type="button" aria-label="Clear selection" data-i18n-aria-label="projects.clear" data-tip="Clear selection" data-i18n-tip="projects.clear"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
                 </div>
@@ -792,14 +785,13 @@
                 <div class="side tree" id="project-tree" aria-label="Workspaces and groups" data-i18n-aria-label="projects.tree"></div>
               </div>
               <aside class="project-details" id="project-details" aria-label="Selected item details" data-i18n-aria-label="projects.details-label"></aside>
-            </div>
           </div>
         </div>
-        <div class="pv-panel" id="p-loose" data-subp="loose">
-          <div class="group"><h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-inbox"/></svg></span><span data-i18n="projects.loose">Loose items</span></h3>
+        <div class="pv-panel" id="p-more" data-subp="more">
+          <div class="group"><h3 class="group__title group__title--sec"><svg class="icon" aria-hidden="true"><use href="#i-inbox"/></svg><span data-i18n="projects.loose">Loose items</span></h3>
             <div class="group__rows"><div class="row">
               <div class="row__text"><label class="row__label" for="project-loose" data-i18n="projects.loose-label">Chats outside any group</label><p class="row__hint" id="project-loose-hint"></p></div>
-              <div class="row__ctl"><select id="project-loose"><button><selectedcontent></selectedcontent></button>
+              <div class="row__ctl"><select class="select" id="project-loose"><button><selectedcontent></selectedcontent></button>
                 <option value="root" data-i18n="projects.at-root">At root</option>
                 <option value="nogroup" data-i18n="organize.group.placeholder">No group</option>
                 <option value="folder" data-i18n="projects.folder-node">Folder node</option>
@@ -809,9 +801,7 @@
               <div class="row__ctl"><button class="btn" type="button" id="project-main-folder-edit" data-i18n="projects.main-folder-menu">Change main folder…</button></div>
             </div></div>
           </div>
-        </div>
-        <div class="pv-panel" id="p-large" data-subp="large">
-          <div class="group"><h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-alert"/></svg></span><span data-i18n="projects.large">Large groups</span></h3>
+          <div class="group"><h3 class="group__title group__title--sec"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span data-i18n="projects.large">Large groups</span></h3>
             <div class="group__rows"><div class="row">
               <div class="row__text"><label class="row__label" for="project-threshold" data-i18n="projects.threshold">Suggest a workspace from</label><p class="row__hint" data-i18n="projects.threshold-hint">A group with at least this many chats shows a warning icon that offers to convert it.</p></div>
               <div class="row__ctl"><label class="field"><input id="project-threshold" type="number" min="2" max="500" value="25"><span class="unit" data-i18n="projects.chats-unit">chats</span></label></div>

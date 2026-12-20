@@ -3008,5 +3008,7 @@
   "settings.terminal.title": "Terminal",
   "settings.terminal.history.label": "Terminal history view",
   "settings.notifications.toasts": "Toasts",
-  "settings.summaries.summarizing": "Summarizing"
+  "settings.summaries.summarizing": "Summarizing",
+  "projects.management": "Management",
+  "projects.more": "More options"
 }

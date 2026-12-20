@@ -2937,5 +2937,7 @@
   "settings.terminal.title": "终端",
   "settings.terminal.history.label": "终端历史视图",
   "settings.notifications.toasts": "通知",
-  "settings.summaries.summarizing": "摘要"
+  "settings.summaries.summarizing": "摘要",
+  "projects.management": "管理",
+  "projects.more": "更多选项"
 }

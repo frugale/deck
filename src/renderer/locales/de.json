@@ -3008,5 +3008,7 @@
   "settings.terminal.title": "Terminal",
   "settings.terminal.history.label": "Ansicht des Terminalverlaufs",
   "settings.notifications.toasts": "Hinweise",
-  "settings.summaries.summarizing": "Zusammenfassen"
+  "settings.summaries.summarizing": "Zusammenfassen",
+  "projects.management": "Verwaltung",
+  "projects.more": "Weitere Optionen"
 }

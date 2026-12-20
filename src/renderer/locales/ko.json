@@ -2937,5 +2937,7 @@
   "settings.terminal.title": "터미널",
   "settings.terminal.history.label": "터미널 기록 보기",
   "settings.notifications.toasts": "토스트",
-  "settings.summaries.summarizing": "요약"
+  "settings.summaries.summarizing": "요약",
+  "projects.management": "관리",
+  "projects.more": "추가 옵션"
 }

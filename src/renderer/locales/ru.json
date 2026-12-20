@@ -3150,5 +3150,7 @@
   "settings.terminal.title": "Терминал",
   "settings.terminal.history.label": "Вид истории терминала",
   "settings.notifications.toasts": "Уведомления",
-  "settings.summaries.summarizing": "Сводка"
+  "settings.summaries.summarizing": "Сводка",
+  "projects.management": "Управление",
+  "projects.more": "Другие параметры"
 }

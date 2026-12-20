@@ -3010,5 +3010,7 @@
   "settings.terminal.title": "Terminal",
   "settings.terminal.history.label": "Vista del historial de la terminal",
   "settings.notifications.toasts": "Avisos",
-  "settings.summaries.summarizing": "Resumir"
+  "settings.summaries.summarizing": "Resumir",
+  "projects.management": "Gestión",
+  "projects.more": "Más opciones"
 }

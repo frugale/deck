@@ -3008,5 +3008,7 @@
   "settings.terminal.title": "Terminal",
   "settings.terminal.history.label": "Weergave van de terminalgeschiedenis",
   "settings.notifications.toasts": "Meldingen",
-  "settings.summaries.summarizing": "Samenvatten"
+  "settings.summaries.summarizing": "Samenvatten",
+  "projects.management": "Beheer",
+  "projects.more": "Meer opties"
 }
