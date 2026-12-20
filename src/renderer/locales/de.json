@@ -1627,6 +1627,8 @@
   "sort.workspace-undo.tip": "Die von Claude gewählten Arbeitsbereiche entfernen",
   "tab.close.label": "Chat {name} schließen",
   "tab.close.tip": "Diesen Chat schließen",
+  "tab.group.tip": "Chats in der geteilten Ansicht",
+  "tab.more": "Weitere Tabs",
   "tab.pin": "Tab anheften",
   "tab.unpin": "Tab lösen",
   "task.account-model": "{account} ({model})",

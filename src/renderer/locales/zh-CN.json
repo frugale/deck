@@ -1589,6 +1589,8 @@
   "sort.workspace-undo.tip": "移除 Claude 选择的工作区",
   "tab.close.label": "关闭聊天 {name}",
   "tab.close.tip": "关闭此聊天",
+  "tab.group.tip": "分屏视图中的聊天",
+  "tab.more": "更多标签",
   "tab.pin": "固定标签",
   "tab.unpin": "取消固定标签",
   "task.account-model": "{account}（{model}）",

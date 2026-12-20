@@ -1703,6 +1703,8 @@
   "sort.workspace-undo.tip": "Прибрати робочі області, вибрані Claude",
   "tab.close.label": "Закрити чат {name}",
   "tab.close.tip": "Закрити цей чат",
+  "tab.group.tip": "Чати в розділеному вигляді",
+  "tab.more": "Інші вкладки",
   "tab.pin": "Закріпити вкладку",
   "tab.unpin": "Відкріпити вкладку",
   "task.account-model": "{account} ({model})",

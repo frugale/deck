@@ -1589,6 +1589,8 @@
   "sort.workspace-undo.tip": "Claude が選択したワークスペースを外します",
   "tab.close.label": "チャット {name} を閉じる",
   "tab.close.tip": "このチャットを閉じる",
+  "tab.group.tip": "分割表示のチャット",
+  "tab.more": "その他のタブ",
   "tab.pin": "タブを固定",
   "tab.unpin": "タブの固定を解除",
   "task.account-model": "{account} ({model})",

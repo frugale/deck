@@ -1629,6 +1629,8 @@
   "sort.workspace-undo.tip": "Rimuovi gli spazi di lavoro scelti da Claude",
   "tab.close.label": "Chiudi chat {name}",
   "tab.close.tip": "Chiudi questa chat",
+  "tab.group.tip": "Chat nella vista divisa",
+  "tab.more": "Altre schede",
   "tab.pin": "Fissa scheda",
   "tab.unpin": "Sgancia scheda",
   "task.account-model": "{account} ({model})",

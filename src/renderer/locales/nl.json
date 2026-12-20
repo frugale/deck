@@ -1627,6 +1627,8 @@
   "sort.workspace-undo.tip": "De werkruimten die Claude heeft gekozen weghalen",
   "tab.close.label": "Chat {name} sluiten",
   "tab.close.tip": "Deze chat sluiten",
+  "tab.group.tip": "Chats in de gesplitste weergave",
+  "tab.more": "Meer tabbladen",
   "tab.pin": "Tabblad vastzetten",
   "tab.unpin": "Tabblad losmaken",
   "task.account-model": "{account} ({model})",

@@ -1629,6 +1629,8 @@
   "sort.workspace-undo.tip": "Retirer les espaces de travail choisis par Claude",
   "tab.close.label": "Fermer le chat {name}",
   "tab.close.tip": "Fermer ce chat",
+  "tab.group.tip": "Chats dans la vue partagée",
+  "tab.more": "Autres onglets",
   "tab.pin": "Épingler l'onglet",
   "tab.unpin": "Désépingler l'onglet",
   "task.account-model": "{account} ({model})",

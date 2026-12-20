@@ -1627,6 +1627,8 @@
   "sort.workspace-undo.tip": "Remove the workspaces Claude chose",
   "tab.close.label": "Close chat {name}",
   "tab.close.tip": "Close this chat",
+  "tab.group.tip": "Chats in the split view",
+  "tab.more": "More tabs",
   "tab.pin": "Pin tab",
   "tab.unpin": "Unpin tab",
   "task.account-model": "{account} ({model})",

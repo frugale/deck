@@ -1589,6 +1589,8 @@
   "sort.workspace-undo.tip": "Claude가 선택한 작업 공간 제거",
   "tab.close.label": "{name} 채팅 닫기",
   "tab.close.tip": "이 채팅 닫기",
+  "tab.group.tip": "분할 보기의 채팅",
+  "tab.more": "더 많은 탭",
   "tab.pin": "탭 고정",
   "tab.unpin": "탭 고정 해제",
   "task.account-model": "{account} ({model})",

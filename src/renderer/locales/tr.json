@@ -1627,6 +1627,8 @@
   "sort.workspace-undo.tip": "Claude'un seçtiği çalışma alanlarını kaldır",
   "tab.close.label": "{name} sohbetini kapat",
   "tab.close.tip": "Bu sohbeti kapat",
+  "tab.group.tip": "Bölünmüş görünümdeki sohbetler",
+  "tab.more": "Diğer sekmeler",
   "tab.pin": "Sekmeyi sabitle",
   "tab.unpin": "Sekme sabitlemesini kaldır",
   "task.account-model": "{account} ({model})",

@@ -88,6 +88,32 @@ function statusIcon(status) {
   return mark;
 }
 
+// A chat at work shows the kit's working icon in its tab: the terminal frame with three moving levels. Other states keep their marks.
+function tabStatusIcon(status) {
+  if (status !== 'working') return statusIcon(status);
+  const ns = 'http://www.w3.org/2000/svg';
+  const draw = (tag, attrs) => {
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('aria-hidden', 'true');
+    const shape = document.createElementNS(ns, tag);
+    for (const [name, value] of Object.entries(attrs)) shape.setAttribute(name, value);
+    svg.append(shape);
+    return svg;
+  };
+  const mark = node('span', 'st st--frame is-running');
+  mark.setAttribute('role', 'img');
+  mark.setAttribute('aria-label', STATUS_LABEL.working);
+  const pulse = node('span', 'pulse');
+  for (const d of ['M5 6.5v3', 'M8 5v6', 'M11 6v4']) {
+    const level = node('span');
+    level.append(draw('path', { d }));
+    pulse.append(level);
+  }
+  mark.append(draw('rect', { x: '1.75', y: '2.5', width: '12.5', height: '11', rx: '2.5' }), pulse);
+  return mark;
+}
+
 // Intersection accounts for clipped tabs, collapsed sections and scrolled-out rows.
 const animatedStatus = '.status--working, .st:is(.is-running, .is-retrying, .is-background, .is-live), .btn[aria-busy="true"]';
 const statusVisibility = new IntersectionObserver((entries) => {
@@ -143,7 +169,7 @@ function setRowStatus(row, status) {
 }
 
 function drawStatus(chat) {
-  chat.tab?.querySelector('.tab__open').firstElementChild.replaceWith(statusIcon(chat.status));
+  chat.tab?.querySelector('.tab__open').firstElementChild.replaceWith(tabStatusIcon(chat.status));
   for (const row of $('groups').querySelectorAll(`[data-session="${chat.id}"]`)) setRowStatus(row, chat.status);
   if (projectsVisible() && !projectBusy) paintProjectIndex();
   render();
@@ -153,7 +179,7 @@ function drawStatus(chat) {
 // The other tabs then slide from where they were, so a drag shows where the tab lands.
 function moveTab(move) {
   const tabs = $('tabs');
-  const was = new Map([...tabs.children].map((tab) => [tab, tab.getBoundingClientRect().left]));
+  const was = new Map([...tabs.querySelectorAll('.tab')].map((tab) => [tab, tab.getBoundingClientRect().left]));
   tabs.classList.add('is-sorting');
   move();
   tabs.getBoundingClientRect();
@@ -187,7 +213,7 @@ const STATE_LABEL = {
 
 function tabElement(chat) {
   const tab = document.createElement('div');
-  tab.className = 'tab';
+  tab.className = 'navrow tab';
   tab.chat = chat; // A handoff in the same tab hands the element to the new chat.
   const open = document.createElement('button');
   open.type = 'button';
@@ -198,8 +224,10 @@ function tabElement(chat) {
   open.onclick = () => activate(tab.chat.id);
   const close = document.createElement('button');
   close.type = 'button';
-  close.className = 'tab__close';
-  close.append(icon('x'));
+  close.className = 'tab__close btn btn--ghost btn--xs btn--icon';
+  const closeMark = icon('x');
+  closeMark.classList.add('icon--sm');
+  close.append(closeMark);
   close.onclick = () => closeChat(tab.chat.id);
   close.dataset.tip = t('tab.close.tip');
   tab.addEventListener('auxclick', (event) => {
@@ -228,6 +256,7 @@ function tabElement(chat) {
   tab.addEventListener('dragend', () => {
     tab.classList.remove('is-dragging');
     draggedTab = null;
+    syncTabGroup(); // A tab dropped into or out of the split block goes back to where its chat belongs.
   });
   // Pinned tabs sort among themselves, the rest after them.
   tab.addEventListener('dragover', (event) => {
@@ -240,9 +269,106 @@ function tabElement(chat) {
     if ((before ? tab.previousElementSibling : tab.nextElementSibling) !== draggedTab) moveTab(() => tab[before ? 'before' : 'after'](draggedTab));
   });
   tab.addEventListener('drop', (event) => event.preventDefault());
-  tab.append(open, close);
+  const acts = node('span', 'navrow__acts');
+  acts.append(close);
+  tab.append(open, acts);
   return tab;
 }
+
+// In split view the tabs of the split chats join one block, placed where the first of them was.
+let tabGroup;
+function tabGroupElement() {
+  if (tabGroup) return tabGroup;
+  tabGroup = node('div', 'tabgrp');
+  tabGroup.setAttribute('role', 'group');
+  tabGroup.setAttribute('aria-label', t('tab.group.tip'));
+  tabGroup.mark = node('span', 'tabgrp__mark');
+  tabGroup.mark.dataset.tip = t('tab.group.tip');
+  const glyph = icon('layout-cols');
+  glyph.classList.add('icon--sm');
+  tabGroup.mark.append(glyph);
+  return tabGroup;
+}
+function syncTabGroup() {
+  const tabs = $('tabs');
+  const flat = [...tabs.querySelectorAll('.tab')];
+  const wanted = new Set(split ? splitIds().map((id) => chats.get(id)?.tab) : []);
+  let want = flat.filter((tab) => wanted.has(tab));
+  if (want.length < 2) want = [];
+  const have = tabGroup?.isConnected ? [...tabGroup.querySelectorAll(':scope > .tab')] : [];
+  if (!want.length && tabGroup?.isConnected && !have.length) tabGroup.remove();
+  if (want.length === have.length && want.every((tab, i) => tab === have[i]) && (!want.length || tabGroup.parentElement === tabs)) return;
+  moveTab(() => {
+    const rest = flat.filter((tab) => !want.includes(tab));
+    if (!want.length) {
+      tabGroup.remove();
+      tabs.append(...rest);
+      return;
+    }
+    const group = tabGroupElement();
+    const before = flat.slice(0, flat.indexOf(want[0])).filter((tab) => !want.includes(tab)).length;
+    group.replaceChildren(group.mark, ...want);
+    tabs.append(...rest.slice(0, before), group, ...rest.slice(before));
+  });
+}
+
+// Tabs that do not fit at their minimum width go into the More tabs menu; the active tab always stays visible.
+const tabsMore = $('tabs-more');
+const tabsMoreMenu = $('m-tabs');
+const moreList = $('m-tabs-list');
+const moreCount = $('tabs-more-n');
+let overTabs = [];
+let fitFrame = 0;
+function fitTabs() {
+  const tabs = $('tabs');
+  const all = [...tabs.querySelectorAll('.tab')];
+  const active = chats.get(activeId)?.tab;
+  const exceedsWidth = (element) => element.scrollWidth > element.clientWidth;
+  const overflowing = () => exceedsWidth(tabs) || (tabGroup?.isConnected && exceedsWidth(tabGroup));
+  for (const tab of all) tab.classList.remove('is-over');
+  tabsMore.hidden = true;
+  const over = [];
+  if (overflowing()) {
+    tabsMore.hidden = false;
+    moreCount.textContent = '1';
+    for (let i = all.length - 1; i >= 0 && overflowing(); i--) {
+      if (all[i] === active) continue;
+      all[i].classList.add('is-over');
+      over.unshift(all[i]);
+      moreCount.textContent = over.length;
+    }
+    tabsMore.hidden = !over.length;
+  }
+  const changed = over.length !== overTabs.length || over.some((tab, i) => tab !== overTabs[i]);
+  overTabs = over;
+  if (!tabsMoreMenu.matches(':popover-open')) return;
+  if (!over.length) tabsMoreMenu.hidePopover();
+  else if (changed) drawMoreTabs();
+}
+const fitTabsSoon = () => { fitFrame ||= requestAnimationFrame(() => { fitFrame = 0; fitTabs(); }); };
+new ResizeObserver(fitTabsSoon).observe(tabsMore.parentElement);
+new MutationObserver(fitTabsSoon).observe($('tabs'), { childList: true, subtree: true });
+
+function drawMoreTabs() {
+  const restoreFocus = moreList.contains(document.activeElement);
+  moreList.replaceChildren(...overTabs.map((tab, i) => {
+    const item = node('button', 'menu__item');
+    item.type = 'button';
+    item.role = 'menuitem';
+    item.autofocus = i === 0;
+    item.append(tabStatusIcon(tab.chat.status), node('span', 'navrow__t', tab.chat.name));
+    item.onclick = () => {
+      tabsMoreMenu.hidePopover();
+      activate(tab.chat.id);
+    };
+    return item;
+  }));
+  if (restoreFocus) moreList.firstElementChild?.focus();
+}
+tabsMoreMenu.addEventListener('beforetoggle', (event) => {
+  if (event.newState === 'open') drawMoreTabs();
+});
+
 
 function fadeOut(element) {
   element.classList.add('leaving');
@@ -259,17 +385,22 @@ function render() {
     if (chat.mic) drawMic(chat, chat.state === 'running' || chat.state === 'starting');
     if (chat.id === activeId) drawInfo(chat);
     chat.tab ??= $('tabs').appendChild(tabElement(chat));
-    const [open, close] = chat.tab.children;
+    const open = chat.tab.querySelector('.tab__open');
+    const close = chat.tab.querySelector('.tab__close');
     const label = open.querySelector('.tab__label');
     summaryTitle(label, 'tabs', chat.name, 'tab');
     open.dataset.tip = [chat.name, [chat.cwd, STATUS_LABEL[chat.status]].filter(Boolean).join(' \u00b7 ')].join('\n');
     open.setAttribute('aria-label', chat.name);
-    if (chat.id === activeId) open.setAttribute('aria-current', 'true');
-    else open.removeAttribute('aria-current');
+    for (const el of [open, chat.tab]) {
+      if (chat.id === activeId) el.setAttribute('aria-current', 'true');
+      else el.removeAttribute('aria-current');
+    }
     chat.tab.classList.toggle('tab--busy', switchBusy.has(chat.id) || Boolean(chat.pluginRefresh));
     close.setAttribute('aria-label', t('tab.close.label', { name: chat.name }));
     if (chat.editPanel) chat.editPanel.hidden = chat.id !== activeId && !paneEls.has(chat.id);
   }
+  syncTabGroup();
+  fitTabsSoon();
   // Again once every chat has its tab and its current name.
   paintPanes();
   paintPaneBadges();
@@ -2130,7 +2261,7 @@ const LOW_PRIORITY_MS = 500;
 const splitMode = () => (localStorage.getItem('splitDetails') === 'pane' ? 'pane' : 'focus');
 const splitIds = () => Split.paneIds(split);
 const splitBase = () => split ?? (chats.has(activeId) ? Split.leaf(activeId) : null);
-const tabOrder = () => [...new Set([...$('tabs').children].map((tab) => tab.chat?.id))].filter((id) => chats.has(id));
+const tabOrder = () => [...new Set([...$('tabs').querySelectorAll('.tab')].map((tab) => tab.chat?.id))].filter((id) => chats.has(id));
 
 // The layout once chat becomes the active one: its own pane, the zone it was dropped on, the pane of the chat
 // that hands over its tab, or else the focused pane.
@@ -2298,6 +2429,7 @@ function syncSplit() {
   if (button.parentElement !== home) home.append(button);
   $('split-keys').hidden = !split;
   $('split-view').disabled = !chats.has(activeId);
+  $('split-view').setAttribute('aria-pressed', String(Boolean(split)));
   layoutPanes();
   paintPanes();
   paintPaneBadges();
@@ -6512,7 +6644,7 @@ async function openChat({ id, cwd, name, resume, group, space, handoff, chain, l
   chats.set(id, chat);
   if (tab) {
     tab.chat = chat;
-    tab.querySelector('.tab__open').firstElementChild.replaceWith(statusIcon(null));
+    tab.querySelector('.tab__open').firstElementChild.replaceWith(tabStatusIcon(null));
   }
   if (shell) showEarlier(chat);
   activate(id);
@@ -6709,7 +6841,7 @@ async function continueHandoff(chat) {
     if (chat.handoff) chat.handoff.starting = false;
     if (tab) {
       tab.chat = chat;
-      tab.querySelector('.tab__open').firstElementChild.replaceWith(statusIcon(chat.status));
+      tab.querySelector('.tab__open').firstElementChild.replaceWith(tabStatusIcon(chat.status));
       chat.error = result.error;
       setTimeout(() => {
         if (chat.error !== result.error) return;
@@ -7453,7 +7585,7 @@ function saveOpenChats() {
   if (!restored) return; // The first renders run before the saved tabs are back.
   try {
     // Tab order, so a handoff that took a tab's place comes back in it; chains keep the history of the chats that have one.
-    const tabs = [...$('tabs').children];
+    const tabs = [...$('tabs').querySelectorAll('.tab')];
     const rank = (chat) => (tabs.includes(chat.tab) ? tabs.indexOf(chat.tab) : tabs.length);
     const open = [...chats.values()].sort((a, b) => rank(a) - rank(b));
     const chains = Object.fromEntries(open.filter((chat) => chat.chain).map((chat) => [chat.id, chat.chain]));
@@ -9070,10 +9202,11 @@ function openMenu(x, y, items, source) {
   menu.querySelector('button:not(:disabled)')?.focus();
 }
 
-menu.onkeydown = (event) => {
+menu.onkeydown = tabsMoreMenu.onkeydown = (event) => {
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  const items = [...event.currentTarget.querySelectorAll('.menu__item')];
+  if (!items.length) return;
   event.preventDefault();
-  const items = [...menu.querySelectorAll('.menu__item')];
   items[(items.indexOf(document.activeElement) + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
 };
 
@@ -15913,7 +16046,7 @@ function drawUpdateBadge() {
 // buttons also wait until there is something to show.
 const topBarOn = (name) => localStorage.getItem(`topBar.${name}`) !== 'false';
 function drawTopBar() {
-  $('new').closest('.split').hidden = !topBarOn('new');
+  $('new').closest('.newgrp').hidden = !topBarOn('new');
   $('notices-open').hidden = !topBarOn('notices') || !notices.length;
   drawUpdateBadge();
 }
@@ -15927,7 +16060,7 @@ for (const name of ['new', 'update']) {
     drawTopBar();
   };
 }
-$('new').closest('.split').hidden = !topBarOn('new');
+$('new').closest('.newgrp').hidden = !topBarOn('new');
 
 function newerClaude(version, previous) {
   if (!version || !previous || version === previous) return false;

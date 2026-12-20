@@ -1703,6 +1703,8 @@
   "sort.workspace-undo.tip": "Odłącz obszary robocze wybrane przez Claude",
   "tab.close.label": "Zamknij czat {name}",
   "tab.close.tip": "Zamknij ten czat",
+  "tab.group.tip": "Czaty w widoku podzielonym",
+  "tab.more": "Więcej kart",
   "tab.pin": "Przypnij kartę",
   "tab.unpin": "Odepnij kartę",
   "task.account-model": "{account} ({model})",

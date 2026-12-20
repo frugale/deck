@@ -126,24 +126,28 @@
   <symbol id="i-panel" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M10 3v10"/></symbol>
 </svg>
 <div class="app">
-<header class="bar" data-tauri-drag-region>
-  <span class="brand" data-tauri-drag-region><svg class="icon" aria-hidden="true"><use href="#i-logo"/></svg>Frugale Deck</span>
-  <nav id="tabs" class="tabs" data-tauri-drag-region aria-label="Open chats" data-i18n-aria-label="bar.tabs.label"></nav>
-  <div class="bar__end">
-    <button id="split-view" class="btn btn--icon" type="button" aria-label="Split view" aria-haspopup="menu" aria-expanded="false" data-tip="Split view" data-kbd="Ctrl+\" data-i18n-aria-label="split.button.label" data-i18n-tip="split.button.label"><svg class="icon" aria-hidden="true"><use href="#i-layout-cols"/></svg></button>
-    <span class="split">
+<header class="chrome" data-tauri-drag-region>
+  <span class="brand" data-tauri-drag-region><svg class="icon brand__mark" aria-hidden="true"><use href="#i-logo"/></svg><span class="brand__name">Frugale Deck</span></span>
+  <div class="tabbar" data-tauri-drag-region>
+    <nav id="tabs" class="tabs" data-tauri-drag-region aria-label="Open chats" data-i18n-aria-label="bar.tabs.label"></nav>
+    <button id="tabs-more" class="btn btn--ghost tabbar__more reveal" type="button" popovertarget="m-tabs" aria-label="More tabs" aria-haspopup="menu" data-tip="More tabs" data-i18n-aria-label="tab.more" data-i18n-tip="tab.more" hidden><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg><span id="tabs-more-n" class="num" aria-hidden="true"></span></button>
+  </div>
+  <span class="chrome__fill" data-tauri-drag-region></span>
+  <div class="bar-end">
+    <button id="split-view" class="btn btn--ghost btn--icon" type="button" aria-label="Split view" aria-haspopup="menu" aria-expanded="false" data-tip="Split view" data-kbd="Ctrl+\" data-i18n-aria-label="split.button.label" data-i18n-tip="split.button.label"><svg class="icon" aria-hidden="true"><use href="#i-layout-cols"/></svg></button>
+    <span class="newgrp">
       <button id="new" class="btn btn--icon" type="button" aria-label="New chat" data-tip="Start a new chat in the default folder" data-i18n-aria-label="bar.new.label" data-i18n-tip="bar.new.tip"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
       <button id="new-more" class="btn btn--icon" type="button" aria-label="New chat options" aria-haspopup="menu" aria-expanded="false" data-tip="New chat options" data-i18n-aria-label="bar.new.more" data-i18n-tip="bar.new.more"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
     </span>
-    <button id="tools-btn" class="btn btn--icon" type="button" popovertarget="tools-pop" aria-label="Tools" aria-haspopup="menu" aria-expanded="false" data-tip="Tools" data-i18n-aria-label="bar.tools.label" data-i18n-tip="bar.tools.label"><svg class="icon" aria-hidden="true"><use href="#i-tools"/></svg></button>
+    <button id="tools-btn" class="btn btn--ghost btn--icon" type="button" popovertarget="tools-pop" aria-label="Tools" aria-haspopup="menu" aria-expanded="false" data-tip="Tools" data-i18n-aria-label="bar.tools.label" data-i18n-tip="bar.tools.label"><svg class="icon" aria-hidden="true"><use href="#i-tools"/></svg></button>
     <button id="notices-open" class="btn btn--acct" type="button" popovertarget="notices" aria-haspopup="dialog" data-tip="Accounts that need to sign in" data-i18n-tip="notices.tip" hidden><span class="dot" aria-hidden="true"></span><span id="notices-count"></span></button>
-    <button id="update-badge" class="btn btn--icon btn--dl" type="button" aria-label="Update available" data-tip="Update available" data-i18n-aria-label="bar.update.label" data-i18n-tip="bar.update.label" hidden><svg class="icon" aria-hidden="true"><use href="#i-update"/></svg></button>
-    <button id="settings-open" class="btn btn--icon" type="button" aria-label="Settings" data-tip="Settings" data-i18n-aria-label="settings.title" data-i18n-tip="settings.title"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
-    <span class="winctl" role="group" aria-label="Window" data-i18n-aria-label="bar.window.label">
-      <button type="button" data-window-action="minimize" aria-label="Minimize" data-tip="Minimize the window" data-i18n-aria-label="bar.minimize.label" data-i18n-tip="bar.minimize.tip"><svg class="icon" aria-hidden="true"><use href="#i-window-minimize"/></svg></button>
-      <button id="window-maximize" type="button" data-window-action="maximize" aria-label="Maximize" data-tip="Maximize the window"><svg class="icon" aria-hidden="true"><use href="#i-window-maximize"/></svg></button>
-      <button type="button" data-window-action="close" aria-label="Close" data-tip="Close Frugale Deck" data-i18n-aria-label="common.close" data-i18n-tip="bar.close.tip"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
-    </span>
+    <button id="update-badge" class="btn btn--ghost btn--icon btn--dl" type="button" aria-label="Update available" data-tip="Update available" data-i18n-aria-label="bar.update.label" data-i18n-tip="bar.update.label" hidden><svg class="icon" aria-hidden="true"><use href="#i-update"/></svg></button>
+    <button id="settings-open" class="btn btn--ghost btn--icon" type="button" aria-label="Settings" data-tip="Settings" data-i18n-aria-label="settings.title" data-i18n-tip="settings.title"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
+  </div>
+  <div class="winbtns" role="group" aria-label="Window" data-i18n-aria-label="bar.window.label">
+    <button class="winbtn" type="button" data-window-action="minimize" aria-label="Minimize" data-tip="Minimize the window" data-i18n-aria-label="bar.minimize.label" data-i18n-tip="bar.minimize.tip"><svg class="icon" aria-hidden="true"><use href="#i-window-minimize"/></svg></button>
+    <button id="window-maximize" class="winbtn" type="button" data-window-action="maximize" aria-label="Maximize" data-tip="Maximize the window"><svg class="icon" aria-hidden="true"><use href="#i-window-maximize"/></svg></button>
+    <button class="winbtn winbtn--close" type="button" data-window-action="close" aria-label="Close" data-tip="Close Frugale Deck" data-i18n-aria-label="common.close" data-i18n-tip="bar.close.tip"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
   </div>
 </header>
 <aside class="side" aria-label="Chats" data-i18n-aria-label="sidebar.label">
@@ -378,6 +382,7 @@
     <div class="pop-list catalog-list" aria-live="polite"></div>
   </div>
 </div>
+<div id="m-tabs" class="menu" popover role="menu" aria-labelledby="m-tabs-label"><div id="m-tabs-label" class="menu__label" data-i18n="tab.more">More tabs</div><div id="m-tabs-list" role="presentation"></div></div>
 <div id="menu" class="menu" popover="auto" role="menu" aria-label="Options" data-i18n-aria-label="menu.label"></div>
 <dialog id="account-dialog" class="mdl" aria-labelledby="account-title" aria-describedby="account-sub">
   <form id="account-form">

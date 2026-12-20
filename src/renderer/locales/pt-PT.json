@@ -1629,6 +1629,8 @@
   "sort.workspace-undo.tip": "Remover os espaços de trabalho que o Claude escolheu",
   "tab.close.label": "Fechar chat {name}",
   "tab.close.tip": "Fechar este chat",
+  "tab.group.tip": "Chats na vista dividida",
+  "tab.more": "Mais separadores",
   "tab.pin": "Afixar separador",
   "tab.unpin": "Desafixar separador",
   "task.account-model": "{account} ({model})",
