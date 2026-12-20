@@ -372,7 +372,9 @@
 .pane__title > .icon { color: var(--color-muted); }
 .mix { gap: var(--space-sm); padding: var(--space-sm) var(--space-md); }
 .opts { padding: var(--space-3xs) var(--space-md); }
-.opt { min-height: var(--size-row); }
+.opt { min-height: var(--size-control-lg); }
+.opt__label { font-weight: 500; }
+.fr[aria-pressed="true"] { background: var(--color-select); color: var(--color-select-ink); }
 .ch { gap: var(--space-xs); }
 .ch + .ch { padding-block-start: var(--space-sm); }
 .ch__head > .icon { display: inline-block; color: var(--color-muted); }
@@ -385,3 +387,9 @@
 /* the preview's frame is red only while recording; the chosen colour applies then */
 .rec:not([data-state="recording"], [data-state="paused"]) .monitor .frame { --frame-color: var(--color-accent); }
 .rec[data-state="paused"] .monitor .frame { --frame-color: var(--color-warn); }
+.corners { display: inline-flex; grid-template-columns: none; gap: 0; padding: var(--space-3xs); border-radius: var(--radius-pill); background: var(--field-bg); box-shadow: var(--field-edge); }
+.corners button { display: grid; place-items: center; width: var(--size-control-sm); height: calc(var(--size-control-sm) - 2 * var(--space-3xs)); border-radius: calc(var(--radius-pill) - var(--space-3xs)); background: none; color: var(--color-muted); }
+.corners button:hover:not([aria-pressed="true"]) { background: none; color: var(--color-ink); }
+.corners button[aria-pressed="true"] { background: var(--seg-thumb); box-shadow: var(--shadow-seg); color: var(--color-ink); }
+.opt select { height: var(--size-control-sm); max-width: 11rem; overflow: hidden; white-space: nowrap; }
+.opt select > button, .opt select selectedcontent { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
