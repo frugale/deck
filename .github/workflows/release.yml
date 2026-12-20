@@ -4,7 +4,11 @@ name: Release
 # version in package.json (tag v<version>), so a release always holds every
 # commit since "chore: bump version to <version>".
 
-# frugal: only notes for now; attach the installer here once Phase 7 builds one.
+# The release carries the NSIS installer (Frugale Deck_<version>_x64-setup.exe). Both updaters pick the asset that ends with
+# _x64-setup.exe and run it silently. A Deck still called "Frugal Deck" only reads github.com/frugal-hq/deck/releases/latest and
+# only accepts download URLs under that path, which GitHub no longer reports for Frugale/deck. Set the repository variable
+# LEGACY_RELEASE_REPO (frugal-hq/deck, a repository that holds one commit) and the secret LEGACY_RELEASE_TOKEN (contents: write
+# on it) to publish the same release and installer there too.
 
 on:
   push:
@@ -30,8 +34,25 @@ jobs:
         run: for f in test/*.check.mjs; do node "$f"; done
       - run: cargo test --manifest-path src-tauri/Cargo.toml
 
-  release:
+  installer:
     needs: check
+    runs-on: windows-latest
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+      - run: npm ci
+      - run: cargo install tauri-cli --version 2.12.4 --locked
+      - name: Build the NSIS installer
+        working-directory: src-tauri
+        run: cargo tauri build --bundles nsis
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: src-tauri/target/release/bundle/nsis/*_x64-setup.exe
+          if-no-files-found: error
+
+  release:
+    needs: [check, installer]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -49,6 +70,10 @@ jobs:
           VERSION=$(node -p "require('./package.json').version")
           [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "bad version '$VERSION'"; exit 1; }
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v5
+        with:
+          name: installer
+          path: installer
       - name: Build release notes
         run: |
           set -euo pipefail
@@ -115,4 +140,18 @@ jobs:
           fi
           FLAGS=(--latest)
           [[ $VERSION == *-* ]] && FLAGS=(--prerelease --latest=false)
-          gh release create "$TAG" --title "${RELEASE_TITLE:-$VERSION}" --notes-file release-notes.md --target "$HEAD_SHA" "${FLAGS[@]}"
+          gh release create "$TAG" --title "${RELEASE_TITLE:-$VERSION}" --notes-file release-notes.md --target "$HEAD_SHA" "${FLAGS[@]}" installer/*_x64-setup.exe
+      - name: Publish the same release for Frugal Deck 0.1.x
+        if: vars.LEGACY_RELEASE_REPO != ''
+        env:
+          GH_TOKEN: ${{ secrets.LEGACY_RELEASE_TOKEN }}
+          LEGACY_REPO: ${{ vars.LEGACY_RELEASE_REPO }}
+        run: |
+          set -euo pipefail
+          TAG=v$VERSION
+          if gh release view "$TAG" --repo "$LEGACY_REPO" >/dev/null 2>&1; then
+            gh release delete "$TAG" --repo "$LEGACY_REPO" --cleanup-tag --yes
+          fi
+          FLAGS=(--latest)
+          [[ $VERSION == *-* ]] && FLAGS=(--prerelease --latest=false)
+          gh release create "$TAG" --repo "$LEGACY_REPO" --title "${RELEASE_TITLE:-$VERSION}" --notes-file release-notes.md "${FLAGS[@]}" installer/*_x64-setup.exe

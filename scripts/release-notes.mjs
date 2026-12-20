@@ -51,7 +51,7 @@ function main() {
   const commits = git(['log', '--reverse', '--topo-order', '--no-merges', '--format=%s%x09%h%x09%aN', base ? `${base}..HEAD` : 'HEAD']);
   const diffBase = base || git(['hash-object', '-t', 'tree', '--stdin'], '');
   const diffStat = git(['diff', '--stat', diffBase, 'HEAD']);
-  const prompt = `Write human-written-style Markdown release notes in English for Frugal Deck users. Return only the Markdown, with this structure:
+  const prompt = `Write human-written-style Markdown release notes in English for Frugale Deck users. Return only the Markdown, with this structure:
 
 # <short catchy title>
 One short paragraph summarizing this release for users. The title must not contain a version number.
