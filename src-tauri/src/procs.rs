@@ -570,7 +570,8 @@ mod platform {
 
     fn set_priority(job: &OwnedHandle, priority: Option<PROCESS_CREATION_FLAGS>) -> windows::core::Result<()> {
         let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        // Breakaway OK: only a child that asks for it (a Frugale delegate worker) leaves the job, so it outlives the chat; all others stay.
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
         if let Some(priority) = priority {
             info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PRIORITY_CLASS;
             info.BasicLimitInformation.PriorityClass = priority.0;
