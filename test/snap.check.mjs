@@ -18,8 +18,13 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
 
 const pure = runInNewContext(`
   ${section(snap, '// Pure:', '// Page:')}
-  ({ options, selection, windowAt, clip, editorSize, bytesText, ago, hex, beside, LAUNCHER });
+  ({ options, selection, windowAt, clip, editorSize, bytesText, ago, hex, beside, daysAgo, LAUNCHER });
 `, { Intl });
+
+// Recent: calendar days, not 24-hour spans.
+assert.equal(pure.daysAgo(new Date(2026, 11, 20, 0, 5).getTime(), new Date(2026, 11, 20, 23, 0).getTime()), 0);
+assert.equal(pure.daysAgo(new Date(2026, 11, 19, 23, 59).getTime(), new Date(2026, 11, 20, 0, 1).getTime()), 1);
+assert.equal(pure.daysAgo(new Date(2026, 11, 13, 12, 0).getTime(), new Date(2026, 11, 20, 9, 0).getTime()), 7);
 
 const defaults = { mode: 'region', delay: 0, cursor: false, after: 'editor', monitor: 0 };
 assert.deepEqual(plain(pure.options(null)), defaults);
@@ -73,7 +78,7 @@ for (const [, command, args = ''] of calls) {
   for (const name of sent.slice(0, args.startsWith('{ options') ? 1 : sent.length)) assert.ok(names.includes(name), `${command}: ${name}`);
 }
 assert.deepEqual([...new Set(calls.map(([, command]) => command))].sort(), [
-  'snap_capture', 'snap_folder', 'snap_hotkey', 'snap_ocr', 'snap_open', 'snap_reveal', 'snap_save', 'snap_set_folder', 'snap_view', 'snap_windows',
+  'snap_capture', 'snap_delete', 'snap_folder', 'snap_hotkey', 'snap_image', 'snap_ocr', 'snap_open', 'snap_recent', 'snap_reveal', 'snap_save', 'snap_set_folder', 'snap_view', 'snap_windows',
 ]);
 assert.match(read('src-tauri/capabilities/default.json'), /"snap"\]/);
 

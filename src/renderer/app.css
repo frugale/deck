@@ -388,7 +388,8 @@ html.is-kit-dragging.is-kit-no, html.is-kit-dragging.is-kit-no * { cursor: not-a
 .meter:not(:empty) { display: inline-flex; align-items: center; gap: var(--space-2xs); overflow: visible; height: auto; border-radius: 0; background: none; mask: none; color: var(--color-muted); white-space: nowrap; }
 .meter:not(:empty)::after { content: none; }
 /* .seg without the sliding thumb (kit.js is not in the app yet): the selected option carries the thumb look itself */
-.seg:not(:has(.seg__thumb)) > label:has(:checked) { background: var(--seg-thumb); box-shadow: var(--shadow-seg); }
+.seg:not(:has(.seg__thumb)) > :is(label:has(:checked), button[aria-selected="true"]) { background: var(--seg-thumb); box-shadow: var(--shadow-seg); }
+.seg > button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 0; }
 .seg .n { color: var(--color-muted); font-variant-numeric: tabular-nums; }
 .seg label:has(:checked) .n { color: var(--color-ink); }
 /* project dialog actions sit in the kit footer look */

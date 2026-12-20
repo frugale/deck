@@ -70,6 +70,15 @@ function ago(ms, language, justNow) {
   return minutes < 60 ? format.format(-minutes, 'minute') : format.format(-Math.floor(minutes / 60), 'hour');
 }
 
+// Calendar days from `ms` back to `now`, local time: 0 today, 1 yesterday.
+function daysAgo(ms, now) {
+  const day = (time) => {
+    const date = new Date(time);
+    return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  };
+  return Math.round((day(now) - day(ms)) / 864e5);
+}
+
 const hex = (r, g, b) => `#${[r, g, b].map((value) => value.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
 
 // The loupe (w × h) beside the pointer, on its other side near the right and bottom edges.
@@ -152,6 +161,8 @@ let note = null;
 let noteTimer = 0;
 let lines = 0;
 let toastTimer = 0;
+// What runs once the toast goes without its button pressed.
+let toastDone = null;
 let sizeTimer = 0;
 
 const windowAction = (action) => invoke('window_action', { action });
@@ -190,6 +201,7 @@ function setView(name) {
 async function place(name) {
   shown = true;
   setView(name);
+  if (name === 'launch') loadRecent();
   const work = { width: screen.availWidth, height: screen.availHeight };
   const args = name === 'pick'
     ? { rect: { x: frozen.x, y: frozen.y, w: frozen.width, h: frozen.height } }
@@ -216,7 +228,7 @@ async function close() {
   shown = false;
   if (frozen) leavePick();
   closeText();
-  $('toast').hidden = true;
+  hideToast();
   picture?.image.close();
   picture = null;
   canvas.width = canvas.height = 0;
@@ -301,6 +313,7 @@ async function chooseFolder() {
   if (result?.error) report(t('rec.folder.failed', { error: result.error }));
   if (typeof picked !== 'string' || result.error) return false;
   folder = result.folder ?? picked;
+  loadRecent();
   // A file saved before is in the old folder: the next save makes a new one.
   if (picture) Object.assign(picture, { saved: null, written: false });
   drawFolder();
@@ -326,6 +339,177 @@ $('map').onclick = (event) => {
 };
 $('folder').onclick = () => chooseFolder();
 $('capture').onclick = () => startCapture(true);
+
+// ---------- Recent ----------
+// The Snap folder's newest images (snap_recent): a few in the launcher's strip, more in the Recent tab.
+const STRIP = 4;
+const RECENT = 24;
+let tab = 'capture';
+let recent = { state: 'loading', captures: [], total: 0, error: '' };
+let recentJob = 0;
+// Images on their way to the Recycle Bin: hidden now, moved once their undo bar goes.
+const trashing = new Set();
+
+// Shows what it has and refreshes it.
+async function loadRecent() {
+  const job = ++recentJob;
+  if (recent.state === 'error') {
+    recent.state = 'loading';
+    drawRecent();
+  }
+  const result = await invoke('snap_recent', { limit: tab === 'recent' ? RECENT : STRIP });
+  if (job !== recentJob) return;
+  recent = result.error ? { ...recent, state: 'error', error: result.error } : { state: 'result', captures: result.captures, total: result.total, error: '' };
+  drawRecent();
+}
+
+const clone = (id) => {
+  const element = $(id).content.firstElementChild.cloneNode(true);
+  applyI18n(element);
+  return element;
+};
+
+function when(ms) {
+  const language = currentLanguage();
+  const date = new Date(ms);
+  const time = date.toLocaleTimeString(language, { hour: 'numeric', minute: '2-digit' });
+  const days = daysAgo(ms, Date.now());
+  if (days === 0) return t('snap.recent.today', { time });
+  if (days === 1) return t('snap.recent.yesterday', { time });
+  return t('snap.recent.when', { day: date.toLocaleDateString(language, days < 7 ? { weekday: 'short' } : { day: 'numeric', month: 'short' }), time });
+}
+
+function capCard(capture, index) {
+  const card = clone('cap-card');
+  card.style.setProperty('--n', index);
+  card.dataset.path = capture.path;
+  if (capture.thumbnail) card.querySelector('.cap__thumb').append(Object.assign(new Image(), { src: capture.thumbnail, alt: '' }));
+  card.querySelector('.cap__t').textContent = when(capture.modified);
+  card.querySelector('.meta').textContent = [capture.width && `${capture.width}×${capture.height}`, bytesText(capture.bytes, currentLanguage())].filter(Boolean).join(' · ');
+  return card;
+}
+
+function recentList(count, list, animate) {
+  if (recent.state === 'error') {
+    const state = clone('cap-error');
+    state.querySelector('.state__text').textContent = recent.error;
+    return state;
+  }
+  if (recent.state === 'result' && !list.length) return clone('cap-empty');
+  const caps = document.createElement('div');
+  caps.className = 'caps';
+  caps.classList.toggle('is-still', !animate);
+  if (list.length) caps.append(...list.slice(0, count).map(capCard));
+  else {
+    caps.setAttribute('aria-busy', 'true');
+    caps.append(...Array.from({ length: Math.min(count, 8) }, (_, index) => {
+      const skel = clone('cap-skel');
+      skel.style.setProperty('--n', index);
+      return skel;
+    }));
+  }
+  return caps;
+}
+
+function drawRecent(animate = true) {
+  const list = recent.captures.filter((capture) => !trashing.has(capture.path));
+  $('recent-strip').replaceChildren(recentList(STRIP, list, animate));
+  $('recent-grid').replaceChildren(recentList(RECENT, list, animate));
+  $('recent-count').textContent = recent.state === 'result' ? tp('snap.recent.count', recent.total - (recent.captures.length - list.length)) : '';
+}
+
+function setTab(name) {
+  tab = name;
+  for (const button of $$('#snap-tabs [role="tab"]')) {
+    const on = button.dataset.tab === name;
+    button.setAttribute('aria-selected', String(on));
+    button.tabIndex = on ? 0 : -1;
+  }
+  $('launch-body').hidden = name !== 'capture';
+  $('lp-recent').hidden = name !== 'recent';
+  loadRecent();
+}
+$('snap-tabs').onclick = (event) => {
+  const button = event.target.closest('[data-tab]');
+  if (button) setTab(button.dataset.tab);
+};
+$('snap-tabs').onkeydown = (event) => {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  event.preventDefault();
+  setTab(tab === 'capture' ? 'recent' : 'capture');
+  $('snap-tabs').querySelector('[aria-selected="true"]').focus();
+};
+$('recent-all').onclick = () => setTab('recent');
+
+// A saved image in the editor: Save writes over its file.
+async function openSaved(path, button) {
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  const result = await invoke('snap_image', { path });
+  const png = result.error ? null : await decode(result.png);
+  button.disabled = false;
+  button.removeAttribute('aria-busy');
+  if (!png) {
+    message = result.error ?? t('snap.image-failed');
+    drawLaunch();
+    return loadRecent();
+  }
+  showPicture(png.image, 'file', png);
+  const modified = recent.captures.find((capture) => capture.path === path)?.modified;
+  Object.assign(picture, { at: modified ?? picture.at, saved: { path, folder }, written: true });
+  await place('edit');
+  drawLive();
+}
+
+async function copySaved(path) {
+  try {
+    const png = invoke('snap_image', { path }).then((result) => (result.error ? Promise.reject(new Error(result.error)) : new Blob([bytes(result.png)], { type: 'image/png' })));
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+    toast(t('snap.copied'));
+  } catch (error) {
+    toast(t('snap.copy.failed', { error: errorText(error) }), { bad: true });
+  }
+}
+
+// Hidden at once with an undo bar; moved to the Recycle Bin when the bar goes.
+function trash(card, path) {
+  const hide = () => {
+    trashing.add(path);
+    drawRecent(false);
+    toast(t('snap.recent.deleted'), {
+      act: [t('common.undo'), () => {
+        trashing.delete(path);
+        drawRecent(false);
+      }],
+      done: () => moveToBin(path),
+    });
+  };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return hide();
+  card.classList.add('is-leaving');
+  card.addEventListener('transitionend', function leave(event) {
+    if (event.target !== card) return;
+    card.removeEventListener('transitionend', leave);
+    hide();
+  });
+}
+
+async function moveToBin(path) {
+  const result = await invoke('snap_delete', { path });
+  trashing.delete(path);
+  if (result?.error) toast(result.error, { bad: true });
+  loadRecent();
+}
+
+$('launch').addEventListener('click', (event) => {
+  const action = event.target.closest('[data-cap]')?.dataset.cap ?? (event.target.closest('.cap__open') ? 'open' : null);
+  if (action === 'retry') return loadRecent();
+  const card = event.target.closest('.cap[data-path]');
+  if (!card || !action) return;
+  const { path } = card.dataset;
+  if (action === 'open') openSaved(path, card.querySelector('.cap__open'));
+  else if (action === 'copy') copySaved(path);
+  else if (action === 'delete') trash(card, path);
+});
 
 // ---------- Capture ----------
 // The screen under the pointer (or the launcher's screen) frozen to pick from; a whole screen goes straight to the editor.
@@ -560,7 +744,7 @@ function showPicture(image, kind, png) {
   canvas.height = image.height;
   canvas.getContext('2d').drawImage(image, 0, 0);
   closeText();
-  $('toast').hidden = true;
+  hideToast();
   canvas.dispatchEvent(new CustomEvent('snap-image', { detail: { image, width: image.width, height: image.height, kind } }));
   encoded().then(drawFooter, () => {});
 }
@@ -604,7 +788,9 @@ function drawLive() {
   if (!picture || view !== 'edit') return;
   const { width, height } = canvas;
   const percent = Math.round(((canvas.getBoundingClientRect().width * devicePixelRatio) / width) * 100);
-  $('live').textContent = [t(MODE_NAMES[picture.kind]), `${width}×${height}`, t('snap.fit', { percent })].join(' · ');
+  // A capture opened from Recent: its file name.
+  const name = MODE_NAMES[picture.kind] ? t(MODE_NAMES[picture.kind]) : picture.saved?.path.split(/[\\/]/).pop();
+  $('live').textContent = [name, `${width}×${height}`, t('snap.fit', { percent })].filter(Boolean).join(' · ');
 }
 new ResizeObserver(drawLive).observe($('shot'));
 
@@ -648,8 +834,10 @@ function symbol(id) {
 }
 
 // The result of an action, over the editor: a check or an alert, the text, and maybe a button.
-function toast(text, { bad = false, act = null } = {}) {
+function toast(text, { bad = false, act = null, done = null } = {}) {
+  hideToast();
   const bar = $('toast');
+  VIEWS[view].append(bar);
   bar.toggleAttribute('data-bad', bad);
   bar.setAttribute('role', bad ? 'alert' : 'status');
   $('toast-icon').setAttribute('href', bad ? '#s-alert' : '#s-check');
@@ -660,10 +848,12 @@ function toast(text, { bad = false, act = null } = {}) {
     const [label, run, icon] = act;
     button.replaceChildren(...(icon ? [symbol(icon), label] : [label]));
     button.onclick = () => {
-      bar.hidden = true;
+      toastDone = null;
+      hideToast();
       run();
     };
   }
+  toastDone = done;
   bar.hidden = false;
   hideToastLater();
 }
@@ -673,8 +863,14 @@ function hideToastLater() {
   const ms = Math.max(5000, $('toast-text').textContent.length * 60) + ($('toast-act').hidden ? 0 : 5000);
   toastTimer = setTimeout(() => {
     if ($('toast').matches(':hover, :focus-within')) hideToastLater();
-    else $('toast').hidden = true;
+    else hideToast();
   }, ms);
+}
+function hideToast() {
+  $('toast').hidden = true;
+  const done = toastDone;
+  toastDone = null;
+  done?.();
 }
 
 async function copyImage() {
@@ -830,7 +1026,7 @@ document.addEventListener('click', (event) => {
   const action = event.target.closest('[data-do]')?.dataset.do;
   if (action === 'minimize') windowAction('minimize');
   else if (action === 'close') close();
-  else if (action === 'new') startCapture();
+  else if (action === 'new') startCapture(view === 'launch');
 });
 
 document.addEventListener('keydown', (event) => {
@@ -865,4 +1061,5 @@ setView('launch');
 drawLaunch();
 loadMonitors();
 loadFolder();
+loadRecent();
 if (startAsked) startCapture();

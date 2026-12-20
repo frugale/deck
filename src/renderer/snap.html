@@ -45,24 +45,34 @@
   <symbol id="s-crop" viewBox="0 0 16 16"><path d="M4.500 1.750V11.500H14.250M1.750 4.500H11.500V14.250"/></symbol>
   <symbol id="s-redo" viewBox="0 0 16 16"><path d="M11.5 6.5H6.25a3 3 0 0 0 0 6H10M11.5 6.5 9 4M11.5 6.5 9 9"/></symbol>
   <symbol id="s-settings" viewBox="0 0 16 16"><path d="M2.5 5h6m3 0h2M2.5 11h2m3 0h6"/><circle cx="10" cy="5" r="1.5"/><circle cx="6" cy="11" r="1.5"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></symbol>
 </svg>
 
 <!-- 1. Launcher -->
 <div class="rec launch" id="launch">
   <header class="rec__bar" data-tauri-drag-region>
     <div class="rx-brand brand" data-tauri-drag-region data-i18n="settings.snap.title"><svg class="brand__mark" aria-hidden="true"><use href="#snap-mark"/></svg>Deck Snap</div>
+    <div class="seg" id="snap-tabs" role="tablist" aria-label="Section" data-i18n-aria-label="snap.tabs"><button type="button" role="tab" aria-selected="true" aria-controls="launch-body" data-tab="capture" data-i18n="snap.tab.capture">Capture</button><button type="button" role="tab" aria-selected="false" aria-controls="lp-recent" tabindex="-1" data-tab="recent" data-i18n="snap.tab.recent">Recent</button></div>
+    <button class="btn btn--ghost" type="button" data-do="new" data-tip="Take another capture" data-kbd="Alt+Shift+S" data-i18n-tip="snap.new.tip"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-plus"/></svg><span data-i18n="snap.new">New capture</span></button>
     <span class="spacer" data-tauri-drag-region></span>
     <button class="btn btn--icon btn--ghost" type="button" popovertarget="snap-settings" aria-label="Settings" data-tip="Settings" data-i18n-aria-label="snap.editor.settings" data-i18n-tip="snap.editor.settings"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg></button>
     <button class="btn btn--icon btn--ghost" type="button" data-do="minimize" aria-label="Minimize" data-tip="Minimize" data-i18n-aria-label="bar.minimize.label" data-i18n-tip="bar.minimize.label"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
     <button class="btn btn--icon btn--ghost" type="button" data-do="close" aria-label="Close" data-tip="Close Deck Snap" data-kbd="Esc" data-i18n-aria-label="common.close" data-i18n-tip="snap.close.tip"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
   </header>
-  <div class="launch__body">
+  <div class="launch__body" id="launch-body" role="tabpanel">
     <div class="launch__main">
       <div class="modes" role="radiogroup" aria-label="Capture mode" data-i18n-aria-label="snap.mode"><label class="mode box"><input type="radio" name="mode" value="region" checked><span class="mode__ico"><svg class="icon icon--lg" aria-hidden="true"><use href="#i-scan"/></svg></span><span class="mode__name" data-i18n="snap.mode.region">Region</span><span class="mode__desc" data-i18n="snap.mode.region.tip">Drag a rectangle</span></label><label class="mode box"><input type="radio" name="mode" value="window"><span class="mode__ico"><svg class="icon icon--lg" aria-hidden="true"><use href="#i-app-window"/></svg></span><span class="mode__name" data-i18n="recorder.source.window">Window</span><span class="mode__desc" data-i18n="snap.mode.window.tip">Click one window</span></label><label class="mode box"><input type="radio" name="mode" value="screen"><span class="mode__ico"><svg class="icon icon--lg" aria-hidden="true"><use href="#i-monitor"/></svg></span><span class="mode__name" data-i18n="snap.mode.screen">Full screen</span><span class="mode__desc" data-i18n="snap.mode.screen.tip">One monitor</span></label></div>
       <div class="targets" id="targets" data-kind="region">
         <div data-for="region"><span class="targets__meta" data-i18n="snap.mode.region.tip">Drag a rectangle</span></div>
         <div data-for="window"><span class="targets__meta" data-i18n="snap.mode.window.tip">Click one window</span></div>
         <div data-for="screen"><div class="map" id="map" role="group" aria-label="Screens" data-i18n-aria-label="rec.screens"></div><span class="targets__name" id="monitor-name"></span><span class="targets__meta" id="monitor-size"></span></div>
+      </div>
+      <div class="group">
+        <div class="group__title"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg><span data-i18n="snap.recent.title">Recent captures</span><button class="btn btn--ghost btn--xs push" id="recent-all" type="button" data-i18n="snap.recent.all">View all</button></div>
+        <div id="recent-strip"></div>
       </div>
     </div>
     <div class="launch__side"><h3 class="pane__title"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg><span data-i18n="snap.options">Capture options</span></h3>
@@ -73,6 +83,12 @@
       <div class="opt"><span class="opt__text"><span class="opt__label" data-i18n="snap.after">After capture</span></span><div class="seg" id="after" role="radiogroup" aria-label="After capture" data-i18n-aria-label="snap.after"><label data-i18n-tip="snap.after.editor"><input type="radio" name="after" value="editor"><span data-i18n="snap.after.short.editor">Editor</span></label><label data-i18n-tip="snap.after.copy"><input type="radio" name="after" value="copy"><span data-i18n="snap.after.short.copy">Copy</span></label><label data-i18n-tip="rec.send"><input type="radio" name="after" value="send"><span data-i18n="snap.after.short.send">Send</span></label></div></div>
       <div class="opt"><span class="opt__label" data-i18n="settings.recorder.folder">Folder</span><button id="folder" class="btn btn--ghost" type="button" data-tip="Change folder" data-i18n-tip="rec.folder.change"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-folder"/></svg></button></div>
     </div>
+    </div>
+  </div>
+  <div class="launch__recent" id="lp-recent" role="tabpanel" hidden>
+    <div class="group">
+      <div class="group__title"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg><span data-i18n="snap.recent.title">Recent captures</span><span class="meta push" id="recent-count"></span></div>
+      <div id="recent-grid"></div>
     </div>
   </div>
   <footer class="rec__foot">
@@ -158,6 +174,11 @@
   <button class="menu__item" type="button" role="menuitemradio" aria-checked="false" data-layout="b" data-i18n="snap.editor.layout.b">B · Side panel</button>
   <button class="menu__item" type="button" role="menuitemradio" aria-checked="false" data-layout="c" data-i18n="snap.editor.layout.c">C · Bottom bar</button>
 </div>
+
+<template id="cap-card"><article class="cap box"><button class="cap__open" type="button"><span class="cap__thumb"></span><span class="cap__t"></span><span class="meta"></span></button><span class="cap__acts"><button class="btn btn--icon btn--xs" type="button" data-cap="copy" aria-label="Copy" data-tip="Copy" data-i18n-aria-label="common.copy" data-i18n-tip="common.copy"><svg class="icon icon--sm" aria-hidden="true"><use href="#s-copy"/></svg></button><button class="btn btn--icon btn--xs" type="button" data-cap="delete" aria-label="Delete" data-tip="Move to the Recycle Bin" data-i18n-aria-label="common.delete" data-i18n-tip="snap.recent.delete.tip"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-trash"/></svg></button></span></article></template>
+<template id="cap-skel"><div class="cap cap--skel box" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span></div></template>
+<template id="cap-empty"><div class="state"><span class="state__icon"><svg class="icon" aria-hidden="true"><use href="#i-camera"/></svg></span><span class="state__title" data-i18n="snap.recent.empty">No captures yet</span><span class="state__text" data-i18n="snap.recent.empty.text">Take a capture and it will show up here.</span><button class="btn btn--accent" type="button" data-do="new"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-plus"/></svg><span data-i18n="snap.new">New capture</span></button></div></template>
+<template id="cap-error"><div class="state state--bad" role="alert"><span class="state__icon"><svg class="icon" aria-hidden="true"><use href="#s-alert"/></svg></span><span class="state__title" data-i18n="snap.recent.failed">Could not load recent captures</span><span class="state__text"></span><button class="btn" type="button" data-cap="retry"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-refresh"/></svg><span data-i18n="common.retry">Retry</span></button></div></template>
 
 <div id="tooltip" class="tip" popover="manual" role="tooltip"></div>
 <script type="module" src="./snap.mjs"></script>

@@ -103,6 +103,52 @@ fn png_bytes(png: &str) -> Result<Vec<u8>> {
     if bytes.starts_with(PNG) { Ok(bytes) } else { Err(invalid()) }
 }
 
+// The Recent list's thumbnails: wide enough for its 7.5rem cards on a 2.5x screen.
+const THUMB: u32 = 320;
+
+// The PNGs directly in the Snap folder, newest first: (path, modified in ms since 1970, bytes). No folder yet: none.
+fn listed(folder: &Path) -> Result<Vec<(PathBuf, u64, u64)>> {
+    let dir = match fs::read_dir(folder) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        dir => dir.map_err(text)?,
+    };
+    let mut files: Vec<_> = dir.filter_map(|entry| {
+        let entry = entry.ok()?;
+        let meta = entry.metadata().ok().filter(|meta| meta.is_file())?;
+        let path = entry.path();
+        path.extension().filter(|ext| ext.eq_ignore_ascii_case("png"))?;
+        let modified = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
+        Some((path, modified, meta.len()))
+    }).collect();
+    files.sort_by_key(|&(_, modified, _)| std::cmp::Reverse(modified));
+    Ok(files)
+}
+
+// RGB pixels `max` wide at most from 8-bit pixels of `channels` samples (gray, gray and alpha, RGB or RGBA), `line` bytes a row.
+fn shrink(pixels: &[u8], (width, height): (u32, u32), line: usize, channels: usize, max: u32) -> (u32, u32, Vec<u8>) {
+    let (w, h) = if width <= max { (width, height) } else { (max, (height * max / width).max(1)) };
+    let mut out = Vec::with_capacity(w as usize * h as usize * 3);
+    for y in 0..h as usize {
+        let row = y * height as usize / h as usize * line;
+        for x in 0..w as usize {
+            let p = &pixels[row + x * width as usize / w as usize * channels..];
+            out.extend_from_slice(&if channels >= 3 { [p[0], p[1], p[2]] } else { [p[0]; 3] });
+        }
+    }
+    (w, h, out)
+}
+
+// A PNG file's size and a small PNG copy of it.
+fn thumbnail(file: &Path) -> Result<(u32, u32, Vec<u8>)> {
+    let mut decoder = png::Decoder::new(std::io::BufReader::new(fs::File::open(file).map_err(text)?));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().map_err(text)?;
+    let mut pixels = vec![0; reader.output_buffer_size().ok_or_else(invalid)?];
+    let frame = reader.next_frame(&mut pixels).map_err(text)?;
+    let (w, h, rgb) = shrink(&pixels, (frame.width, frame.height), frame.line_size, frame.color_type.samples(), THUMB);
+    Ok((frame.width, frame.height, recorder::encode_png(w, h, png::ColorType::Rgb, &rgb)?))
+}
+
 fn config() -> Result<PathBuf> { recorder::deck_file("snap.json").ok_or_else(|| t("error.no-user-folder")) }
 
 // Pictures\Deck Snap, unless Deck Snap chose another folder; its own setting, apart from Deck Rec's.
@@ -335,6 +381,50 @@ pub async fn snap_set_folder(folder: String) -> Value {
     recorder::blocking(move || Ok(json!({ "folder": recorder::save_folder(&config()?, &folder)? }))).await
 }
 
+// The newest images in the Snap folder, `limit` of them (24 unless given): {folder, total, captures: [{path, modified,
+// bytes, width, height, thumbnail}]}; one that does not read as a PNG has no width, height or thumbnail.
+#[tauri::command]
+pub async fn snap_recent(limit: Option<usize>) -> Value {
+    recorder::blocking(move || {
+        let folder = root()?;
+        let files = listed(&folder)?;
+        // frugale: thumbnails are decoded on every call, one file after another; no cache.
+        let captures: Vec<Value> = files.iter().take(limit.unwrap_or(24).min(100)).map(|(path, modified, bytes)| {
+            let (width, height, thumb) = thumbnail(path).map_or((None, None, None), |(w, h, png)| (Some(w), Some(h), Some(png)));
+            let thumbnail = thumb.map(|png| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)));
+            json!({ "path": path, "modified": modified, "bytes": bytes, "width": width, "height": height, "thumbnail": thumbnail })
+        }).collect();
+        Ok(json!({ "folder": folder, "total": files.len(), "captures": captures }))
+    }).await
+}
+
+// A saved image, to open in the editor or copy: {png} in base64.
+#[tauri::command]
+pub async fn snap_image(path: String) -> Value {
+    recorder::blocking(move || {
+        let bytes = fs::read(saved(&root()?, &path)?).map_err(text)?;
+        if !bytes.starts_with(PNG) { return Err(invalid()); }
+        Ok(json!({ "png": base64::engine::general_purpose::STANDARD.encode(bytes) }))
+    }).await
+}
+
+// Moves a saved image to the Recycle Bin.
+#[tauri::command]
+pub async fn snap_delete(path: String) -> Value {
+    recorder::blocking(move || {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::Win32::UI::Shell::{SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE, SHFILEOPSTRUCTW};
+        let file = saved(&root()?, &path)?;
+        // A list of paths, each ended by a NUL, and one more NUL after the last.
+        let from: Vec<u16> = file.as_os_str().encode_wide().chain([0, 0]).collect();
+        let flags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT).0 as u16;
+        let mut operation = SHFILEOPSTRUCTW { wFunc: FO_DELETE, pFrom: windows::core::PCWSTR(from.as_ptr()), fFlags: flags, ..Default::default() };
+        let code = unsafe { SHFileOperationW(&mut operation) };
+        if code != 0 || operation.fAnyOperationsAborted.as_bool() { return Err(t("error.snap-delete")); }
+        Ok(json!({ "ok": true }))
+    }).await
+}
+
 // Shows a saved image in Explorer; without `path`, opens the Snap folder.
 #[tauri::command]
 pub async fn snap_reveal(app: AppHandle, path: Option<String>) -> Value {
@@ -431,6 +521,15 @@ mod tests {
         ] {
             assert!(owned(folder, path).is_err(), "{path}");
         }
+    }
+
+    #[test]
+    fn shrinks_images_for_thumbnails() {
+        // 4 by 2, gray and alpha, rows padded to 10 bytes.
+        let gray: Vec<u8> = (0..2u8).flat_map(|y| (0..4u8).flat_map(move |x| [y * 4 + x, 255]).chain([0, 0])).collect();
+        assert_eq!(shrink(&gray, (4, 2), 10, 2, 2), (2, 1, vec![0, 0, 0, 2, 2, 2]));
+        let rgb = [1, 2, 3, 4, 5, 6];
+        assert_eq!(shrink(&rgb, (2, 1), 6, 3, 320), (2, 1, rgb.to_vec()));
     }
 
     #[test]
