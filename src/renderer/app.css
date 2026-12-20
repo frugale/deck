@@ -196,11 +196,6 @@ select.select { height: var(--size-control-sm); min-width: 9rem; padding-inline:
 /* earlier sessions of a chat: a branch of their own under the chat, quieter than the chat */
 .chat-sessions > .navrow { color: var(--color-muted); font-size: var(--text-xs); }
 .chat-sessions > .navrow:hover { color: var(--color-ink); }
-/* drag in progress (until the tree drag of the next step replaces it) */
-.tree.is-dragging > summary { opacity: 0.5; }
-.tree > summary.is-drop-before { box-shadow: inset 0 var(--space-3xs) 0 var(--color-ink); }
-.tree > summary.is-drop-after { box-shadow: inset 0 calc(var(--space-3xs) * -1) 0 var(--color-ink); }
-.tree > summary.is-drop-into { background: var(--color-drop); box-shadow: inset 0 0 0 var(--rule-hair) var(--color-muted); color: var(--color-ink); }
 .navrow:hover .navrow__acts + .navrow__meta, .navrow:focus-within .navrow__acts + .navrow__meta { display: none; }
 .group { display: grid; gap: var(--space-xs); }
 .group__title { display: flex; align-items: center; gap: var(--space-xs); padding-inline: var(--box-pad, var(--space-md)); color: var(--color-ink-2); font-size: var(--text-sm); font-weight: 500; }
@@ -325,7 +320,7 @@ pre.code, .code { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hi
    Multi-selection: chat rows with aria-selected="true" (the kit already fills them); dragging one of them drags all. */
 [data-zone] { display: grid; gap: var(--space-3xs); }
 .tree-dnd .navrow { user-select: none; }
-.tree-dnd .navrow[data-kind] { transition: color var(--dur-short) var(--ease-out), translate var(--dur-short) var(--ease-out), opacity var(--dur-short) var(--ease-out); }
+.tree-dnd :is(.navrow, .chat-chain)[data-kind] { transition: color var(--dur-short) var(--ease-out), translate var(--dur-short) var(--ease-out), opacity var(--dur-short) var(--ease-out); }
 .tree-dnd .tree { transition: translate var(--dur-short) var(--ease-out), opacity var(--dur-short) var(--ease-out); }
 .tree-dnd .navrow::before { transition: opacity var(--dur-short) var(--ease-out), scale var(--dur-short) var(--ease-out), background-color var(--dur-short) var(--ease-out), box-shadow var(--dur-short) var(--ease-out); }
 .tree-dnd .nav__label { transition: color var(--dur-short) var(--ease-out), background-color var(--dur-short) var(--ease-out); }
@@ -547,7 +542,6 @@ body { background: var(--color-paper-3); overflow-y: hidden; }
 .ws[open] > summary .chev { rotate: 90deg; }
 .sidebar-section-title { margin: var(--space-xs) var(--space-xs) var(--space-2xs); color: var(--color-muted); font-size: var(--text-xs); font-weight: 500; }
 .sidebar-section-title:first-child { margin-block-start: 0; }
-.side .ws--workspace > summary { color: var(--color-ink); font-weight: 500; }
 .sidebar-mark { display: inline-grid; flex: none; place-items: center; width: var(--icon-sm); height: var(--icon-sm); color: var(--color-muted); }
 .sidebar-mark > .icon { width: 100%; height: 100%; }
 .sidebar-mark--tile { width: var(--icon-lg); height: var(--icon-lg); overflow: hidden; border-radius: var(--radius-sm); background: oklch(var(--sidebar-tile-bg) var(--tile-hue)); color: oklch(var(--sidebar-tile-ink) var(--tile-hue)); }
@@ -557,7 +551,6 @@ body { background: var(--color-paper-3); overflow-y: hidden; }
 .sidebar-mark:not(.sidebar-mark--tile) :is(.sidebar-mark__emoji, img) { filter: grayscale(1); opacity: 0.78; }
 .sidebar-mark:not(.sidebar-mark--tile) .sidebar-mark__emoji { font-size: var(--icon-sm); }
 .ws[open] > summary { color: var(--color-ink); font-weight: 500; }
-.side .ws--none > summary { color: var(--color-muted); font-style: italic; }
 .chats { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3xs); margin: var(--space-3xs) 0 var(--space-xs) calc(var(--space-xs) + var(--icon-sm) / 2); padding: 0 0 0 var(--space-xs); border-inline-start: var(--rule-hair) solid var(--color-rule); list-style: none; }
 .chats--flat { margin: 0; padding: 0; border: 0; }
 .chats li { min-width: 0; }
@@ -575,18 +568,12 @@ body { background: var(--color-paper-3); overflow-y: hidden; }
 .side .session .status--waiting { color: var(--color-warn) !important; }
 .side .session .status--replied { color: var(--color-ok) !important; }
 .side .session .status--failed { color: var(--color-bad) !important; }
-.side .ws > summary .warn-btn { flex: none; width: var(--size-control-xs); min-height: var(--size-control-xs); height: var(--size-control-xs); padding: var(--space-2xs); background: none; color: var(--color-warn); }
-.side .ws > summary .warn-btn:hover { background: var(--color-select); filter: none; }
 /* The line beside an open group or workspace folds it; pointing at it lights the line. */
 .tree-rail { position: absolute; top: var(--size-row); bottom: 0; inset-inline-start: calc(var(--icon-sm) / 2); width: var(--space-md); cursor: pointer; }
 .ws:has(> .tree-rail:hover) > .chats { border-color: var(--color-tree-on); }
 .ws > summary .group__new { width: 0; min-height: var(--size-control-xs); height: var(--size-control-xs); margin-inline-start: calc(-1 * var(--space-xs)); padding: 0; overflow: hidden; background: none; opacity: 0; transition: opacity var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out); }
 .ws > summary .group__new:hover:not(:disabled) { background: var(--color-highlight); filter: none; }
 .ws > summary:hover .group__new, .ws > summary:focus-within .group__new { width: var(--size-control-xs); margin-inline-start: 0; opacity: 1; }
-.ws.is-dragging > summary { opacity: 0.5; }
-.ws > summary.is-drop-before { box-shadow: inset 0 2px 0 var(--color-ink); }
-.ws > summary.is-drop-after { box-shadow: inset 0 -2px 0 var(--color-ink); }
-.side .ws > summary.is-drop-into { background: var(--color-drop); box-shadow: inset 0 0 0 1px var(--color-muted); color: var(--color-ink); }
 
 /* Details panel */
 .info { grid-column: 3; grid-row: 2; display: flex; flex-direction: column; gap: var(--space-md); min-height: 0; overflow-x: hidden; overflow-y: auto; padding: var(--space-sm) var(--space-md); border-radius: var(--radius-card) 0 0 var(--radius-card); background: var(--color-paper-2); scrollbar-width: thin; scrollbar-color: var(--color-control) transparent; overflow-anchor: none; }

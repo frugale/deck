@@ -17,6 +17,7 @@ import { deckFrugalItems, fallbackFrugalRows, frugalItem, isFrugalServer, isFrug
 import { closePlan, deckAccount, expandHome, groupMessages, ownerMoves, reviewModel, runOutcome, under } from './move-folder.mjs';
 import { PROJECT_ROOT, buildProjects, canPlace, cleanPath, coalesce, effectiveFolder, emptyOwners, folderChange, folderNameError, joinFolder, nameError, ownerKey, ownsFolder, pathError } from './projects.mjs';
 import * as Split from './split.mjs';
+import { treeDrag } from './tree-drag.mjs';
 
 await loadLocale();
 deck.setLanguage(currentLanguage()).catch((error) => console.warn('i18n:language', error));
@@ -2822,7 +2823,7 @@ function endPaneDrop() {
   dropAt = null;
 }
 function draggedChatId() {
-  return draggedTab?.chat?.id ?? draggedChat?.id ?? null;
+  return draggedTab?.chat?.id ?? null;
 }
 function paneDropAt(event) {
   const area = $('term-area').getBoundingClientRect();
@@ -2833,15 +2834,12 @@ function paneDropAt(event) {
   }
   return null;
 }
-$('term-area').addEventListener('dragover', (event) => {
-  const id = draggedChatId();
-  if (!id || !chats.has(activeId)) return;
-  event.preventDefault();
-  const at = paneDropAt(event);
+// Paints the drop zones for chat id at a point; chat is a sidebar chat that is not open yet. Returns where it would land, or null.
+function showPaneDrop(x, y, id, chat) {
+  const at = paneDropAt({ clientX: x, clientY: y });
   if (!at) return endPaneDrop();
   const base = splitBase();
-  event.dataTransfer.dropEffect = Split.refusal(base, id, at.target, at.zone) ? 'none' : 'move';
-  dropAt = { ...at, id, chat: draggedTab ? null : draggedChat };
+  dropAt = { ...at, id, chat };
   Object.assign(dropBox.style, { left: `${at.box.left}px`, top: `${at.box.top}px`, width: `${at.box.width}px`, height: `${at.box.height}px` });
   for (const zone of dropBox.children) {
     const why = Split.refusal(base, id, at.target, zone.dataset.z);
@@ -2850,30 +2848,45 @@ $('term-area').addEventListener('dragover', (event) => {
     zone.classList.toggle('is-over', zone.dataset.z === at.zone);
   }
   dropBox.classList.add('is-on');
+  return at;
+}
+$('term-area').addEventListener('dragover', (event) => {
+  const id = draggedChatId();
+  if (!id || !chats.has(activeId)) return;
+  event.preventDefault();
+  const at = showPaneDrop(event.clientX, event.clientY, id, null);
+  if (at) event.dataTransfer.dropEffect = Split.refusal(splitBase(), id, at.target, at.zone) ? 'none' : 'move';
 }, true);
 $('term-area').addEventListener('dragleave', (event) => {
   if (!$('term-area').contains(event.relatedTarget)) endPaneDrop();
 });
-$('term-area').addEventListener('drop', (event) => {
-  if (!draggedChatId()) return;
-  event.preventDefault();
-  event.stopPropagation();
-  const at = dropAt;
-  endPaneDrop();
+// Opens the chat dropped on a pane: split the pane, or resume a sidebar chat that is not open.
+function dropOnPanes(at) {
   if (!at || !chats.has(activeId)) return;
   if (chats.has(at.id)) return splitWith(at.zone, at.id, at.target);
   if (!at.chat) return;
   if (Split.refusal(splitBase(), at.id, at.target, at.zone)) return showUndo(t('split.limit'), null, true);
   pendingDrop = { id: at.id, target: at.target, zone: at.zone };
   resumeSession(at.chat);
-}, true);
-// A refused zone gets no drop event, so it says why here.
-document.addEventListener('dragend', () => {
+}
+$('term-area').addEventListener('drop', (event) => {
+  if (!draggedChatId()) return;
+  event.preventDefault();
+  event.stopPropagation();
   const at = dropAt;
   endPaneDrop();
+  dropOnPanes(at);
+}, true);
+// A refused zone gets no drop event, so it says why here.
+function refusedPaneDrop(at) {
   if (!at || !chats.has(activeId)) return;
   const why = Split.refusal(splitBase(), at.id, at.target, at.zone);
   if (why) showUndo(t(why === 'limit' ? 'split.limit' : 'split.zone.same'), null, true);
+}
+document.addEventListener('dragend', () => {
+  const at = dropAt;
+  endPaneDrop();
+  refusedPaneDrop(at);
 }, true);
 
 // Capture phase: xterm must never see these keys. With one chat on screen, only Ctrl+\ is taken from the terminal.
@@ -8109,9 +8122,6 @@ function branchElements(spaces, groups, byTopic) {
 
 const workspaceCount = (workspace) => workspace.chats.length + workspace.groups.reduce((total, [, list]) => total + list.length, 0) + workspace.spaces.reduce((total, child) => total + workspaceCount(child), 0);
 
-// The filtered list's top level is inside the selected workspace.
-const parentSpace = (element) => element.parentElement?.closest('details.tree')?.dataset.workspace ?? '';
-
 function placeGroup(key, workspace) {
   if (key.startsWith('workspace:')) deck.setWorkspaceParent(key.slice('workspace:'.length), workspace);
   else deck.setWorkspace(key, workspace);
@@ -8125,132 +8135,209 @@ function placeChat(chat, { workspace, group }) {
   }
 }
 
-let draggedGroup = null;
-let dropTarget = null;
+// ---- Drag and drop in the sidebar tree (tree-drag.mjs). A drop makes the same changes as the menus and always shows the undo bar.
+// Folders view: a group is a folder, so a group or workspace can change workspace and position, a chat can join a workspace, and chats have no order.
+// Topics view: the tree is the Projects tree, so every move is a Projects move (nest, reorder, loose chats) and Projects owns its undo.
 
-function clearDropTarget() {
-  dropTarget?.classList.remove('is-drop-before', 'is-drop-after', 'is-drop-into');
-  dropTarget = null;
+const sideOwnerId = (key) => key.startsWith('workspace:') ? ownerKey('workspace', key.slice('workspace:'.length)) : ownerKey('group', key);
+const sideItemId = (kind, id) => kind === 'chat' ? `chat:${id}` : sideOwnerId(id);
+const sideSpace = (key) => key.slice('workspace:'.length);
+
+// Multi-selection of chats: Ctrl or Shift click (aria-selected on the row); dragging one selected chat drags them all.
+const sideSel = new Set();
+let sideAnchor = null;
+const sideChatItems = () => [...$('groups').querySelectorAll('[data-kind="chat"][data-id]')].filter((item) => !item.closest('.pinned, details:not([open])'));
+const sideChatRow = (item) => item.matches('.chat-chain') ? item.firstElementChild : item;
+
+function paintSideSel() {
+  for (const item of $('groups').querySelectorAll('[data-kind="chat"][data-id]')) {
+    sideChatRow(item).toggleAttribute('aria-selected', false);
+    if (sideSel.has(item.dataset.id) && !item.closest('.pinned')) sideChatRow(item).setAttribute('aria-selected', 'true');
+  }
 }
 
-function moveGroup(from, to, before) {
-  if (from === to) return;
-  const order = readGroupOrder().filter((key) => key !== from);
-  const index = order.indexOf(to);
-  if (index === -1) return;
-  order.splice(before ? index : index + 1, 0, from);
-  saveGroupOrder(order);
+function clearSideSel() {
+  sideSel.clear();
+  sideAnchor = null;
+  paintSideSel();
+}
+
+function pickSideChat(id, range) {
+  const ids = sideChatItems().map((item) => item.dataset.id);
+  const active = currentIndex?.sessions.find((s) => s.id === activeId)?.chatId;
+  const anchor = sideAnchor ?? (ids.includes(active) ? active : null);
+  if (range && ids.includes(anchor)) {
+    const [from, to] = [ids.indexOf(anchor), ids.indexOf(id)].sort((a, b) => a - b);
+    sideSel.clear();
+    for (const picked of ids.slice(from, to + 1)) sideSel.add(picked);
+    sideAnchor = anchor;
+  } else {
+    if (!sideSel.size && ids.includes(active) && active !== id) sideSel.add(active);
+    if (!sideSel.delete(id)) sideSel.add(id);
+    sideAnchor = id;
+  }
+  paintSideSel();
+}
+
+$('groups').addEventListener('click', (event) => {
+  const row = event.target.closest('.navrow');
+  const item = row?.matches('[data-kind="chat"]') ? row : row?.matches('.chat-chain > .navrow:first-child') ? row.parentElement : null;
+  if (!item || item.closest('.pinned')) return;
+  if (event.ctrlKey || event.metaKey || event.shiftKey) {
+    event.preventDefault();
+    event.stopPropagation();
+    pickSideChat(item.dataset.id, event.shiftKey && !event.ctrlKey && !event.metaKey);
+  } else if (sideSel.size) clearSideSel();
+}, true);
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && sideSel.size && !document.querySelector('dialog[open]')) clearSideSel();
+});
+
+function sideTitle(kind, id) {
+  if (kind === 'chat') return chatsById.get(id)?.title ?? id;
+  if (kind === 'ws') return sideSpace(id);
+  return sessionView === 'topics' ? groupLabel(id) : folderName(id);
+}
+
+// The same words as a Projects move.
+function sideMoveText(m) {
+  const subject = m.ids.length > 1 ? t('projects.total', { count: m.ids.length.toLocaleString() }) : `“${sideTitle(m.kind, m.ids[0])}”`;
+  if (m.beforeId && !m.into) return t('projects.moved-before', { subject, anchor: sideTitle(m.kind, m.beforeId) });
+  const target = m.parentKind ? sideTitle(m.parentKind, m.parentId)
+    : t(m.kind === 'chat' ? 'projects.loose-chats' : m.kind === 'ws' ? 'sidebar.workspaces' : 'sidebar.groups');
+  return t('projects.moved-to', { subject, target });
+}
+
+// The workspace a group or workspace sits in now.
+const sideParent = (key) => (key.startsWith('workspace:') ? currentIndex.workspaceParents?.[sideSpace(key)] : currentIndex.workspaces?.[key]) ?? '';
+
+// The index answers a moment after the backend call; until then the local copy moves too, so the drop glides to its place.
+function setSideParent(key, workspace) {
+  placeGroup(key, workspace);
+  const space = key.startsWith('workspace:');
+  const map = space ? (currentIndex.workspaceParents ??= {}) : (currentIndex.workspaces ??= {});
+  if (workspace) map[space ? sideSpace(key) : key] = workspace;
+  else delete map[space ? sideSpace(key) : key];
+}
+
+function setSideChatSpace(chat, space) {
+  placeChat(chat, { workspace: space });
+  for (const s of currentIndex.sessions) if (s.chatId === chat.chatId) s.space = space || undefined;
+}
+
+function redrawSide() {
   drawnSignature = '';
   renderSessions(currentIndex);
 }
 
-let draggedChat = null;
-
-function configureChatDrag(row, chat) {
-  row.draggable = true;
-  row.addEventListener('dragstart', (event) => {
-    draggedChat = chat;
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', chat.title);
-  });
-  row.addEventListener('dragend', () => {
-    clearDropTarget();
-    draggedChat = null;
-  });
+// Groups and workspaces already listed where a move lands, in order, without the ones being moved.
+function sideKids(m) {
+  const list = $('groups');
+  const host = m.parentKind
+    ? [...list.querySelectorAll(`details.tree[data-kind="${m.parentKind}"]`)].find((item) => item.dataset.id === m.parentId)?.querySelector(':scope > .tree__kids')
+    : list.querySelector(`[data-zone="${m.kind === 'ws' ? 'ws' : 'grp'}"]`);
+  return host ? [...host.querySelectorAll(':scope > details.tree')].map((item) => item.dataset.id).filter((id) => !m.ids.includes(id)) : [];
 }
 
-// Over a row's middle a drop goes into it: anything into a workspace, a chat into a group. Over its edges a group or
-// workspace goes before or after it, joining the workspace that row sits in.
-function dropZone(event, summary, group, key) {
-  const intoSpace = key.startsWith('workspace:');
-  const intoGroup = !intoSpace && key !== NO_TOPIC && sessionView === 'topics';
-  if (draggedChat) return intoSpace || intoGroup ? 'into' : null;
-  if (!draggedGroup || draggedGroup.group === group || draggedGroup.group.contains(group)) return null;
-  const { top, height } = summary.getBoundingClientRect();
-  const y = (event.clientY - top) / height;
-  if (intoSpace && y > 0.25 && y < 0.75) return 'into';
-  if (intoGroup && !draggedGroup.key.startsWith('workspace:') && y > 0.28 && y < 0.72) return 'into';
-  return y < 0.5 ? 'before' : 'after';
+// Applies a move and returns what undoes it.
+function moveInFolders(m) {
+  const workspace = m.parentKind === 'ws' ? sideSpace(m.parentId) : '';
+  if (m.kind === 'chat') {
+    const moved = m.ids.map((id) => chatsById.get(id)).filter(Boolean);
+    const before = moved.map((chat) => [chat, chat.space ?? '']);
+    for (const chat of moved) setSideChatSpace(chat, workspace);
+    return () => { for (const [chat, space] of before) setSideChatSpace(chat, space); };
+  }
+  const before = m.ids.map((key) => [key, sideParent(key)]);
+  const order = readGroupOrder();
+  const kids = sideKids(m);
+  for (const key of m.ids) if (sideParent(key).toLowerCase() !== workspace.toLowerCase()) setSideParent(key, workspace);
+  const rest = order.filter((key) => !m.ids.includes(key));
+  const at = m.beforeId ? rest.indexOf(m.beforeId) : rest.indexOf(kids.at(-1)) + 1 || -1;
+  rest.splice(at < 0 ? rest.length : at, 0, ...m.ids);
+  saveGroupOrder(rest);
+  return () => {
+    for (const [key, parent] of before) if (sideParent(key) !== parent) setSideParent(key, parent);
+    saveGroupOrder(order);
+  };
 }
 
-function configureGroupDrag(summary, group, key) {
-  summary.draggable = true;
-  summary.addEventListener('dragstart', (event) => {
-    draggedGroup = { key, group };
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', key);
-    group.classList.add('is-dragging');
-  });
-  summary.addEventListener('dragend', () => {
-    group.classList.remove('is-dragging');
-    clearDropTarget();
-    draggedGroup = null;
-  });
-  summary.addEventListener('dragover', (event) => {
-    const zone = dropZone(event, summary, group, key);
-    if (!zone) return;
-    event.preventDefault();
-    if (dropTarget !== summary) {
-      clearDropTarget();
-      dropTarget = summary;
-    }
-    summary.classList.toggle('is-drop-before', zone === 'before');
-    summary.classList.toggle('is-drop-after', zone === 'after');
-    summary.classList.toggle('is-drop-into', zone === 'into');
-    summary.dataset.dropZone = zone;
-  });
-  summary.addEventListener('dragleave', (event) => {
-    if (event.relatedTarget && group.contains(event.relatedTarget)) return;
-    if (dropTarget === summary) clearDropTarget();
-  });
-  summary.addEventListener('drop', (event) => {
-    if ((!draggedGroup && !draggedChat) || dropTarget !== summary) return;
-    event.preventDefault();
-    const zone = summary.dataset.dropZone;
-    const chat = draggedChat;
-    const from = draggedGroup?.key;
-    const fromParent = draggedGroup && parentSpace(draggedGroup.group);
-    clearDropTarget();
-    draggedGroup = null;
-    draggedChat = null;
-    if (sessionView === 'topics') {
-      dropInTopics(chat, from, key, zone);
-      return;
-    }
-    if (chat) {
-      placeChat(chat, key.startsWith('workspace:') ? { workspace: key.slice('workspace:'.length) } : { group: key });
-      return;
-    }
-    if (zone === 'into') {
-      placeGroup(from, key.slice('workspace:'.length));
-      return;
-    }
-    const target = parentSpace(group);
-    if (target !== fromParent) placeGroup(from, target);
-    moveGroup(from, key, zone === 'before');
-  });
-}
-
-const sideOwnerId = (key) => key.startsWith('workspace:') ? ownerKey('workspace', key.slice('workspace:'.length)) : ownerKey('group', key);
-
-// In the topic view the tree is the Projects tree, so a drop is a Projects move: it nests and saves positions.
-function dropInTopics(chat, from, key, zone) {
-  if (!chat && from.startsWith('workspace:') && zone === 'into') return placeGroup(from, key.slice('workspace:'.length));
+function moveInTopics(m) {
   return withSideModel((items) => {
-    const source = items.get(chat ? `chat:${chat.chatId}` : sideOwnerId(from));
-    const target = key === NO_TOPIC ? null : items.get(sideOwnerId(key));
-    if (!source || (key !== NO_TOPIC && !target) || source === target) return;
-    let parent = null;
-    let anchor = null;
-    if (zone === 'into') parent = target;
-    else if (target) {
-      parent = target.parent;
-      if (target.kind === source.kind) anchor = target;
-      else if (source.kind === 'workspace') return;
-    }
-    return runProjectAction(() => relocateProjects([source], parent, anchor, zone));
+    const sources = m.ids.map((id) => items.get(sideItemId(m.kind, id))).filter(Boolean);
+    const parent = m.parentKind ? items.get(sideOwnerId(m.parentId)) : null;
+    const anchor = m.beforeId ? items.get(sideItemId(m.kind, m.beforeId)) : null;
+    if (sources.length !== m.ids.length || (m.parentKind && !parent) || (m.beforeId && !anchor)) return;
+    return runProjectAction(() => relocateProjects(sources, parent, anchor, 'before'));
   });
 }
+
+function onSideMove(m) {
+  // A workspace nests with the workspace call in both views; Projects keeps workspaces at the top.
+  if (sessionView === 'topics' && !(m.kind === 'ws' && m.into)) {
+    moveInTopics(m);
+    return;
+  }
+  const undo = moveInFolders(m);
+  redrawSide();
+  showUndo(sideMoveText(m), () => {
+    sideDrag.flip(() => {
+      undo();
+      redrawSide();
+    });
+    showUndo(t('projects.undone'), null, true);
+  });
+}
+
+// Which drops make sense: false shows "not allowed" there.
+function acceptSideMove(m, T) {
+  if (T.host.closest('.pinned')) return false;
+  if (m.kind === 'ws') return true;
+  if (sessionView === 'topics') {
+    const items = projectModel.items;
+    const sources = m.ids.map((id) => items.get(sideItemId(m.kind, id)));
+    const parent = m.parentKind ? items.get(sideOwnerId(m.parentId)) : null;
+    return sources.every(Boolean) && (!m.parentKind || parent) ? canPlace(sources, parent, items) : true;
+  }
+  if (m.kind === 'grp') return m.parentKind !== 'grp';
+  // Chats have no order in the folders view: only joining another workspace is a move.
+  if (m.parentKind !== 'ws') return false;
+  const space = sideSpace(m.parentId).toLowerCase();
+  return m.ids.some((id) => (chatsById.get(id)?.space ?? '').toLowerCase() !== space);
+}
+
+// A chat dragged out of the list onto the stage splits the pane under the pointer, or opens in it.
+let paneAt = null;
+function sideDragOutside(d) {
+  const chat = d?.kind === 'chat' && d.ids.length === 1 ? chatsById.get(d.ids[0]) : null;
+  if (!chat || !chats.has(activeId) || !$('term-area').contains(d.el)) {
+    endPaneDrop();
+    return false;
+  }
+  paneAt = showPaneDrop(d.x, d.y, chat.id, chat);
+  return Boolean(paneAt) && !Split.refusal(splitBase(), chat.id, paneAt.target, paneAt.zone);
+}
+
+const sideDrag = treeDrag($('groups'), {
+  canDrag: (kind, id, item) => !item.closest('.pinned') && !projectBusy && !(kind === 'ws' && filteredWorkspace),
+  onStart: ({ ids }) => {
+    if (!ids.some((id) => sideSel.has(id))) clearSideSel();
+  },
+  onMove: onSideMove,
+  accept: acceptSideMove,
+  onOutside: sideDragOutside,
+  onDropOutside: () => {
+    const at = dropAt;
+    paneAt = null;
+    endPaneDrop();
+    dropOnPanes(at);
+  },
+  onEnd: () => {
+    refusedPaneDrop(paneAt);
+    paneAt = null;
+  },
+});
+
 
 // sessions: how many a chat holds, shown only past one.
 function sessionTip(session, sessions) {
@@ -8351,10 +8438,14 @@ let openChain = null;
 
 function chatElement(chat) {
   const first = sessionButton(chat, true);
-  configureChatDrag(first, chat);
   if (!chat.earlier.length) return first;
   const item = node('div', 'chat-chain');
   item.dataset.chain = chat.chatId;
+  // The chain is the draggable item: its first row is the chat.
+  item.dataset.kind = 'chat';
+  item.dataset.id = first.dataset.id;
+  delete first.dataset.kind;
+  delete first.dataset.id;
   item.append(first);
   first.onclick = () => {
     const selected = [chat, ...chat.earlier].some((session) => session.id === activeId);
@@ -8601,7 +8692,6 @@ function groupElement(key, chats, byTopic) {
   actsOf(summary).append(newChatButton(label, () => startChat(chats[0].cwd)));
   addMenu(summary, label, () => [...sidebarIconMenu(target, summary), ...folderGroupMenu(key, label)]);
   group.append(summary, chatList(limitedChats(key, chats), 'tree__kids', t('sidebar.empty.group')));
-  configureGroupDrag(summary, group, key);
   return group;
 }
 
@@ -8625,7 +8715,6 @@ function workspaceElement(workspace, byTopic) {
     summary,
     chatList([...branchElements(workspace.spaces, workspace.groups, byTopic), ...limitedChats(key, workspace.chats)], 'tree__kids', t('sidebar.empty.workspace')),
   );
-  configureGroupDrag(summary, group, key);
   return group;
 }
 
@@ -8650,7 +8739,6 @@ function projectElement(item) {
     summary,
     chatList([...sideOwners(item.children).map(projectElement), ...limitedChats(key, sideChats(item.children))], 'tree__kids', t(workspace ? 'sidebar.empty.workspace' : 'sidebar.empty.group')),
   );
-  configureGroupDrag(summary, group, key);
   return group;
 }
 
@@ -8868,6 +8956,7 @@ function renderSessions(index) {
     void list.offsetWidth;
     list.classList.add('fade-in');
   }
+  paintSideSel();
   markActiveSession();
   if (focused) list.querySelector(`[data-session="${focused}"]`)?.focus();
   if (focusedRow) {
