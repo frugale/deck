@@ -175,7 +175,7 @@ function setRowStatus(row, status) {
     const id = row.dataset.session;
     const session = currentIndex?.sessions?.find((s) => s.id === id) ?? { id };
     row.firstElementChild.replaceWith(sideChatStatus(session));
-    const shown = projectStatus(session);
+    const shown = chats.get(id)?.status;
     for (const [name, state] of Object.entries(ROW_STATE)) row.classList.toggle(state, name === shown);
     return;
   }
@@ -187,8 +187,11 @@ function setRowStatus(row, status) {
 }
 
 // A chat at work shows the kit's working icon in the sidebar as in its tab; other states keep their marks.
+// One source for the tab, the stage head and the sidebar row: an idle chat shows the terminal icon.
 function sideChatStatus(session) {
-  return projectStatus(session) === 'working' ? tabStatusIcon('working') : projectChatStatus({ session });
+  const chat = chats.get(session.id);
+  if (chat?.state === 'exited' && chat.exitCode) return projectChatStatus({ session });
+  return tabStatusIcon(chat?.status ?? null);
 }
 
 function drawStatus(chat) {
@@ -9368,12 +9371,11 @@ function drawSpaces(chats, index, treeSpaces, model) {
       const option = node('option');
       option.value = String(index);
       option.style.setProperty('--depth', depth);
-      option.append(icon(name), node('span', 'row__t', label), node('span', 'count', countOf(value)));
+      option.append(icon(name), label, ' ', node('span', 'meta', countOf(value)));
       return option;
     }));
   }
   spaceSelect.value = String(spaceOptions.indexOf(chosen));
-  spaceSelect.hidden = !spaceNames.length;
 }
 
 function drawGroupNames(index) {
