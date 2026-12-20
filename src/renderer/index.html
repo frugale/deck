@@ -171,13 +171,22 @@
 </aside>
 <div id="sidebar-resize" class="sidebar__resize" role="separator" aria-orientation="vertical" aria-label="Resize the sidebar" tabindex="0" data-tip="Drag to resize. Double-click to reset" data-i18n-aria-label="sidebar.resize.label" data-i18n-tip="common.resize.tip"></div>
 <main id="stage" class="stage">
+  <div id="stage-head" class="stage__head" hidden>
+    <span id="st-mark" class="rowmark"></span>
+    <h2 id="st-title" class="stage__title"></h2>
+    <span id="st-chip" class="chip" hidden></span>
+    <span class="stage__fill"></span>
+  </div>
   <div id="term-area" class="stage__term">
-  <section id="empty" class="empty">
-    <h1 data-i18n="empty.title">Start a chat</h1>
-    <p data-i18n="empty.text">New chats open in Frugale Deck/Sessions in your home folder. Choose a folder to work on a project.</p>
-    <div class="empty__actions">
-      <button id="start" class="btn btn--accent" type="button" data-tip="Start a new chat in the default folder" data-i18n-tip="empty.start.tip" data-i18n="empty.start.label"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>New chat</button>
-      <button id="pick" class="btn" type="button" data-tip="Choose a folder and start a chat there" data-i18n-tip="empty.pick.tip" data-i18n="empty.pick.label"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>Choose folder…</button>
+  <section id="empty" class="start">
+    <div class="state">
+      <span class="state__icon"><svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg></span>
+      <p class="state__title" data-i18n="empty.title">Start a chat</p>
+      <p class="state__text" data-i18n="empty.hint">Pick a folder and Claude works there. Your chats stay in the sidebar.</p>
+      <div class="start__acts">
+        <button id="start" class="btn btn--accent" type="button" data-tip="Start a new chat in the default folder" data-i18n-tip="empty.start.tip" data-i18n="empty.start.label"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>New chat</button>
+        <button id="pick" class="btn" type="button" data-tip="Choose a folder and start a chat there" data-i18n-tip="empty.pick.tip" data-i18n="empty.pick.label"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>Choose folder…</button>
+      </div>
     </div>
   </section>
   <button id="to-terminal" class="btn to-terminal" type="button" hidden data-i18n="earlier.back"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>Back to the terminal</button>

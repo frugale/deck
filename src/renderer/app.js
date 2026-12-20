@@ -164,7 +164,7 @@ function observeStatus(container) {
   watchStatusTree(container);
   statusChanges.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-busy'] });
 }
-document.querySelectorAll('#tabs, #groups, #info-panel, dialog, [popover]').forEach(observeStatus);
+document.querySelectorAll('#tabs, #groups, #info-panel, #stage-head, dialog, [popover]').forEach(observeStatus);
 
 const ROW_STATE = { working: 'is-running', waiting: 'is-waiting', replied: 'is-replied' };
 function setRowStatus(row, status) {
@@ -431,6 +431,7 @@ function render() {
 
   const chat = chats.get(activeId);
   $('empty').hidden = Boolean(chat);
+  drawStageHead(chat);
   $('readout').hidden = !chat && $('record').getAttribute('aria-pressed') !== 'true';
   syncInfoPanel();
   const notice = chat?.error ?? (chat?.pluginRefresh ? t(chat.refreshWhy === 'rules' ? 'rules.restart.when-idle' : 'update.restart.when-idle') : '');
@@ -442,6 +443,27 @@ function render() {
   $('path').querySelector('span').textContent = chat?.cwd ?? '';
   if (!chat) return;
   drawMeters();
+}
+
+// The stage's head row follows the active chat: its mark, its title and, past one session, how many it went through. Panes carry their own heads, so a split hides it.
+function drawStageHead(chat) {
+  const head = $('stage-head');
+  head.hidden = !chat || Boolean(split);
+  if (head.hidden) return;
+  const earlier = chatsById.get(currentIndex?.sessions?.find((s) => s.id === chat.id)?.chatId);
+  const count = earlier ? earlier.earlier.length + 1 : 0;
+  const signature = JSON.stringify([chat.id, chat.status, chat.name, count]);
+  if (head.painted === signature) return;
+  head.painted = signature;
+  const mark = $('st-mark');
+  const status = tabStatusIcon(chat.status);
+  mark.replaceChildren(status);
+  $('st-title').textContent = chat.name;
+  const chip = $('st-chip');
+  chip.hidden = count < 2;
+  if (count < 2) return;
+  chip.replaceChildren(icon('topic'), t('stage.sessions', { count }));
+  chip.dataset.tip = t('stage.sessions.tip', { count });
 }
 
 // Notifications: a stack in a corner of the Deck window. notifications.mjs holds the rules; this draws the stack and feeds it.
@@ -6902,7 +6924,6 @@ async function openChat({ id, cwd, name, resume, group, space, handoff, chain, l
   shell?.append(el);
   $('term-area').append(shell ?? el);
   const options = termOptions();
-  options.theme.background = token('--color-paper'); // The stage's own surface.
   const term = new Terminal({ scrollback: 10000, ...options });
   const fit = new FitAddon();
   term.loadAddon(fit);

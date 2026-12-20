@@ -770,14 +770,22 @@ details[open] > summary > .disclosure { transform: rotate(90deg); }
 .session__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* The stage: the terminal over one bottom bar. A chat keeps its terminal's height while the editor is open above the bar. */
-.stage { --foot-h: calc(var(--size-control) + var(--space-md)); grid-column: 2; grid-row: 2; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; min-height: 0; overflow: hidden; border-radius: var(--radius-card); background: var(--color-paper); container-type: size; }
-.stage__term { position: relative; min-height: 0; overflow: hidden; }
-.stage__bottom { min-width: 0; }
-.term { position: absolute; inset: auto var(--space-md) var(--space-sm); height: calc(100cqh - var(--foot-h) - 2 * var(--space-sm)); }
+.stage { --foot-h: calc(var(--size-control) + var(--space-md)); --head-h: var(--size-control); grid-column: 2; grid-row: 2; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; overflow: hidden; border-radius: var(--radius-card); background: var(--color-paper-2); container-type: size; }
+.stage:has(> .stage__head[hidden]) { --head-h: 0px; }
+.stage__head { grid-row: 1; display: flex; flex: none; align-items: center; gap: var(--space-xs); min-height: var(--size-control); padding: var(--space-2xs) var(--space-xs) 0 var(--space-md); }
+.stage__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 500; }
+.stage__fill { flex: 1; }
+.rowmark { display: grid; flex: none; place-items: center; width: var(--icon); height: var(--icon); }
+.stage__term { grid-row: 2; position: relative; min-height: 0; overflow: hidden; }
+.stage__bottom { grid-row: 3; min-width: 0; }
+/* The terminal sits in an inset box on the stage: darker paper, inset shadow. The padding is on .xterm so the fit addon counts it. */
+.term { position: absolute; inset: auto var(--space-xs) var(--space-xs); height: calc(100cqh - var(--head-h) - var(--foot-h) - 2 * var(--space-xs)); overflow: hidden; border-radius: var(--inner-radius); background: var(--color-paper-3); box-shadow: var(--shadow-inset); }
+.term .xterm { padding: var(--space-sm) var(--space-md); }
+.term .xterm .xterm-viewport { background-color: transparent; }
 
 /* A chat that took over a tab by a handoff: its earlier sessions sit above the terminal, which keeps the full height of the stage. */
-.chat-scroll { position: absolute; inset: auto 0 0; height: calc(100cqh - var(--foot-h)); overflow-x: hidden; overflow-y: auto; container-type: size; scrollbar-width: thin; overflow-anchor: none; }
-.chat-scroll > .term { position: relative; inset: auto; height: calc(100cqh - 2 * var(--space-sm)); margin: var(--space-sm) var(--space-md); }
+.chat-scroll { position: absolute; inset: auto 0 0; height: calc(100cqh - var(--head-h) - var(--foot-h)); overflow-x: hidden; overflow-y: auto; container-type: size; scrollbar-width: thin; overflow-anchor: none; }
+.chat-scroll > .term { position: relative; inset: auto; height: calc(100cqh - 2 * var(--space-xs)); margin: var(--space-xs); }
 .earlier { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-lg); padding: var(--space-md) calc(var(--space-sm) + var(--space-xs)) var(--space-lg); background: var(--color-paper-2); }
 .earlier__top { display: grid; justify-items: start; gap: var(--space-xs); }
 .earlier__top[hidden] { display: none; }
@@ -861,7 +869,7 @@ details[open] > summary > .disclosure { transform: rotate(90deg); }
 .pane__stage { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; flex: 1; min-height: 0; overflow: hidden; container-type: size; }
 .pane__body { position: relative; min-height: 0; overflow: hidden; isolation: isolate; }
 .pane__foot { min-width: 0; }
-.pane__body > .term { height: calc(100cqh - 2 * var(--space-sm)); }
+.pane__body > .term { inset: auto var(--space-xs) var(--space-xs); height: calc(100cqh - 2 * var(--space-xs)); }
 .pane__body > .chat-scroll { height: 100cqh; }
 .stage__term.is-split > :is(.handoff, .notice) { z-index: var(--z-dropdown); }
 .stage__term.is-split > .notice { position: relative; background: var(--color-paper); }
@@ -949,8 +957,9 @@ details[open] > summary > .disclosure { transform: rotate(90deg); }
 .empty { display: grid; justify-items: start; gap: var(--space-xs); padding: var(--space-lg); border-radius: var(--radius-card); background: var(--color-paper-2); color: var(--color-muted); }
 .empty p { margin: 0; color: var(--color-muted); }
 /* The stage's start screen stays a centered call to action; in a popover, a list well or the details panel a state is a plain line. */
-#empty { height: 100%; place-content: center; gap: var(--space-sm); padding: 0; border-radius: 0; background: none; color: var(--color-ink); }
-#empty .btn { margin-top: var(--space-sm); }
+.start { display: grid; flex: 1; place-items: center; height: 100%; }
+.start__acts { display: flex; gap: var(--space-xs); justify-content: center; margin-block-start: var(--space-xs); }
+.start .state .btn { margin: 0; }
 :is(.usage, .procs, .models__list) .empty { padding: 0; border-radius: 0; background: none; }
 
 #notice {
@@ -1289,7 +1298,6 @@ select.settings__select { padding-inline: var(--space-sm) var(--space-xs); }
 .sidebar__resize:focus-visible { outline: none; }
 .info__resize { grid-column: 3; grid-row: 2; justify-self: start; margin-inline: calc(-1 * var(--space-xs)) 0; }
 .sidebar__resize:focus-visible::after { opacity: 1; transition: none; }
-.empty__actions { display: flex; align-items: center; gap: var(--space-xs); }
 
 /* Selects stay native; base-select opens their button and list to CSS. The field family: an inset well, a hair rule, an accent ring when focused or open. */
 select, ::picker(select) { appearance: base-select; }
@@ -1372,9 +1380,9 @@ option:not(:has(.opt__meta))::checkmark { margin-inline-start: auto; }
 body { transition: opacity var(--dur-short) var(--ease-out); }
 @starting-style { body { opacity: 0; } }
 
-.empty, .notice, .foot, .term, .chat-scroll, .meter, .sidebar__status, .sort__status { transition: opacity var(--dur-micro) var(--ease-out), display var(--dur-micro) allow-discrete; }
-:is(.empty, .notice, .foot, .term, .chat-scroll, .meter, .sidebar__status, .sort__status)[hidden] { opacity: 0; pointer-events: none; }
-@starting-style { :is(.empty, .notice, .foot, .term, .chat-scroll, .meter, .sidebar__status, .sort__status) { opacity: 0; } }
+.empty, .start, .notice, .foot, .term, .chat-scroll, .meter, .sidebar__status, .sort__status { transition: opacity var(--dur-micro) var(--ease-out), display var(--dur-micro) allow-discrete; }
+:is(.empty, .start, .notice, .foot, .term, .chat-scroll, .meter, .sidebar__status, .sort__status)[hidden] { opacity: 0; pointer-events: none; }
+@starting-style { :is(.empty, .start, .notice, .foot, .term, .chat-scroll, .meter, .sidebar__status, .sort__status) { opacity: 0; } }
 
 .tab { transition: background-color var(--dur-micro) var(--ease-out), opacity var(--dur-micro) var(--ease-out), translate var(--dur-micro) var(--ease-out); }
 @starting-style { .tabs:not(.is-sorting) .tab { opacity: 0; translate: 0 4px; } }
