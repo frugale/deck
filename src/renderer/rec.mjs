@@ -51,7 +51,6 @@ const save = () => localStorage.setItem('deckRec', JSON.stringify(s));
 save();
 
 const RATIOS = { '16:9': 16 / 9, '9:16': 9 / 16, '1:1': 1 };
-const COLORS = { rec: 'var(--color-rec)', accent: 'var(--color-accent)', cool: 'var(--color-cool)', ink: 'var(--color-ink)' };
 // From 'recorder-state': the recorded time (pauses left out) when it came, and when it came.
 let rec = { state: 'stopped', ms: 0, at: 0, id: null };
 const recording = () => rec.state !== 'stopped';
@@ -203,9 +202,13 @@ function draw() {
   check('shape', s.camera.shape);
   check('size', s.camera.size);
   press('.corners button', (button) => button.dataset.pos === s.camera.pos);
-  press('.fr', (button) => button.dataset.f === s.frame.style);
-  const image = document.querySelector('.fr[data-f="image"]');
-  image.dataset.tip = [t('rec.frame.image.tip'), s.frame.image].filter(Boolean).join('\n');
+  const framed = s.frame.style !== 'none';
+  if (framed) lastFrame = s.frame.style;
+  $('frame-show').checked = framed;
+  check('frame', framed ? s.frame.style : lastFrame);
+  for (const row of [$('frame-style-row'), $('frame-color-row')]) row.toggleAttribute('data-off', !framed);
+  for (const input of [...$$('input[name="frame"]'), ...$$('.sw')]) input.disabled = !framed;
+  $('frame-custom').dataset.tip = [t('rec.frame.image.tip'), s.frame.image].filter(Boolean).join('\n');
   press('.sw', (button) => button.dataset.color === s.frame.color);
   $('frame-tag').checked = s.frame.tag;
   $('bar-show').checked = s.bar.show;
@@ -235,7 +238,8 @@ function draw() {
 function drawPreview() {
   $('pv-frame').dataset.f = s.frame.style;
   drawFramePlacement();
-  document.documentElement.style.setProperty('--frame-color', COLORS[s.frame.color] ?? COLORS.rec);
+  // A token name (rec, pen-amber, ...) or any CSS color, as the frame window reads it.
+  document.documentElement.style.setProperty('--frame-color', CSS.supports('color', s.frame.color) ? s.frame.color : `var(--color-${s.frame.color})`);
   const cam = $('pv-cam');
   cam.hidden = !s.camera.on || s.kind === 'camera' || recording();
   Object.assign(cam.dataset, { shape: s.camera.shape, size: s.camera.size, pos: s.camera.pos });
@@ -324,6 +328,10 @@ document.addEventListener('input', (event) => {
 document.addEventListener('change', (event) => {
   const input = event.target;
   if (input.name === 'tab') return setTab(input.value);
+  if (input.id === 'frame-show') return pickFrame(input.checked ? lastFrame : 'none');
+  if (input.name === 'frame') return pickFrame(input.value);
+  if (input.name === 'pmode') return placeFrame(input.value === 'corner' ? presetOf(placement()).length === 2 ? presetOf(placement()) : 'tr' : input.value);
+  if (input.name === 'pcorner') return placeFrame(input.value);
   const path = setField(input);
   if (!path) return;
   if (path === 'kind' || path === 'hwnd') resetDesk();
@@ -353,7 +361,6 @@ document.addEventListener('click', (event) => {
   else if (button.matches('.ch__mute')) s[button.closest('.ch').dataset.ch] = !s[button.closest('.ch').dataset.ch];
   else if (button.closest('.corners')) s.camera.pos = button.dataset.pos;
   else if (button.matches('.sw')) s.frame.color = button.dataset.color;
-  else if (button.matches('.fr')) return pickFrame(button.dataset.f);
   else if (button.matches('.rail__tab')) return showPane(button.dataset.p);
   else if (button.matches('.mdl__close')) {
     // The close button in a dialog's head acts as Escape.
@@ -372,9 +379,14 @@ function showPane(name) {
   drawFramePlacement();
 }
 
+// The style Show frame brings back: the last one shown.
+let lastFrame = 'corners';
 function pickFrame(style) {
   // The first custom image is selected once its file is read.
-  if (style === 'image' && !s.frame.image) return $('frame-file').click();
+  if (style === 'image' && !s.frame.image) {
+    draw();
+    return $('frame-file').click();
+  }
   frameError();
   s.frame.style = style;
   changed();
@@ -427,11 +439,16 @@ const placement = () => s.frame.placements?.[s.frame.style] ?? FULL_FRAME;
 function drawFramePlacement() {
   const { width: w, height: h } = frameScreen.getBoundingClientRect();
   paintFrameImage(framePreview, s.frame, { x: 0, y: 0, w, h });
-  $('frame-placement').hidden = !imageFrame(s.frame.style);
+  for (const row of $$('.frame-img')) row.hidden = !imageFrame(s.frame.style);
   $('frame-choose-row').hidden = s.frame.style !== 'image';
+  const preset = presetOf(placement());
+  check('pmode', preset.length === 2 ? 'corner' : preset);
+  check('pcorner', preset);
+  if (preset.length !== 2) $('frame-corner-row').hidden = true;
   frameHandles.hidden = framePreview.hidden || s.mode === 'basic' || document.querySelector('.pane[data-p="frame"]').hidden;
   $('frame-opacity').value = Math.round(placement().opacity * 100);
   $('frame-opacity-value').textContent = t('common.percent', { percent: $('frame-opacity').value });
+  $('frame-opacity').style.setProperty('--fill', `${$('frame-opacity').value}%`);
 }
 new ResizeObserver(drawFramePlacement).observe(frameScreen);
 
@@ -449,28 +466,32 @@ function saveFramePlacement() {
   if (session.phase !== 'idle') publish(['rec-frame']);
 }
 
-for (const button of $$('[data-place]')) {
-  button.onclick = () => {
-    const place = button.dataset.place;
-    const { opacity } = placement();
-    if (place === 'fill') return putFramePlacement({ ...FULL_FRAME, opacity });
-    const { width, height } = frameScreen.getBoundingClientRect();
-    if (!width || !height) return;
-    let aspect = width / height;
-    if (s.frame.style === 'image') {
-      const img = framePreview.querySelector('img');
-      if (s.frame.imageAspect) aspect = s.frame.imageAspect;
-      else if (img.naturalWidth && img.naturalHeight) aspect = img.naturalWidth / img.naturalHeight;
-    }
-    const center = place === 'center';
-    const w = Math.min(center ? 0.4 : 0.25, 0.96 * height * aspect / width);
-    const h = w * width / (height * aspect);
-    putFramePlacement({
-      ...FULL_FRAME, w, h, opacity,
-      x: center ? 0.5 : place[1] === 'l' ? 0.02 + w / 2 : 0.98 - w / 2,
-      y: center ? 0.5 : place[0] === 't' ? 0.02 + h / 2 : 0.98 - h / 2,
-    });
-  };
+// The preset a placement matches: fill, center, or the corner of its quarter (tl, tr, bl, br).
+function presetOf({ x, y, w, h }) {
+  if (w >= 1 && h >= 1) return 'fill';
+  if (Math.abs(x - 0.5) < 0.01 && Math.abs(y - 0.5) < 0.01) return 'center';
+  return `${y < 0.5 ? 't' : 'b'}${x < 0.5 ? 'l' : 'r'}`;
+}
+
+function placeFrame(place) {
+  const { opacity } = placement();
+  if (place === 'fill') return putFramePlacement({ ...FULL_FRAME, opacity });
+  const { width, height } = frameScreen.getBoundingClientRect();
+  if (!width || !height) return;
+  let aspect = width / height;
+  if (s.frame.style === 'image') {
+    const img = framePreview.querySelector('img');
+    if (s.frame.imageAspect) aspect = s.frame.imageAspect;
+    else if (img.naturalWidth && img.naturalHeight) aspect = img.naturalWidth / img.naturalHeight;
+  }
+  const center = place === 'center';
+  const w = Math.min(center ? 0.4 : 0.25, 0.96 * height * aspect / width);
+  const h = w * width / (height * aspect);
+  putFramePlacement({
+    ...FULL_FRAME, w, h, opacity,
+    x: center ? 0.5 : place[1] === 'l' ? 0.02 + w / 2 : 0.98 - w / 2,
+    y: center ? 0.5 : place[0] === 't' ? 0.02 + h / 2 : 0.98 - h / 2,
+  });
 }
 $('frame-choose').onclick = () => $('frame-file').click();
 $('frame-reset').onclick = () => putFramePlacement(FULL_FRAME);

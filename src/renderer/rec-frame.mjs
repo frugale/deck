@@ -31,7 +31,7 @@ function draw(next) {
   if (area.hidden) return;
   const { style, color, tag: tagged } = session.settings.frame;
   frame.dataset.f = style;
-  // A token name (rec, accent, cool, ink) or any CSS color.
+  // A token name (rec, pen-amber, pen-green, ...) or any CSS color.
   document.documentElement.style.setProperty('--frame-color', CSS.supports('color', color) ? color : `var(--color-${color})`);
   const view = session.frameView;
   paintFrameImage($('frame-image'), session.settings.frame, view?.target, view?.rect);
