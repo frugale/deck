@@ -570,7 +570,7 @@ impl Accounts {
             let s = a.load();
             let stale: Vec<Value> = a.claude_accounts().into_iter().filter(|a| {
                 let id = string(&a["id"]);
-                id != MAIN && if let Some(only) = only.filter(|s| !s.is_empty()) { id == only } else { !open.contains(id) }
+                if let Some(only) = only.filter(|s| !s.is_empty()) { id == only } else { !open.contains(id) }
             }).filter(|a| now() - s["readings"][string(&a["id"])]["at"].as_f64().unwrap_or(0.0) >= FRESH_MS).collect();
             (stale, a.home.clone())
         };
@@ -579,7 +579,10 @@ impl Accounts {
             let jobs: Vec<_> = stale.iter().map(|a| scope.spawn(move || {
                 let mut command = Command::new(claude);
                 command.args(["-p", "/usage", "--no-session-persistence", "--output-format", "json"])
-                    .env_clear().envs(env).env("CLAUDE_CONFIG_DIR", string(&a["configDir"])).current_dir(home);
+                    .env_clear().envs(env).current_dir(home);
+                // Main reads ~/.claude.json only without CLAUDE_CONFIG_DIR, as its chats start. It was never refreshed here, so once it stopped
+                // being primary its card kept a 2-day-old reading (2026-12-20).
+                if a["id"] != MAIN { command.env("CLAUDE_CONFIG_DIR", string(&a["configDir"])); }
                 run(&mut command, Duration::from_secs(60)).ok().and_then(|out| serde_json::from_slice::<Value>(&out).ok())
                     .map(|v| parse_usage(string(&v["result"]), now()))
             })).collect();
