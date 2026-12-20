@@ -218,23 +218,24 @@
     </div>
   </section>
   </div>
-  <div class="stage__bottom">
+  <div class="stage__bottom dock">
     <div id="editor-slot"></div>
-    <div id="readout" class="foot" hidden>
-      <button id="path" class="path" type="button" data-tip="Open this folder" data-i18n-tip="readout.folder.tip"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span></span></button>
+    <div id="readout" class="status" hidden>
+      <button id="path" class="btn btn--ghost btn--xs path" type="button" data-tip="Open this folder" data-i18n-tip="readout.folder.tip"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-folder"/></svg><span></span></button>
       <p id="split-keys" class="foot__keys" hidden><span><kbd>Ctrl</kbd> <kbd>1–4</kbd> <span data-i18n="split.keys.focus">focus</span></span><span><kbd>Ctrl</kbd> <kbd>\</kbd> <span data-i18n="split.keys.split">split</span></span><span><kbd>Ctrl</kbd> <kbd>W</kbd> <span data-i18n="split.keys.close">close pane</span></span></p>
-      <div class="foot__end">
-        <button id="usage-open" class="ctx" type="button" popovertarget="usage" hidden></button>
-        <button id="info-toggle" class="btn btn--icon btn--ghost" type="button" aria-label="Show details" aria-controls="info-panel" aria-expanded="false" data-tip="Show details"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button>
-        <button id="record" class="btn btn--icon btn--ghost" type="button" aria-label="Record screen" data-tip="Record a screen, window or area to show Claude what happens" data-kbd="rec" hidden data-i18n-aria-label="recorder.button.label" data-i18n-tip="recorder.button.tip"><svg class="icon" aria-hidden="true"><use href="#i-record"/></svg><span id="record-time" class="measured" hidden></span></button>
-        <button id="screenshot" class="btn btn--icon btn--ghost" type="button" aria-label="Take a screenshot" data-tip="Capture a region, a window or a screen to show Claude" data-kbd="snap" hidden data-i18n-aria-label="snap.button.label" data-i18n-tip="snap.button.tip"><svg class="icon" aria-hidden="true"><use href="#i-snap"/></svg></button>
-        <button id="mcp-servers" class="btn btn--icon btn--ghost" type="button" data-chat="mcp" popovertarget="chat-pop" aria-controls="chat-pop" aria-expanded="false" aria-label="MCP servers in this chat" data-tip="MCP servers in this chat" data-i18n-aria-label="readout.mcp.label" data-i18n-tip="readout.mcp.label"><svg class="icon" aria-hidden="true"><use href="#i-plug"/></svg></button>
-        <button id="plugins-open" class="btn btn--icon btn--ghost" type="button" data-chat="plugins" popovertarget="chat-pop" aria-controls="chat-pop" aria-expanded="false" aria-label="Plugins in this chat" data-tip="Plugins in this chat" data-i18n-aria-label="readout.plugins.label" data-i18n-tip="readout.plugins.label"><svg class="icon" aria-hidden="true"><use href="#i-puzzle"/></svg></button>
-        <span id="dock-model" class="chip dock__value" role="img"><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg><span></span></span>
-        <span id="dock-effort" class="chip dock__value" role="img"><svg class="icon" aria-hidden="true"><use href="#i-gauge"/></svg><span></span></span>
-        <button id="dock-more" class="btn btn--icon btn--ghost reveal" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More" data-tip="More" data-i18n-aria-label="prompt.more" data-i18n-tip="prompt.more" hidden><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button>
-        <div id="dock-slot" class="foot__slot"></div>
-      </div>
+      <span class="status__fill"></span>
+      <button id="usage-open" class="btn btn--ghost btn--xs ctx dk dk--3" type="button" popovertarget="usage" aria-label="Usage" data-i18n-aria-label="usage.label" hidden><span class="meter meter--sm" aria-hidden="true"></span><span class="num"></span></button>
+      <select id="dock-model" class="select" aria-label="Model" data-i18n-aria-label="account.model.label" disabled><button><selectedcontent></selectedcontent></button></select>
+      <select id="dock-effort" class="select" aria-label="Effort" data-i18n-aria-label="sort.effort.label" disabled><button><selectedcontent></selectedcontent></button></select>
+      <span class="status__sep dk dk--1"></span>
+      <button id="record" class="btn btn--ghost btn--icon dk dk--1" type="button" aria-label="Record screen" data-tip="Record a screen, window or area to show Claude what happens" data-kbd="rec" hidden data-i18n-aria-label="recorder.button.label" data-i18n-tip="recorder.button.tip"><svg class="icon" aria-hidden="true"><use href="#i-record"/></svg><span id="record-time" class="measured" hidden></span></button>
+      <button id="screenshot" class="btn btn--ghost btn--icon dk dk--1" type="button" aria-label="Take a screenshot" data-tip="Capture a region, a window or a screen to show Claude" data-kbd="snap" hidden data-i18n-aria-label="snap.button.label" data-i18n-tip="snap.button.tip"><svg class="icon" aria-hidden="true"><use href="#i-snap"/></svg></button>
+      <button id="mcp-servers" class="btn btn--ghost btn--icon dk dk--1" type="button" data-chat="mcp" popovertarget="chat-pop" aria-controls="chat-pop" aria-expanded="false" aria-label="MCP servers in this chat" data-tip="MCP servers in this chat" data-i18n-aria-label="readout.mcp.label" data-i18n-tip="readout.mcp.label"><svg class="icon" aria-hidden="true"><use href="#i-plug"/></svg></button>
+      <button id="plugins-open" class="btn btn--ghost btn--icon dk dk--1" type="button" data-chat="plugins" popovertarget="chat-pop" aria-controls="chat-pop" aria-expanded="false" aria-label="Plugins in this chat" data-tip="Plugins in this chat" data-i18n-aria-label="readout.plugins.label" data-i18n-tip="readout.plugins.label"><svg class="icon" aria-hidden="true"><use href="#i-puzzle"/></svg></button>
+      <div id="dock-slot" class="foot__slot"></div>
+      <button id="dock-more" class="btn btn--ghost btn--icon dk-more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More" data-tip="More" data-i18n-aria-label="prompt.more" data-i18n-tip="prompt.more"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button>
+      <div id="dock-send" class="foot__slot"></div>
+      <button id="info-toggle" class="btn" type="button" aria-label="Show details" aria-controls="info-panel" aria-expanded="false" hidden></button>
     </div>
   </div>
 </main>

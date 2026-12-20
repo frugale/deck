@@ -2883,5 +2883,18 @@
   "zoom.hud.deck": "Deck 배율 {percent}%",
   "zoom.hud.terminal": "터미널 배율 {percent}%",
   "zoom.hud.both": "Deck 및 터미널 배율 {percent}%",
-  "zoom.hud.follows": "터미널 배율을 Deck의 {percent}%에 맞춤"
+  "zoom.hud.follows": "터미널 배율을 Deck의 {percent}%에 맞춤",
+  "dock.model.haiku.tip": "가장 빠른 응답, 추론은 최소",
+  "dock.model.sonnet.tip": "속도와 추론의 균형",
+  "dock.model.opus.tip": "최고의 추론, 더 느림",
+  "dock.model.fable.tip": "긴 창작 작업에 최적",
+  "dock.effort.low.tip": "빠른 응답, 생각은 최소",
+  "dock.effort.medium.tip": "생각과 속도의 균형",
+  "dock.effort.high.tip": "답하기 전에 더 오래 생각",
+  "dock.effort.xhigh.tip": "매우 깊은 생각, 더 느리고 무거움",
+  "dock.effort.max.tip": "가장 깊은 생각, 가장 느리고 토큰을 가장 많이 사용",
+  "dock.context.tip": "컨텍스트: {total} 토큰 중 {used} 사용. 한도 근처에서 Claude가 압축합니다",
+  "common.effort.xhigh": "매우 높음",
+  "common.effort.max": "최대",
+  "handoff.task.tip": "세부 정보 패널에서 작업 {id} 보기"
 }

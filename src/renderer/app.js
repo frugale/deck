@@ -647,6 +647,30 @@ function refreshFailureNotices() {
     else failureNotices.delete(key);
   }
 }
+// Opens the chat's details panel at its Tasks section, scrolls to the row of one task and flashes it.
+async function showTask(chatId, id) {
+  if (!chats.has(chatId)) return;
+  if (chatId !== activeId) activate(chatId);
+  if (!infoPanelOpen) $('info-toggle').click();
+  $('info-subagents').open = true;
+  const key = `${chatId}:${id}`;
+  const find = () => [...$('info-panel').querySelectorAll('[data-card]')].find((row) => row.dataset.card === key || row.dataset.card.endsWith(`:${id}`));
+  for (let tries = 0; tries < 10; tries++) {
+    infoTasksExpanded = true;
+    drawSubagents(infoTasks, infoCommands);
+    const row = find();
+    if (row) {
+      row.scrollIntoView({ block: 'nearest' });
+      row.classList.remove('is-flash');
+      void row.offsetWidth;
+      row.classList.add('is-flash');
+      row.addEventListener('animationend', () => row.classList.remove('is-flash'), { once: true });
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+}
+
 // Opens the chat, its details panel and the row's card, waiting for the first read of a panel that was closed.
 async function showFailure(chatId, key) {
   if (!chats.has(chatId)) return;
@@ -2263,16 +2287,7 @@ function drawMeters() {
   const limits = accountState.accounts.find((account) => account.id === chat?.account)?.limits ?? {};
   const fiveHour = liveLimit(limits.fiveHour);
   const sevenDay = liveLimit(limits.sevenDay);
-  for (const [id, label, value] of [
-    ['dock-model', t('account.model.label'), chat?.model && shortModel(chat.model)],
-    ['dock-effort', t('sort.effort.label'), chat && chatEffort(chat)],
-  ]) {
-    const chip = $(id);
-    const text = value || '–';
-    if (chip.lastElementChild.textContent !== text) chip.lastElementChild.textContent = text;
-    chip.dataset.tip = t('prompt.reading', { label, value: text });
-    chip.setAttribute('aria-label', chip.dataset.tip);
-  }
+  drawDockPicks(chat);
   const context = chat?.context ?? null;
   const tracksTokens = chat?.inputTokens !== null && chat?.inputTokens !== undefined || chat?.outputTokens !== null && chat?.outputTokens !== undefined;
   const tokenText = tracksTokens ? t('usage.tokens.in-out', { input: compact.format(chat.inputTokens ?? 0), output: compact.format(chat.outputTokens ?? 0) }) : '';
@@ -2288,16 +2303,16 @@ function drawMeters() {
   const worst = Math.max(fiveHour?.pct ?? 0, sevenDay?.pct ?? 0);
   const warning = worst >= WARN_PCT;
   button.classList.toggle('is-warn', warning);
-  button.dataset.tip = warning ? t('usage.limit-warning.tip') : t('usage.open.tip');
-  if (warning) button.textContent = t('usage.limit-percent', { percent: Math.round(worst) });
-  else if (context === null) button.textContent = t('usage.label');
-  else {
-    const bar = node('span', 'ctx__bar');
-    const fill = node('i');
-    fill.style.width = `${Math.min(100, Math.max(0, context))}%`;
-    bar.append(fill);
-    button.replaceChildren(t('usage.context.label'), bar, t('common.percent', { percent: Math.round(context) }));
-  }
+  button.dataset.tip = warning ? t('usage.limit-warning.tip')
+    : sized ? t('dock.context.tip', { used: compact.format(chat.contextTokens), total: compact.format(chat.contextSize) })
+    : t('usage.open.tip');
+  const meter = button.querySelector('.meter');
+  meter.hidden = warning || context === null;
+  if (context !== null) meter.style.setProperty('--v', String(Math.min(1, Math.max(0, context / 100))));
+  const reading = warning ? t('usage.limit-percent', { percent: Math.round(worst) })
+    : context === null ? t('usage.label') : t('common.percent', { percent: Math.round(context) });
+  button.querySelector('.num').textContent = reading;
+  button.setAttribute('aria-label', t('prompt.reading', { label: t('usage.label'), value: reading }));
   drawAccounts(true);
 }
 
@@ -3055,9 +3070,9 @@ function handleTerminalKey(chat, event) {
 
 const folderName = (cwd) => cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd;
 
-let infoPanelOpen = false;
+let infoPanelOpen = true;
 try {
-  infoPanelOpen = localStorage.getItem('infoPanel') === 'open';
+  infoPanelOpen = localStorage.getItem('infoPanel') !== 'closed';
 } catch {}
 let infoElapsedClock = 0;
 let infoAgentsClock = 0;
@@ -3102,7 +3117,77 @@ const INFO_EFFORT_MARKS = { low: 'signal-low', medium: 'signal-medium', high: 's
 
 function chatEffort(chat) {
   const effort = chat.effort?.toLowerCase();
-  return ['low', 'medium', 'high'].includes(effort) ? t(`common.effort.${effort}`) : chat.effort;
+  return Object.hasOwn(INFO_EFFORT_MARKS, effort) ? t(`common.effort.${effort}`) : chat.effort;
+}
+
+// The dock's Model and Effort selects list the same families and levels the details panel knows.
+const DOCK_MODELS = Object.keys(INFO_MODEL_MARKS);
+const DOCK_EFFORTS = Object.keys(INFO_EFFORT_MARKS);
+const DOCK_PICK_MS = 8000;
+const dockModelKey = (model) => model?.toLowerCase().match(/\b(haiku|sonnet|opus|fable)\b/)?.[0] ?? null;
+
+function fillDockPick(select, values, marks, label, tip) {
+  select.replaceChildren(select.firstElementChild, ...values.map((value) => {
+    const option = document.createElement('option');
+    option.value = value;
+    option.dataset.tip = tip(value);
+    option.append(icon(marks[value]), label(value));
+    return option;
+  }));
+}
+fillDockPick($('dock-model'), DOCK_MODELS, INFO_MODEL_MARKS, (key) => key[0].toUpperCase() + key.slice(1), (key) => t(`dock.model.${key}.tip`));
+fillDockPick($('dock-effort'), DOCK_EFFORTS, INFO_EFFORT_MARKS, (key) => t(`common.effort.${key}`), (key) => t(`dock.effort.${key}.tip`));
+
+// What the chat reports wins; a choice just made shows until the status line catches up, or for a few seconds.
+function dockPicked(chat, kind, real) {
+  const wanted = chat?.dockPick?.[kind];
+  if (!wanted) return real;
+  if (wanted === real || Date.now() - chat.dockPick.at > DOCK_PICK_MS) {
+    delete chat.dockPick[kind];
+    return real;
+  }
+  return wanted;
+}
+
+function drawDockPick(select, label, value, text, off) {
+  let other = select.querySelector('option[data-other]');
+  if (value) other?.remove();
+  else if (!other) {
+    other = document.createElement('option');
+    other.dataset.other = '';
+    other.value = '';
+    other.disabled = true;
+    select.append(other);
+  }
+  if (!value && other.textContent !== text) other.textContent = text;
+  if (!select.matches(':open')) select.value = value ?? '';
+  select.disabled = off;
+  select.dataset.tip = t('prompt.reading', { label, value: text });
+}
+
+function drawDockPicks(chat) {
+  const live = Boolean(chat) && chat.state === 'running' && chat.status !== 'working';
+  const family = dockModelKey(chat?.model);
+  const modelKey = dockPicked(chat, 'model', family);
+  const effort = chat?.effort?.toLowerCase();
+  const effortKey = dockPicked(chat, 'effort', Object.hasOwn(INFO_EFFORT_MARKS, effort) ? effort : null);
+  const models = $('dock-model');
+  for (const option of models.querySelectorAll('option[value]:not([data-other])')) {
+    const name = option.value[0].toUpperCase() + option.value.slice(1);
+    const text = option.value === family ? shortModel(chat.model) : name;
+    if (option.lastChild.textContent !== text) option.lastChild.textContent = text;
+  }
+  drawDockPick(models, t('account.model.label'), modelKey, (chat?.model && shortModel(chat.model)) || '–', !live || !family);
+  drawDockPick($('dock-effort'), t('sort.effort.label'), effortKey, (chat && chatEffort(chat)) || '–', !live || !family);
+}
+
+function switchDockPick(kind, value) {
+  const chat = chats.get(activeId);
+  if (!chat || chat.state !== 'running') return drawDockPicks(chat);
+  chat.dockPick = { ...chat.dockPick, [kind]: value, at: Date.now() };
+  // Ctrl+U clears what was typed, so a draft cannot turn the command into a prompt.
+  deck.input(chat.id, `\x15/${kind} ${value}\r`);
+  chat.term.focus();
 }
 
 function drawInfo(chat) {
@@ -5551,13 +5636,16 @@ function earlierSession(id, { path, messages, model }, opening) {
 }
 
 const readout = $('readout');
-const dockEnd = readout.querySelector('.foot__end');
 const dockMore = $('dock-more');
-let dockOverflow = [];
 let dockFrame = 0;
+let dockSeen = '';
+
+// The controls marked .dk collapse by the dock's width in CSS; More lists the ones that are collapsed right now.
+const dockCollapsed = (item) => !item.hidden && !item.closest('[hidden]') && getComputedStyle(item).display === 'none';
+const dockItems = () => [...readout.querySelectorAll('.dk:not(.status__sep)')].filter((item) => !item.hidden && !item.closest('[hidden]'));
 
 function dockAnchor(button) {
-  return button.classList.contains('is-dock-over') ? dockMore : button;
+  return dockCollapsed(button) ? dockMore : button;
 }
 
 function fitDock() {
@@ -5565,32 +5653,12 @@ function fitDock() {
     if (dockMore.ariaExpanded === 'true') menu.hidePopover();
     return;
   }
-  const previous = dockOverflow;
-  const focused = document.activeElement;
-  const candidates = [
-    $('record'), $('screenshot'), $('mcp-servers'), $('plugins-open'),
-    $('usage-open'), $('info-toggle'), ...dockEnd.querySelectorAll('[data-dock-secondary]'), $('path'),
-  ].filter((item) => !item.closest('[hidden]'));
-  for (const item of dockOverflow) item.classList.remove('is-dock-over');
-  dockOverflow = [];
-  readout.classList.remove('is-compact');
-  if (!dockMore.hidden) dockMore.hidden = true;
-  const over = () => dockEnd.scrollWidth > dockEnd.clientWidth || readout.scrollWidth > readout.clientWidth;
-  if (over() && candidates.length) {
-    dockMore.hidden = false;
-    for (const item of candidates) {
-      if (!over()) break;
-      item.classList.add('is-dock-over');
-      dockOverflow.push(item);
-    }
-  }
-  readout.classList.toggle('is-compact', over());
-  if (dockOverflow.some((item) => item.contains(focused))) dockMore.focus({ preventScroll: true });
+  const seen = dockItems().map((item) => (dockCollapsed(item) ? 1 : 0)).join('');
   if (dockMore.ariaExpanded === 'true') {
-    const changed = dockOverflow.length !== previous.length || dockOverflow.some((item, i) => item !== previous[i]);
-    if (changed) menu.hidePopover();
+    if (seen !== dockSeen) menu.hidePopover();
     else popPosition(menu, dockMore, true);
   }
+  dockSeen = seen;
   popPosition($('usage'), dockAnchor($('usage-open')), true);
   if (rulesIsOpen()) popPosition(rulesPop, dockAnchor(rulesTrigger), true);
 }
@@ -5605,26 +5673,44 @@ function fitDockSoon() {
 }
 
 new ResizeObserver(fitDockSoon).observe(readout);
+// A control leaves the bar when its display change finishes, a moment after the width crosses its step.
+readout.addEventListener('transitionend', (event) => {
+  if (event.propertyName === 'display') fitDockSoon();
+});
 new MutationObserver((records) => {
   if (records.some(({ target }) => target !== dockMore)) fitDockSoon();
 }).observe(readout, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'data-state'] });
 
 dockMore.onclick = () => {
   if (dockMore.ariaExpanded === 'true') return menu.hidePopover();
-  const entries = dockOverflow.flatMap((item) => item.matches('button') ? [item] : [...item.querySelectorAll('button')]);
-  const items = entries.map((button) => ({
-    label: button.dataset.dockLabel || button.getAttribute('aria-label') || button.dataset.tip,
-    tip: button.dataset.tip,
-    icon: button === $('usage-open') ? 'context' : button.querySelector('use')?.getAttribute('href').slice(3),
-    kbd: Object.hasOwn(SHORTCUTS, button.dataset.kbd) ? shortcutOf(button.dataset.kbd) : button.dataset.kbd,
-    disabled: button.disabled,
-    run: () => {
-      if (button === $('usage-open')) $('usage').showPopover({ source: dockMore });
-      else button.click();
-    },
-  }));
+  const items = [];
+  let step = '';
+  for (const item of dockItems().filter(dockCollapsed)) {
+    const level = item.className.match(/dk--\d/)[0];
+    if (items.length && level !== step) items.push({ separator: true });
+    step = level;
+    for (const button of item.matches('button') ? [item] : item.querySelectorAll('button')) {
+      items.push({
+        label: button.dataset.dockLabel || button.getAttribute('aria-label') || button.dataset.tip,
+        tip: button.dataset.tip,
+        icon: button === $('usage-open') ? 'context' : button.querySelector('use')?.getAttribute('href').slice(3),
+        kbd: Object.hasOwn(SHORTCUTS, button.dataset.kbd) ? shortcutOf(button.dataset.kbd) : button.dataset.kbd,
+        disabled: button.disabled,
+        run: () => {
+          if (button === $('usage-open')) $('usage').showPopover({ source: dockMore });
+          else button.click();
+        },
+      });
+    }
+  }
+  if (items.length) items.push({ separator: true });
+  items.push({ label: $('info-toggle').getAttribute('aria-label'), icon: 'panel', run: () => $('info-toggle').click() });
   openAnchoredMenu(dockMore, items, true);
 };
+
+// Model and Effort: native selects over the real lists. A change is typed into the running chat as /model or /effort.
+$('dock-model').onchange = (event) => switchDockPick('model', event.target.value);
+$('dock-effort').onchange = (event) => switchDockPick('effort', event.target.value);
 
 // A chat's controls at the end of the bottom bar: attach, dictate, the editor and send.
 function makeDock(chat) {
@@ -5665,7 +5751,7 @@ function makeDock(chat) {
     deck.input(chat.id, '\x07');
   });
   const send = dockButton('send', t('prompt.send.tip'), () => deck.input(chat.id, '\r'), 'btn btn--accent send');
-  send.append(node('span', '', t('prompt.send.label')));
+  send.append(node('span', 'dk-lbl', t('prompt.send.label')));
   edit.dataset.kbd = 'Ctrl+G';
   send.dataset.kbd = 'Enter';
   const attachFiles = dockButton('attach', t('readout.attach.tip'), () => {
@@ -5673,12 +5759,16 @@ function makeDock(chat) {
   });
   attachFiles.dataset.dockLabel = t('readout.attach.label');
   record.dataset.dockLabel = t('settings.voice.dictation');
-  for (const item of [attachFiles, mic, edit]) item.dataset.dockSecondary = '';
-  dock.append(node('span', 'sep'), attachFiles, mic, edit, send);
+  for (const item of [attachFiles, mic, edit]) item.classList.add('dk', 'dk--2');
+  dock.append(node('span', 'status__sep dk dk--2'), attachFiles, mic, edit);
+  const sendSlot = node('div', 'foot__slot');
+  sendSlot.append(send);
   chat.mic = mic;
   chat.dock = dock;
+  chat.dockSend = sendSlot;
   chat.pen = edit;
   $('dock-slot').append(dock);
+  $('dock-send').append(sendSlot);
   drawChat(chat);
 }
 
@@ -5767,8 +5857,9 @@ function drawMic(chat, running) {
   chat.mic.dataset.state = state;
   chat.mic.hidden = !chat.account;
   chat.dock.hidden = !chat.account || chat.id !== activeId;
+  chat.dockSend.hidden = chat.dock.hidden;
   chat.pen.setAttribute('aria-pressed', String(Boolean(chat.editPanel)));
-  for (const button of chat.dock.querySelectorAll('.dock__btn')) button.disabled = !running;
+  for (const button of [...chat.dock.querySelectorAll('.dock__btn'), ...chat.dockSend.querySelectorAll('.dock__btn')]) button.disabled = !running;
   chat.mic.toggleAttribute('data-idle', state !== 'listening' && !running);
   const record = chat.mic.querySelector('.term-mic__record');
   record.disabled = state === 'busy' || (state !== 'off' && state !== 'listening' && !running);
@@ -7080,7 +7171,15 @@ function drawHandoffWait(wait) {
   $('handoff-wait-text').textContent = tp('handoff.wait', wait.waiting);
   const ids = $('handoff-wait-tasks');
   ids.hidden = !wait.tasks.length;
-  ids.replaceChildren(...wait.tasks.map((id) => node('li', 'chip', id)));
+  ids.replaceChildren(...wait.tasks.map((id) => {
+    const link = node('button', 'chip', id);
+    link.type = 'button';
+    link.dataset.tip = t('handoff.task.tip', { id });
+    link.onclick = () => showTask(activeId, id);
+    const item = node('li');
+    item.append(link);
+    return item;
+  }));
 }
 
 // The plugin writes ~/.frugale/plugin/handoff/<chat>.json while a handoff waits for running tasks, and deletes it when the notice goes out.
@@ -7630,6 +7729,7 @@ async function closeChat(id, force = false) {
   chat.term.dispose();
   chat.root.remove();
   chat.dock?.remove();
+  chat.dockSend?.remove();
   chat.editPanel?.remove();
   if (![...chats.values()].some((other) => other !== chat && other.tab === chat.tab)) fadeOut(chat.tab); // A handoff in progress shares its tab.
   chats.delete(id);

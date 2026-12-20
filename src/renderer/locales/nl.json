@@ -2954,5 +2954,18 @@
   "zoom.hud.deck": "Deck-zoom {percent}%",
   "zoom.hud.terminal": "Terminalzoom {percent}%",
   "zoom.hud.both": "Zoom van Deck en terminal {percent}%",
-  "zoom.hud.follows": "Terminal volgt Deck-zoom {percent}%"
+  "zoom.hud.follows": "Terminal volgt Deck-zoom {percent}%",
+  "dock.model.haiku.tip": "Snelste antwoorden, met het minste redeneren",
+  "dock.model.sonnet.tip": "Evenwicht tussen snelheid en redeneren",
+  "dock.model.opus.tip": "Het beste redeneren, langzamer",
+  "dock.model.fable.tip": "Het best voor lang creatief werk",
+  "dock.effort.low.tip": "Snelle antwoorden, het minste nadenken",
+  "dock.effort.medium.tip": "Evenwicht tussen nadenken en snelheid",
+  "dock.effort.high.tip": "Denkt langer na voor het antwoordt",
+  "dock.effort.xhigh.tip": "Zeer diep nadenken, langzamer en zwaarder",
+  "dock.effort.max.tip": "Het diepste nadenken, het langzaamst en met de meeste tokens",
+  "dock.context.tip": "Context: {used} van {total} tokens gebruikt. Claude comprimeert dicht bij de limiet",
+  "common.effort.xhigh": "Zeer hoog",
+  "common.effort.max": "Max",
+  "handoff.task.tip": "Taak {id} tonen in het detailpaneel"
 }

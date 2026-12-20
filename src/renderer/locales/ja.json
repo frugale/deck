@@ -2883,5 +2883,18 @@
   "zoom.hud.deck": "Deck のズーム {percent}%",
   "zoom.hud.terminal": "ターミナルのズーム {percent}%",
   "zoom.hud.both": "Deck とターミナルのズーム {percent}%",
-  "zoom.hud.follows": "ターミナルは Deck のズーム {percent}% に連動"
+  "zoom.hud.follows": "ターミナルは Deck のズーム {percent}% に連動",
+  "dock.model.haiku.tip": "最速の応答。推論は最小限",
+  "dock.model.sonnet.tip": "速度と推論のバランス型",
+  "dock.model.opus.tip": "最高の推論。やや遅め",
+  "dock.model.fable.tip": "長い創作作業に最適",
+  "dock.effort.low.tip": "素早い応答。思考は最小限",
+  "dock.effort.medium.tip": "思考と速度のバランス型",
+  "dock.effort.high.tip": "じっくり考えてから回答",
+  "dock.effort.xhigh.tip": "非常に深い思考。遅く、負荷も大きめ",
+  "dock.effort.max.tip": "最も深い思考。最も遅く、トークンも最多",
+  "dock.context.tip": "コンテキスト: {total} トークン中 {used} を使用。上限付近で Claude が圧縮します",
+  "common.effort.xhigh": "非常に高い",
+  "common.effort.max": "最大",
+  "handoff.task.tip": "タスク {id} を詳細パネルで表示"
 }

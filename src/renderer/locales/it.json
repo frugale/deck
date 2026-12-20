@@ -2956,5 +2956,18 @@
   "zoom.hud.deck": "Zoom di Deck al {percent}%",
   "zoom.hud.terminal": "Zoom del terminale al {percent}%",
   "zoom.hud.both": "Zoom di Deck e del terminale al {percent}%",
-  "zoom.hud.follows": "Il terminale segue lo zoom di Deck al {percent}%"
+  "zoom.hud.follows": "Il terminale segue lo zoom di Deck al {percent}%",
+  "dock.model.haiku.tip": "Le risposte più veloci, con il minimo ragionamento",
+  "dock.model.sonnet.tip": "Equilibrio tra velocità e ragionamento",
+  "dock.model.opus.tip": "Il miglior ragionamento, più lento",
+  "dock.model.fable.tip": "Ideale per lavori creativi lunghi",
+  "dock.effort.low.tip": "Risposte rapide, il minimo di riflessione",
+  "dock.effort.medium.tip": "Equilibrio tra riflessione e velocità",
+  "dock.effort.high.tip": "Riflette più a lungo prima di rispondere",
+  "dock.effort.xhigh.tip": "Riflessione molto profonda, più lenta e pesante",
+  "dock.effort.max.tip": "La riflessione più profonda, la più lenta e con più token",
+  "dock.context.tip": "Contesto: usati {used} di {total} token. Claude compatta vicino al limite",
+  "common.effort.xhigh": "Molto alto",
+  "common.effort.max": "Massimo",
+  "handoff.task.tip": "Mostra l'attività {id} nel pannello dei dettagli"
 }

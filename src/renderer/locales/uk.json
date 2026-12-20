@@ -3096,5 +3096,18 @@
   "zoom.hud.deck": "Масштаб Deck: {percent} %",
   "zoom.hud.terminal": "Масштаб термінала: {percent} %",
   "zoom.hud.both": "Масштаб Deck і термінала: {percent} %",
-  "zoom.hud.follows": "Термінал використовує масштаб Deck: {percent} %"
+  "zoom.hud.follows": "Термінал використовує масштаб Deck: {percent} %",
+  "dock.model.haiku.tip": "Найшвидші відповіді, мінімум міркувань",
+  "dock.model.sonnet.tip": "Баланс швидкості й міркувань",
+  "dock.model.opus.tip": "Найкращі міркування, повільніше",
+  "dock.model.fable.tip": "Найкраще для довгої творчої роботи",
+  "dock.effort.low.tip": "Швидкі відповіді, мінімум роздумів",
+  "dock.effort.medium.tip": "Баланс роздумів і швидкості",
+  "dock.effort.high.tip": "Думає довше перед відповіддю",
+  "dock.effort.xhigh.tip": "Дуже глибокі роздуми, повільніше й важче",
+  "dock.effort.max.tip": "Найглибші роздуми, найповільніші й найвитратніші за токенами",
+  "dock.context.tip": "Контекст: використано {used} із {total} токенів. Claude стискає контекст біля ліміту",
+  "common.effort.xhigh": "Дуже високий",
+  "common.effort.max": "Максимальний",
+  "handoff.task.tip": "Показати завдання {id} на панелі відомостей"
 }

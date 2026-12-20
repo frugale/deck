@@ -2954,5 +2954,18 @@
   "zoom.hud.deck": "Deck yakınlaştırması %{percent}",
   "zoom.hud.terminal": "Terminal yakınlaştırması %{percent}",
   "zoom.hud.both": "Deck ve terminal yakınlaştırması %{percent}",
-  "zoom.hud.follows": "Terminal Deck'in %{percent} yakınlaştırmasını izliyor"
+  "zoom.hud.follows": "Terminal Deck'in %{percent} yakınlaştırmasını izliyor",
+  "dock.model.haiku.tip": "En hızlı yanıtlar, en az akıl yürütme",
+  "dock.model.sonnet.tip": "Hız ve akıl yürütme dengesi",
+  "dock.model.opus.tip": "En iyi akıl yürütme, daha yavaş",
+  "dock.model.fable.tip": "Uzun yaratıcı işler için en iyisi",
+  "dock.effort.low.tip": "Hızlı yanıtlar, en az düşünme",
+  "dock.effort.medium.tip": "Düşünme ve hız dengesi",
+  "dock.effort.high.tip": "Yanıtlamadan önce daha uzun düşünür",
+  "dock.effort.xhigh.tip": "Çok derin düşünme, daha yavaş ve ağır",
+  "dock.effort.max.tip": "En derin düşünme, en yavaş ve en çok token harcayan",
+  "dock.context.tip": "Bağlam: {total} tokenin {used} kadarı kullanıldı. Claude sınıra yakın sıkıştırır",
+  "common.effort.xhigh": "Çok yüksek",
+  "common.effort.max": "En yüksek",
+  "handoff.task.tip": "{id} görevini ayrıntı panelinde göster"
 }

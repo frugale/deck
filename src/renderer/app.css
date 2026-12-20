@@ -613,6 +613,8 @@ body { container: deck / inline-size; zoom: var(--ui-zoom); height: calc(100dvh 
 .act:hover, .act:focus-visible, .act.is-tip { background: var(--color-highlight); color: var(--color-ink); }
 .act[data-card], .proc[data-card] { cursor: pointer; }
 .act.is-pinned, .proc.is-pinned { background: var(--color-select); }
+.act.is-flash { animation: act-flash var(--dur-settings-flash) var(--ease-out); }
+@keyframes act-flash { from { background: var(--color-select); } }
 .act__main { display: grid; flex: 1; min-width: 0; }
 .act__t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--color-ink); font-size: 0.8125rem; }
 .act__m { display: block; margin-block-start: 1px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--color-muted); font-size: 0.6875rem; font-variant-numeric: tabular-nums; }
@@ -975,40 +977,34 @@ details[open] > summary > .disclosure { transform: rotate(90deg); }
 
 .measured { font-family: var(--font-outlier); font-variant-numeric: tabular-nums slashed-zero; }
 
-/* One bottom bar: the folder, then context, details, record, MCP, plugins and the chat's own controls. */
-.foot { display: flex; align-items: center; gap: var(--space-xs); min-height: var(--foot-h); padding-inline: var(--space-xs); border-block-start: var(--rule-hair) solid var(--color-rule); }
-.foot .btn--icon { width: var(--size-control); height: var(--size-control); }
-.foot .icon { width: var(--icon-lg); height: var(--icon-lg); }
-.foot .path { display: flex; align-items: center; gap: var(--space-xs); min-width: 0; min-height: var(--size-control); padding-block: 0; padding-inline: var(--space-xs) var(--space-sm); border: 0; border-radius: var(--radius-pill); background: none; color: var(--color-muted); font-family: var(--font-outlier); font-size: var(--text-xs); cursor: pointer; }
-.foot .path:hover:not(:disabled) { background: var(--color-highlight); color: var(--color-ink); }
-.foot .path:disabled { cursor: not-allowed; }
-.foot .path span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.foot__end { display: flex; flex: none; align-items: center; max-width: 100%; gap: var(--space-2xs); margin-inline-start: auto; }
-.foot__end > :is(button, .term-mic, .sep) { flex: none; }
-.foot .path { flex: 0 1 auto; overflow: hidden; }
-.foot .path .icon, .foot .send .icon { flex: none; }
-.foot .dock__value { max-width: 10rem; height: var(--size-control-sm); }
-.dock__value > span { overflow: hidden; text-overflow: ellipsis; }
-.foot.is-compact .dock__value { flex: 0 1 auto; min-width: calc(var(--icon-lg) + 2 * var(--space-xs)); padding-inline: var(--space-xs); }
-.foot.is-compact .send span, .foot .is-dock-over, .foot:has(#dock-more:not([hidden])) .sep { display: none; }
-.foot.is-compact .send { padding-inline: var(--space-xs); margin-inline-start: 0; }
+/* The bottom bar is the v3 preview's .dock > .status. The less important controls collapse step by step into the More menu as the dock narrows: the path shrinks first, Send, Model and Effort never go. */
+.dock { container: dock / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); }
+.dock .status { display: flex; align-items: center; gap: var(--space-xs); flex-wrap: nowrap; overflow: hidden; min-height: var(--foot-h); padding-block: var(--space-2xs); padding-inline: var(--space-md) var(--space-xs); border-block-start: var(--rule-hair) solid var(--color-rule); color: var(--color-muted); font-size: var(--text-meta); font-variant-numeric: tabular-nums; }
+.status__sep { width: var(--rule-hair); height: var(--icon); background: var(--color-rule); }
+.status__fill { flex: 1; }
+.dock .status .btn { flex: none; }
+.dock .status .select { flex: none; min-width: 0; }
+.dock .status .select selectedcontent { white-space: nowrap; }
+.dock .status > .path { flex: 0 1 auto; min-width: var(--size-control); max-width: 14rem; font-family: var(--font-body); }
+.dock .status .term-mic { flex: none; }
+.dock .status > .path > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock .status > .status__fill { flex: 1 0 0; }
+.dock .status > .select, .dock .status > .send, #dock-send > .send { flex: none; }
+.dk, .dk-more { transition: opacity var(--dur-short) var(--ease-out), scale var(--dur-short) var(--ease-out), display var(--dur-short) allow-discrete; }
+@starting-style { .dk, .dk-more { opacity: 0; scale: 0.8; } }
 #menu[data-dock] .menu__item { height: auto; min-height: var(--size-row); padding-block: var(--space-2xs); white-space: normal; }
 .foot__slot { display: contents; }
-.ctx { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: var(--size-control); padding-block: 0; padding-inline: var(--space-sm); border: 0; border-radius: var(--radius-pill); background: none; color: var(--color-ink-2); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
-.ctx:hover { background: var(--color-highlight); }
+.ctx { display: inline-flex; align-items: center; gap: var(--space-xs); }
+.ctx .meter { width: 4rem; }
 .ctx.is-warn { color: var(--color-warn); }
-.ctx__bar { width: 4rem; height: var(--size-bar-sm); border-radius: var(--radius-pill); background: var(--color-control); overflow: hidden; }
-.ctx__bar i { display: block; height: 100%; background: var(--color-ink-2); }
-.sep { width: var(--rule-hair); height: var(--icon-lg); margin-inline: var(--space-2xs); background: var(--color-rule); }
-.foot .send { width: auto; min-height: var(--size-control); padding-inline: var(--space-sm) var(--space-md); margin-inline-start: var(--space-2xs); font-weight: 500; }
 #record:has(> #record-time:not([hidden])) { width: auto; padding-inline: var(--space-xs); }
-@container (width < 40rem) { .ctx__bar { display: none; } }
-@container (width < 25rem) { .foot .send span { display: none; } .foot .send { padding-inline: var(--space-xs); } }
-@container (width < 34rem) {
-  .foot .btn--icon, .foot .term-mic__record { width: var(--size-control-sm); min-width: var(--size-control-sm); padding-inline: 0; }
-  .foot__end { gap: var(--space-3xs); }
-  .foot .sep { display: none; }
-}
+.dock .status .term-mic__record, .dock .status .term-mic__more { min-height: var(--size-control-sm); }
+.dock .status .term-mic__record { min-width: var(--size-control-sm); }
+@container dock (max-width: 46rem) { .dock .ctx .meter, .dock .status__sep { display: none; } }
+@container dock (max-width: 44rem) { .dock .dk--1 { display: none; opacity: 0; scale: 0.8; } }
+@container dock (max-width: 38rem) { .dock .dk--2 { display: none; opacity: 0; scale: 0.8; } }
+@container dock (max-width: 30rem) { .dock .dk--3 { display: none; opacity: 0; scale: 0.8; } }
+@container dock (max-width: 25rem) { .dock .status > .select { flex: 0 1 auto; min-width: var(--size-control-lg); } .dock .status > .select selectedcontent { display: block; overflow: hidden; text-overflow: ellipsis; } .dock .send .dk-lbl { display: none; } .dock .send { padding-inline: var(--space-xs); } }
 
 .usage { inset: auto; margin: 0; width: var(--popover-width); max-width: calc(100% - 2 * var(--space-md)); max-height: calc(100% - 2 * var(--space-md)); overflow: hidden auto; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); font-size: var(--text-sm); border: 0; border-radius: var(--radius-card); background: var(--color-control-2); box-shadow: var(--shadow-float); color: var(--color-ink); }
 .usage:popover-open { display: grid; transition: opacity var(--dur-short) var(--ease-out), translate var(--dur-short) var(--ease-out); }
@@ -1380,9 +1376,9 @@ option:not(:has(.opt__meta))::checkmark { margin-inline-start: auto; }
 body { transition: opacity var(--dur-short) var(--ease-out); }
 @starting-style { body { opacity: 0; } }
 
-.empty, .start, .notice, .foot, .term, .chat-scroll, .meter, .sidebar__status, .sort__status { transition: opacity var(--dur-micro) var(--ease-out), display var(--dur-micro) allow-discrete; }
-:is(.empty, .start, .notice, .foot, .term, .chat-scroll, .meter, .sidebar__status, .sort__status)[hidden] { opacity: 0; pointer-events: none; }
-@starting-style { :is(.empty, .start, .notice, .foot, .term, .chat-scroll, .meter, .sidebar__status, .sort__status) { opacity: 0; } }
+.empty, .start, .notice, .foot, .dock .status, .term, .chat-scroll, .meter, .sidebar__status, .sort__status { transition: opacity var(--dur-micro) var(--ease-out), display var(--dur-micro) allow-discrete; }
+:is(.empty, .start, .notice, .foot, .dock .status, .term, .chat-scroll, .meter, .sidebar__status, .sort__status)[hidden] { opacity: 0; pointer-events: none; }
+@starting-style { :is(.empty, .start, .notice, .foot, .dock .status, .term, .chat-scroll, .meter, .sidebar__status, .sort__status) { opacity: 0; } }
 
 .tab { transition: background-color var(--dur-micro) var(--ease-out), opacity var(--dur-micro) var(--ease-out), translate var(--dur-micro) var(--ease-out); }
 @starting-style { .tabs:not(.is-sorting) .tab { opacity: 0; translate: 0 4px; } }
@@ -1539,6 +1535,9 @@ body { transition: opacity var(--dur-short) var(--ease-out); }
 .handoff__wait[hidden], .handoff__tasks[hidden] { display: none; }
 .handoff__line { display: flex; align-items: center; gap: var(--space-xs); margin: 0; color: var(--color-ink-2); }
 .handoff__tasks { display: flex; flex-wrap: wrap; gap: var(--space-2xs); margin: 0; padding: 0; list-style: none; }
+.handoff__tasks button.chip { border: 0; cursor: pointer; }
+.handoff__tasks button.chip:hover { background: color-mix(in oklab, var(--chip) 26%, transparent); color: var(--color-ink); }
+.handoff__tasks button.chip:active { scale: 0.97; }
 /* Same-tab handoff: a sweep crosses the finished chat while an inline status says it is being saved to history; the Current view keeps its terminal text. */
 .hand-sweep { position: absolute; inset: auto 0 0; height: calc(100cqh - var(--foot-h)); opacity: 0; pointer-events: none; background: linear-gradient(100deg, transparent 35%, color-mix(in oklab, var(--color-ink) 16%, transparent) 50%, transparent 65%); background-size: 300% 100%; background-position: 100% 0; }
 @media (prefers-reduced-motion: no-preference) { .hand-sweep { animation: hand-sweep calc(var(--dur-sweep) * 1.25) var(--ease-in-out) 1 both; } }
@@ -1565,7 +1564,7 @@ body { transition: opacity var(--dur-short) var(--ease-out); }
 .term-mic__record, .term-mic__more { display: flex; align-items: center; justify-content: center; gap: var(--space-xs); min-height: var(--size-control); border: 0; border-radius: var(--radius-pill); background: none; color: inherit; font-size: var(--text-sm); cursor: pointer; transition: color var(--dur-micro) var(--ease-out); }
 .term-mic__record { min-width: var(--size-control); padding: 0 var(--space-xs); }
 .term-mic__more { width: var(--size-control-xs); padding: 0; }
-.foot .term-mic__more .icon { width: var(--icon-sm); height: var(--icon-sm); rotate: -90deg; }
+.term-mic__more .icon { width: var(--icon-sm); height: var(--icon-sm); rotate: -90deg; }
 .term-mic__record:hover:not(:disabled), .term-mic__more:hover:not(:disabled) { background: var(--color-highlight); color: var(--color-ink); }
 .term-mic__record:active:not(:disabled), .term-mic__more:active:not(:disabled) { filter: brightness(0.92); scale: 0.97; }
 .term-mic[data-state="missing"] .term-mic__record::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--color-warn); }
@@ -2190,7 +2189,7 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 .menu .inline { display: inline-flex; justify-content: center; width: auto; min-height: var(--size-control-xs); padding-inline: var(--space-xs); font-size: var(--text-xs); }
 .pop-foot { display: flex; flex-wrap: wrap; gap: var(--space-2xs); padding: var(--space-2xs) var(--space-xs); }
 .pop-foot #chat-manage { margin-inline-start: auto; }
-.foot [data-chat][aria-expanded="true"] { background: var(--color-select); color: var(--color-select-ink); }
+.dock .status [data-chat][aria-expanded="true"] { background: var(--color-select); color: var(--color-select-ink); }
 .chat-pop .search { position: relative; }
 .chat-pop .search .icon { position: absolute; inset-block-start: 50%; inset-inline-start: var(--space-sm); translate: 0 -50%; color: var(--color-muted); pointer-events: none; }
 .chat-pop .search input { width: 100%; min-height: var(--size-control-sm); padding-inline: calc(var(--space-sm) + var(--icon) + var(--space-xs)) var(--space-xs); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-pill); background: var(--color-paper-3); box-shadow: var(--shadow-inset); transition: border-color var(--dur-micro) var(--ease-out), box-shadow var(--dur-micro) var(--ease-out); }

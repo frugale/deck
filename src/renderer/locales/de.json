@@ -2954,5 +2954,18 @@
   "zoom.hud.deck": "Deck-Zoom {percent} %",
   "zoom.hud.terminal": "Terminal-Zoom {percent} %",
   "zoom.hud.both": "Deck- und Terminal-Zoom {percent} %",
-  "zoom.hud.follows": "Terminal folgt Deck-Zoom {percent} %"
+  "zoom.hud.follows": "Terminal folgt Deck-Zoom {percent} %",
+  "dock.model.haiku.tip": "Schnellste Antworten, am wenigsten Nachdenken",
+  "dock.model.sonnet.tip": "Ausgewogen zwischen Tempo und Denkleistung",
+  "dock.model.opus.tip": "Das beste Denken, dafür langsamer",
+  "dock.model.fable.tip": "Am besten für lange kreative Arbeit",
+  "dock.effort.low.tip": "Schnelle Antworten, kaum Nachdenken",
+  "dock.effort.medium.tip": "Ausgewogen zwischen Denken und Tempo",
+  "dock.effort.high.tip": "Denkt länger nach, bevor es antwortet",
+  "dock.effort.xhigh.tip": "Sehr tiefes Nachdenken, langsamer und aufwendiger",
+  "dock.effort.max.tip": "Das tiefste Nachdenken, am langsamsten und mit den meisten Tokens",
+  "dock.context.tip": "Kontext: {used} von {total} Tokens belegt. Claude komprimiert nahe am Limit",
+  "common.effort.xhigh": "Sehr hoch",
+  "common.effort.max": "Maximal",
+  "handoff.task.tip": "Aufgabe {id} im Detailbereich zeigen"
 }
