@@ -934,9 +934,12 @@ const ACCENTS = [
   [t('settings.appearance.accent.slate'), 250, '76%', 0.025],
 ];
 const savedAccent = () => ACCENTS.find(([, hue]) => String(hue) === localStorage.getItem('accentHue'));
-const accentHue = () => savedAccent()?.[1] ?? 80;
+const accentHue = () => {
+  const hue = Number(localStorage.getItem('accentHue'));
+  return savedAccent()?.[1] ?? (localStorage.getItem('accentHue') !== null && hue >= 0 && hue <= 360 ? hue : 80);
+};
 const applyAccent = () => {
-  const [, hue = 80, lightness = '82%', chroma = 0.15] = savedAccent() ?? [];
+  const [, hue = accentHue(), lightness = '82%', chroma = 0.15] = savedAccent() ?? [];
   document.documentElement.style.setProperty('--accent-hue', hue);
   document.documentElement.style.setProperty('--accent-l', lightness);
   document.documentElement.style.setProperty('--accent-c', chroma);
@@ -10227,46 +10230,76 @@ for (const radio of viewRadios) {
 const debugConsole = $('debug-console');
 const DEBUG_KEEP = 2000;
 const settingsBody = settingsDialog.querySelector('.body');
-const settingsTabs = [...settingsDialog.querySelectorAll('.nav .tab')];
+const settingsTabs = [...settingsDialog.querySelectorAll('.nav .navrow')];
 const settingsSubs = {};
 let settingsSection = 'general';
+let settingsAtSection = true; // the section itself is chosen, not one of its subsections
 let settingsSpyHold = 0;
+let settingsUserScroll = false;
 const settingsPaged = (name) => name === 'accounts' || name === 'extensions';
 const settingsTab = (name, sub) => settingsTabs.find((tab) => tab.dataset.section === name && tab.dataset.sub === sub);
-const settingsLabel = (tab) => t((tab.querySelector('.tab__t') ?? tab).dataset.i18n);
+const settingsLabel = (tab) => t((tab.querySelector('.navrow__t') ?? tab).dataset.i18n);
 
-function expandSettingsTab(tab, expanded) {
-  if (!tab.hasAttribute('aria-controls')) return;
-  tab.setAttribute('aria-expanded', String(expanded));
-  $(tab.getAttribute('aria-controls')).hidden = !expanded;
+// One filled row at a time: the section row when the section itself is chosen (or collapsed), else the chosen subsection.
+// The section of a chosen subsection is only on the path (brighter, no fill) and the guide line lights down to the selection (--lit).
+function markSettingsNav() {
+  for (const details of settingsDialog.querySelectorAll('.nav details.tree')) {
+    const summary = details.firstElementChild;
+    const kids = details.querySelector('.tree__kids');
+    const here = details.dataset.sec === settingsSection;
+    for (const row of kids.children) {
+      if (here && !settingsAtSection && row.dataset.sub === settingsSubs[settingsSection]) row.setAttribute('aria-current', 'true');
+      else row.removeAttribute('aria-current');
+    }
+    if (here && (settingsAtSection || !details.open)) summary.setAttribute('aria-current', 'page');
+    else summary.removeAttribute('aria-current');
+    if (here && !settingsAtSection) summary.setAttribute('data-path', '');
+    else summary.removeAttribute('data-path');
+    // The lit part of the guide line runs from the top of the line to the bottom edge of the selected row's highlight; the last row lights it all.
+    const rows = [...kids.children].filter((row) => !row.hidden);
+    const index = rows.findIndex((row) => row.hasAttribute('aria-current'));
+    const inset = parseFloat(getComputedStyle(kids, '::before').insetBlockStart) || 0;
+    const length = kids.offsetHeight - 2 * inset;
+    if (index < 0) kids.style.setProperty('--lit', 0);
+    else if (index === rows.length - 1) kids.style.setProperty('--lit', 1);
+    else if (length > 0) kids.style.setProperty('--lit', Math.min(1, Math.max(0, (rows[index].offsetTop + rows[index].offsetHeight - 2 * inset) / length)));
+  }
 }
+for (const details of settingsDialog.querySelectorAll('.nav details.tree')) details.addEventListener('toggle', markSettingsNav);
 
 function showSettingsNav(name, sub) {
   const top = settingsTab(name);
-  for (const tab of settingsTabs) {
-    const active = tab.dataset.section === name && (!tab.dataset.sub || tab.dataset.sub === sub);
-    if (active) tab.setAttribute('aria-current', tab.dataset.sub ? 'location' : 'page');
-    else tab.removeAttribute('aria-current');
-    expandSettingsTab(tab, tab === top);
-  }
+  top.parentElement.open = true;
+  markSettingsNav();
   // Providers shows one subsection at a time.
   if (name === 'accounts') for (const panel of settingsBody.querySelectorAll('section[data-section="accounts"] [data-subp]')) panel.hidden = panel.dataset.subp !== sub;
   $('settings-head-icon').setAttribute('href', top.querySelector('use').getAttribute('href'));
   const selected = settingsTab(name, sub);
   $('settings-head-title').textContent = selected && settingsPaged(name)
     ? `${settingsLabel(top)} › ${settingsLabel(selected)}` : settingsLabel(top);
+  $('settings-info').dataset.tip = t(`settings.about.${name}`);
+  $('settings-info').setAttribute('aria-label', t('settings.info.label', { section: settingsLabel(top) }));
   // Every Providers subsection is Frugale's: one tag by the title, not one per row.
   $('settings-head-tag').hidden = name !== 'accounts';
 }
 
 settingsDialog.querySelector('.nav').onclick = (event) => {
-  const tab = event.target.closest('.tab');
+  const tab = event.target.closest('.navrow');
   if (!tab || tab.disabled) return;
   const { section, sub } = tab.dataset;
+  const details = tab.closest('details');
+  if (!sub) {
+    event.preventDefault();
+    // An open, chosen section collapses on a second click; otherwise the click chooses the section and opens it.
+    if (details.open && settingsSection === section && settingsAtSection && !settingsSearch.value.trim()) {
+      details.open = false;
+      return;
+    }
+  }
   settingsSearch.value = '';
   searchedLoaded.clear();
   clearSettingsFilter();
-  showSettingsSection(section, sub);
+  showSettingsSection(section, sub, !sub);
 };
 $('mcp-dialog').querySelector('.settings__nav').onclick = (event) => {
   const tab = event.target.closest('.settings__tab');
@@ -10285,6 +10318,7 @@ function jumpToSettingsSub(name, sub) {
   const panel = settingsBody.querySelector(`section[data-section="${name}"] [data-subp="${sub}"]`);
   if (!panel) return;
   settingsSpyHold = Date.now();
+  settingsUserScroll = false;
   panel.scrollIntoView({ block: 'start' });
   for (const flash of settingsBody.querySelectorAll('.is-flash')) flash.classList.remove('is-flash');
   void panel.offsetWidth;
@@ -10294,9 +10328,11 @@ function jumpToSettingsSub(name, sub) {
 settingsBody.addEventListener('animationend', ({ target, animationName }) => {
   if (animationName === 'pv-flash') target.classList.remove('is-flash');
 });
+// The spy follows only scrolling the user does (wheel, touch, keys, scrollbar); a jump or a click on a nav row never moves the filled row.
+for (const kind of ['wheel', 'touchmove', 'keydown', 'pointerdown']) settingsBody.addEventListener(kind, () => { settingsUserScroll = true; }, { passive: true });
 settingsBody.addEventListener('scroll', () => {
   const name = settingsSection;
-  if (settingsPaged(name) || settingsSearch.value.trim() || Date.now() - settingsSpyHold < 200) return;
+  if (!settingsUserScroll || settingsPaged(name) || settingsSearch.value.trim() || Date.now() - settingsSpyHold < 200) return;
   const panels = [...settingsBody.querySelectorAll(`section[data-section="${name}"] [data-subp]`)];
   const top = settingsBody.getBoundingClientRect().top + 32;
   let panel = panels[0];
@@ -10304,10 +10340,8 @@ settingsBody.addEventListener('scroll', () => {
   if (settingsBody.scrollTop > 0 && settingsBody.scrollTop + settingsBody.clientHeight >= settingsBody.scrollHeight - 2) panel = panels.at(-1);
   if (!panel) return;
   settingsSubs[name] = panel.dataset.subp;
-  for (const tab of settingsTabs.filter((each) => each.dataset.section === name && each.dataset.sub)) {
-    if (tab.dataset.sub === panel.dataset.subp) tab.setAttribute('aria-current', 'location');
-    else tab.removeAttribute('aria-current');
-  }
+  settingsAtSection = panel === panels[0] && (settingsAtSection || settingsBody.scrollTop === 0); // the top of the page is the section itself, not its first subsection
+  markSettingsNav();
 });
 
 function loadSection(name) {
@@ -10325,17 +10359,19 @@ function loadSection(name) {
   }
   if (name === 'system' && !perfTimer && !perfWrite) loadPerf();
 }
-function showSettingsSection(name, sub) {
+function showSettingsSection(name, sub, atSection = false) {
   stopRecording();
   if (Object.hasOwn(SETTINGS_MOVED, name)) [name, sub] = SETTINGS_MOVED[name];
   if (!settingsTab(name)) name = 'general';
   const jump = sub;
   sub ??= settingsSubs[name] ?? settingsTabs.find((tab) => tab.dataset.section === name && tab.dataset.sub)?.dataset.sub;
   settingsSection = name;
+  settingsAtSection = atSection || !jump && !settingsPaged(name) && !settingsSubs[name];
   settingsSubs[name] = sub;
   showSettingsNav(name, sub);
   for (const section of settingsBody.querySelectorAll(':scope > section[data-section]')) section.hidden = section.dataset.section !== name;
   settingsSpyHold = Date.now();
+  settingsUserScroll = false;
   settingsBody.scrollTop = 0;
   syncAccountClock();
   loadSection(name);
@@ -13128,7 +13164,7 @@ async function openSettings(section = localStorage.getItem('settingsSection')) {
   $('settings-handoff-delay').value = handoffDelay();
   syncHandoffDelay();
   $('settings-handoff-note').checked = handoffNotes();
-  $('settings-accent').querySelector(`[value="${accentHue()}"]`).checked = true;
+  syncAccentRow();
   $('settings-tooltips').value = tooltipPlacement();
   $('settings-reopen').checked = reopensChats();
   $('settings-recorder').checked = recorderOn();
@@ -15908,18 +15944,31 @@ for (const [id, key] of [['settings-mic', 'allowMic'], ['settings-clipboard', 'a
     applyPermissions();
   };
 }
-for (const [name, hue, lightness = '82%', chroma = 0.15] of ACCENTS) {
+// The preview offers six presets; each is one of the saved accents. The range picks any other hue (saved as its number).
+const ACCENT_PRESETS = [80, 147.5, 192.5, 260, 305, 350];
+for (const [name, hue, lightness = '82%', chroma = 0.15] of ACCENTS.filter(([, hue]) => ACCENT_PRESETS.includes(hue))) {
   const swatch = Object.assign(document.createElement('input'), { type: 'radio', name: 'accent', value: hue });
+  swatch.className = 'swatch';
   swatch.setAttribute('aria-label', name);
   swatch.dataset.tip = name;
-  swatch.style.setProperty('--hue', hue);
-  swatch.style.setProperty('--l', lightness);
-  swatch.style.setProperty('--c', chroma);
+  swatch.style.setProperty('--sw', `oklch(${lightness} ${chroma} ${hue})`);
   $('settings-accent').append(swatch);
+}
+function syncAccentRow() {
+  const hue = accentHue();
+  for (const swatch of $('settings-accent').children) swatch.checked = Number(swatch.value) === hue;
+  $('settings-hue').value = hue;
+  $('settings-hue').style.setProperty('--fill', `${hue / 3.6}%`);
 }
 $('settings-accent').onchange = (event) => {
   localStorage.setItem('accentHue', event.target.value);
   applyAccent();
+  syncAccentRow();
+};
+$('settings-hue').oninput = (event) => {
+  localStorage.setItem('accentHue', event.target.value);
+  applyAccent();
+  syncAccentRow();
 };
 $('settings-keep-transcripts').onchange = (event) => deck.setKeepTranscripts(event.target.checked).catch((error) => showStatus('transcripts-status', t('settings.accounts.keep-transcripts.error', { error }), true));
 // Settings > System > Stored sessions: how long the Deck keeps its own copy of each session (archive.rs prunes), and what the copies weigh.
@@ -16013,7 +16062,7 @@ $('settings-voice-model').onchange = (event) => {
   checkVoice();
 };
 function drawSettingsVolume(input) {
-  input.style.setProperty('--val', `${input.value}%`);
+  input.style.setProperty('--fill', `${input.value}%`);
   $('settings-volume-value').value = t('common.percent', { percent: input.value });
 }
 $('settings-volume').oninput = (event) => drawSettingsVolume(event.target);
@@ -16042,12 +16091,10 @@ const localeName = (tag) => {
   return name[0].toLocaleUpperCase(tag) + name.slice(1);
 };
 const systemLanguage = new Option('', '');
-const systemLabel = node('span', 'opt', t('settings.general.language.auto'));
-systemLabel.append(node('small', '', t('settings.general.language.current', { language: localeName(pickLanguage(null)) })));
-systemLanguage.append(systemLabel);
+systemLanguage.append(icon('monitor'), t('settings.general.language.auto'), node('small', '', t('settings.general.language.current', { language: localeName(pickLanguage(null)) })));
 $('settings-language').append(systemLanguage, node('hr'), ...languages.map((tag) => {
-  const option = new Option(localeName(tag), tag);
-  option.append(node('span', 'opt__meta', tag));
+  const option = new Option('', tag);
+  option.append(icon('languages'), localeName(tag), node('small', '', tag));
   return option;
 }));
 $('settings-language').value = languages.includes(localStorage.getItem('language')) ? localStorage.getItem('language') : '';
@@ -16630,7 +16677,7 @@ toolsPop.onclick = (event) => {
   if (!item) return;
   toolsPop.hidePopover();
   if (item.dataset.off === 'true') {
-    openSettings('tools').then(() => document.querySelector(`#settings-dialog .tab--sub[data-section="tools"][data-sub="${item.dataset.tool}"]`).click());
+    openSettings('tools').then(() => document.querySelector(`#settings-dialog .navrow[data-section="tools"][data-sub="${item.dataset.tool}"]`).click());
     return;
   }
   toolsActions[item.dataset.tool]();
