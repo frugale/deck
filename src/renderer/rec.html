@@ -10,6 +10,25 @@
 </head>
 <body class="rec-page">
 <svg hidden>
+  <symbol id="i-mixer" viewBox="0 0 24 24"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></symbol>
+  <symbol id="i-audio-waveform" viewBox="0 0 24 24"><path d="M2 13a2 2 0 0 0 2-2V7a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0V4a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0v-4a2 2 0 0 1 2-2"/></symbol>
+  <symbol id="i-keyboard" viewBox="0 0 24 24"><path d="M10 8h.01M12 12h.01M14 8h.01M16 12h.01M18 8h.01M6 8h.01M7 16h10M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/></symbol>
+  <symbol id="rec-mark" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></symbol>
+  <symbol id="i-app-window" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 4v4"/><path d="M2 8h20"/><path d="M6 4v4"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/></symbol>
+  <symbol id="i-webcam" viewBox="0 0 24 24"><circle cx="12" cy="10" r="8"/><circle cx="12" cy="10" r="3"/><path d="M7 22h10"/><path d="M12 22v-4"/></symbol>
+  <symbol id="i-circle-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="1"/></symbol>
+  <symbol id="i-square" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-volume-2" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></symbol>
+  <symbol id="i-captions" viewBox="0 0 24 24"><rect width="18" height="14" x="3" y="5" rx="2" ry="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></symbol>
   <symbol id="r-screen" viewBox="0 0 16 16"><rect x="1.75" y="2.5" width="12.5" height="8.5" rx="1.5"/><path d="M5.5 13.75h5M8 11v2.75"/></symbol>
   <symbol id="r-window" viewBox="0 0 16 16"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/><path d="M1.75 5.75h12.5M4 4.25h.01M5.75 4.25h.01"/></symbol>
   <symbol id="r-area" viewBox="0 0 16 16"><path d="M2 5V3a1 1 0 0 1 1-1h2M11 2h2a1 1 0 0 1 1 1v2M14 11v2a1 1 0 0 1-1 1h-2M5 14H3a1 1 0 0 1-1-1v-2"/><rect x="5.5" y="5.5" width="5" height="5" rx="1"/></symbol>
@@ -44,7 +63,7 @@
 
 <div class="rec" id="rec" data-mode="full" data-tab="rec">
   <header class="rec__bar" data-tauri-drag-region>
-    <div class="rx-brand" data-tauri-drag-region data-i18n="settings.recorder.title"><span class="tally" aria-hidden="true" data-tauri-drag-region></span>Deck Rec <small data-tauri-drag-region>REC</small></div>
+    <div class="rx-brand brand" data-tauri-drag-region data-i18n="settings.recorder.title"><svg class="brand__mark" aria-hidden="true"><use href="#rec-mark"/></svg>Deck Rec</div>
     <div class="seg" role="radiogroup" aria-label="View" data-i18n-aria-label="rec.view">
       <label data-i18n="rec.record"><input type="radio" name="tab" value="rec" checked>Record</label>
       <label data-i18n="recordings.title"><input type="radio" name="tab" value="lib">Recordings <span class="n" id="lib-count"></span></label>
@@ -54,9 +73,9 @@
       <label data-i18n="rec.mode.basic"><input type="radio" name="mode" value="basic">Basic</label>
       <label data-i18n="rec.mode.full"><input type="radio" name="mode" value="full" checked>Full</label>
     </div>
-    <button id="rec-pin" class="btn btn--icon btn--ghost" type="button" aria-pressed="false" aria-label="Always on top" data-tip="Always on top" data-i18n-aria-label="rec.pin" data-i18n-tip="rec.pin"><svg class="icon" aria-hidden="true"><use href="#r-pin"/></svg></button>
-    <button id="rec-min" class="btn btn--icon btn--ghost" type="button" aria-label="Minimize" data-tip="Minimize" data-i18n-aria-label="bar.minimize.label" data-i18n-tip="bar.minimize.label"><svg class="icon" aria-hidden="true"><use href="#r-min"/></svg></button>
-    <button id="rec-close" class="btn btn--icon btn--ghost" type="button" aria-label="Close" data-tip="Close Deck Rec. A recording in progress keeps going." data-kbd="Esc" data-i18n-aria-label="common.close" data-i18n-tip="rec.close.tip"><svg class="icon" aria-hidden="true"><use href="#r-x"/></svg></button>
+    <button id="rec-pin" class="btn btn--icon btn--ghost" type="button" aria-pressed="false" aria-label="Always on top" data-tip="Always on top" data-i18n-aria-label="rec.pin" data-i18n-tip="rec.pin"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg></button>
+    <button id="rec-min" class="btn btn--icon btn--ghost" type="button" aria-label="Minimize" data-tip="Minimize" data-i18n-aria-label="bar.minimize.label" data-i18n-tip="bar.minimize.label"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
+    <button id="rec-close" class="btn btn--icon btn--ghost" type="button" aria-label="Close" data-tip="Close Deck Rec. A recording in progress keeps going." data-kbd="Esc" data-i18n-aria-label="common.close" data-i18n-tip="rec.close.tip"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
   </header>
 
   <div class="rec__body">
@@ -88,22 +107,22 @@
       </div>
 
       <div class="source">
-        <div class="slide" role="radiogroup" aria-label="What to record" data-i18n-aria-label="rec.source.label">
-          <label data-tip="A whole screen" data-i18n-tip="rec.source.screen.tip"><input type="radio" name="kind" value="monitor" aria-label="Screen" data-i18n-aria-label="recorder.source.screen" checked><svg class="icon icon--sm" aria-hidden="true"><use href="#r-screen"/></svg><span data-i18n="recorder.source.screen">Screen</span></label>
-          <label data-tip="A window, even if you move it" data-i18n-tip="rec.source.window.tip"><input type="radio" name="kind" value="window" aria-label="Window" data-i18n-aria-label="recorder.source.window"><svg class="icon icon--sm" aria-hidden="true"><use href="#r-window"/></svg><span data-i18n="recorder.source.window">Window</span></label>
-          <label data-tip="A rectangle you choose" data-i18n-tip="rec.source.area.tip"><input type="radio" name="kind" value="region" aria-label="Area" data-i18n-aria-label="recorder.source.area"><svg class="icon icon--sm" aria-hidden="true"><use href="#r-area"/></svg><span data-i18n="recorder.source.area">Area</span></label>
-          <label data-full data-tip="Only the camera" data-i18n-tip="rec.source.camera.tip"><input type="radio" name="kind" value="camera" aria-label="Camera" data-i18n-aria-label="rec.camera"><svg class="icon icon--sm" aria-hidden="true"><use href="#r-camera"/></svg><span data-i18n="rec.camera">Camera</span></label>
+        <div class="seg slide" role="radiogroup" aria-label="What to record" data-i18n-aria-label="rec.source.label">
+          <label data-tip="A whole screen" data-i18n-tip="rec.source.screen.tip"><input type="radio" name="kind" value="monitor" aria-label="Screen" data-i18n-aria-label="recorder.source.screen" checked><svg class="icon icon--sm" aria-hidden="true"><use href="#i-monitor"/></svg><span data-i18n="recorder.source.screen">Screen</span></label>
+          <label data-tip="A window, even if you move it" data-i18n-tip="rec.source.window.tip"><input type="radio" name="kind" value="window" aria-label="Window" data-i18n-aria-label="recorder.source.window"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-app-window"/></svg><span data-i18n="recorder.source.window">Window</span></label>
+          <label data-tip="A rectangle you choose" data-i18n-tip="rec.source.area.tip"><input type="radio" name="kind" value="region" aria-label="Area" data-i18n-aria-label="recorder.source.area"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-scan"/></svg><span data-i18n="recorder.source.area">Area</span></label>
+          <label data-full data-tip="Only the camera" data-i18n-tip="rec.source.camera.tip"><input type="radio" name="kind" value="camera" aria-label="Camera" data-i18n-aria-label="rec.camera"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-webcam"/></svg><span data-i18n="rec.camera">Camera</span></label>
         </div>
         <div class="targets" id="targets" data-kind="monitor">
           <div data-for="monitor">
-            <div class="map" id="map" role="group" aria-label="Screens" data-i18n-aria-label="rec.screens"></div>
+            <div class="map btn-group" id="map" role="group" aria-label="Screens" data-i18n-aria-label="rec.screens"></div>
             <span class="targets__name" id="monitor-name"></span><span class="targets__meta" id="monitor-size"></span>
           </div>
           <div data-for="window">
             <select id="window" aria-label="Window" data-i18n-aria-label="recorder.source.window"></select>
           </div>
           <div data-for="region">
-            <button id="area" class="btn" type="button" data-i18n="recorder.area.select"><svg class="icon icon--sm" aria-hidden="true"><use href="#r-area"/></svg>Select area…</button>
+            <button id="area" class="btn" type="button" data-i18n="recorder.area.select"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-scan"/></svg>Select area…</button>
             <select id="ratio" aria-label="Aspect ratio" class="targets__ratio" data-i18n-aria-label="rec.ratio"><option value="free" data-i18n="rec.ratio.free">Free</option><option value="16:9">16:9</option><option value="9:16">9:16</option><option value="1:1">1:1</option></select>
             <span class="targets__meta" id="area-size"></span>
           </div>
@@ -112,37 +131,39 @@
           </div>
         </div>
         <div data-basic class="quick" role="group" aria-label="Sound" data-i18n-aria-label="recorder.audio.label">
-          <button class="qt" type="button" aria-pressed="true" data-q="system" data-tip="Record what plays on the computer" data-i18n-tip="rec.quick.system.tip" aria-label="System" data-i18n-aria-label="rec.system"><svg class="icon icon--sm" aria-hidden="true"><use href="#r-speaker"/></svg><span class="qt__t" data-i18n="rec.system">System</span><span class="lvl" data-src="system"><i></i><i></i><i></i><i></i></span></button>
-          <button class="qt" type="button" aria-pressed="true" data-q="mic" data-tip="Record your voice" data-i18n-tip="rec.quick.mic.tip" aria-label="Microphone" data-i18n-aria-label="recorder.audio.mic"><svg class="icon icon--sm" aria-hidden="true"><use href="#r-mic"/></svg><span class="qt__t" data-i18n="recorder.audio.mic">Microphone</span><span class="lvl" data-src="mic"><i></i><i></i><i></i><i></i></span></button>
-          <button class="qt" type="button" aria-pressed="true" data-q="transcribe" data-tip="Your voice as text for Claude, ready when you stop" data-i18n-tip="rec.quick.transcribe.tip" aria-label="Transcribe" data-i18n-aria-label="rec.quick.transcribe"><svg class="icon icon--sm" aria-hidden="true"><use href="#r-text"/></svg><span class="qt__t" data-i18n="rec.quick.transcribe">Transcribe</span></button>
+          <button class="btn qt" type="button" aria-pressed="true" data-q="system" data-tip="Record what plays on the computer" data-i18n-tip="rec.quick.system.tip" aria-label="System" data-i18n-aria-label="rec.system"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-volume-2"/></svg><span class="qt__t" data-i18n="rec.system">System</span><span class="lvl" data-src="system"><i></i><i></i><i></i><i></i></span></button>
+          <button class="btn qt" type="button" aria-pressed="true" data-q="mic" data-tip="Record your voice" data-i18n-tip="rec.quick.mic.tip" aria-label="Microphone" data-i18n-aria-label="recorder.audio.mic"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-mic"/></svg><span class="qt__t" data-i18n="recorder.audio.mic">Microphone</span><span class="lvl" data-src="mic"><i></i><i></i><i></i><i></i></span></button>
+          <button class="btn qt" type="button" aria-pressed="true" data-q="transcribe" data-tip="Your voice as text for Claude, ready when you stop" data-i18n-tip="rec.quick.transcribe.tip" aria-label="Transcribe" data-i18n-aria-label="rec.quick.transcribe"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-captions"/></svg><span class="qt__t" data-i18n="rec.quick.transcribe">Transcribe</span></button>
         </div>
       </div>
     </div>
 
     <aside class="rx-side" aria-label="Recording options" data-i18n-aria-label="rec.side">
       <nav class="rail" role="tablist" aria-label="Options" data-i18n-aria-label="rec.options">
-        <button class="rail__tab" type="button" role="tab" aria-selected="true" data-p="audio" aria-label="Sound" data-tip="Sound" data-i18n-aria-label="recorder.audio.label" data-i18n-tip="recorder.audio.label"><svg class="icon" aria-hidden="true"><use href="#r-speaker"/></svg></button>
-        <button class="rail__tab" type="button" role="tab" aria-selected="false" data-p="cam" aria-label="Camera" data-tip="Camera" data-i18n-aria-label="rec.camera" data-i18n-tip="rec.camera"><svg class="icon" aria-hidden="true"><use href="#r-camera"/></svg></button>
-        <button class="rail__tab" type="button" role="tab" aria-selected="false" data-p="frame" aria-label="Area frame" data-tip="Area frame" data-i18n-aria-label="rec.frame" data-i18n-tip="rec.frame"><svg class="icon" aria-hidden="true"><use href="#r-area"/></svg></button>
-        <button class="rail__tab" type="button" role="tab" aria-selected="false" data-p="bar" aria-label="Controls while recording" data-tip="Controls while recording" data-i18n-aria-label="rec.bar" data-i18n-tip="rec.bar"><svg class="icon" aria-hidden="true"><use href="#r-pen"/></svg></button>
-        <button class="rail__tab" type="button" role="tab" aria-selected="false" data-p="video" aria-label="Video" data-tip="Video" data-i18n-aria-label="rec.video" data-i18n-tip="rec.video"><svg class="icon" aria-hidden="true"><use href="#r-film"/></svg></button>
-        <button class="rail__tab" type="button" role="tab" aria-selected="false" data-p="out" aria-label="When done" data-tip="When done" data-i18n-aria-label="rec.done" data-i18n-tip="rec.done"><svg class="icon" aria-hidden="true"><use href="#r-send"/></svg></button>
+        <button class="rail__tab" type="button" role="tab" aria-selected="true" data-p="audio" aria-label="Sound" data-tip="Sound" data-i18n-aria-label="recorder.audio.label" data-i18n-tip="recorder.audio.label"><svg class="icon" aria-hidden="true"><use href="#i-volume-2"/></svg></button>
+        <button class="rail__tab" type="button" role="tab" aria-selected="false" data-p="cam" aria-label="Camera" data-tip="Camera" data-i18n-aria-label="rec.camera" data-i18n-tip="rec.camera"><svg class="icon" aria-hidden="true"><use href="#i-webcam"/></svg></button>
+        <button class="rail__tab" type="button" role="tab" aria-selected="false" data-p="frame" aria-label="Area frame" data-tip="Area frame" data-i18n-aria-label="rec.frame" data-i18n-tip="rec.frame"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg></button>
+        <button class="rail__tab" type="button" role="tab" aria-selected="false" data-p="bar" aria-label="Controls while recording" data-tip="Controls while recording" data-i18n-aria-label="rec.bar" data-i18n-tip="rec.bar"><svg class="icon" aria-hidden="true"><use href="#i-pencil"/></svg></button>
+        <button class="rail__tab" type="button" role="tab" aria-selected="false" data-p="video" aria-label="Video" data-tip="Video" data-i18n-aria-label="rec.video" data-i18n-tip="rec.video"><svg class="icon" aria-hidden="true"><use href="#i-film"/></svg></button>
+        <button class="rail__tab" type="button" role="tab" aria-selected="false" data-p="out" aria-label="When done" data-tip="When done" data-i18n-aria-label="rec.done" data-i18n-tip="rec.done"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg></button>
       </nav>
 
       <section class="pane" data-p="audio">
-        <h3 class="pane__title" data-i18n="rec.mixer">Mixer</h3>
+        <h3 class="pane__title"><svg class="icon" aria-hidden="true"><use href="#i-mixer"/></svg><span data-i18n="rec.mixer">Mixer</span></h3>
         <div class="mix">
           <div class="ch" data-ch="system">
-            <div class="ch__head"><svg class="icon icon--sm" aria-hidden="true"><use href="#r-speaker"/></svg><span class="ch__name" data-i18n="rec.system">System</span><select id="app" class="ch__src" aria-label="System: source" data-i18n-aria-label="rec.system.source"><option value="" data-i18n="recorder.audio.app.all">All apps</option></select><button class="btn btn--icon btn--ghost ch__mute" type="button" aria-pressed="false" aria-label="Mute system" data-tip="Mute" data-i18n-aria-label="rec.mute.system" data-i18n-tip="rec.mute"><svg class="icon icon--sm" aria-hidden="true"><use href="#r-speaker"/></svg></button></div>
-            <div class="ch__out"><select id="system-device" class="ch__src" aria-label="System: output device" data-i18n-aria-label="rec.system.output"><option value="all" data-i18n="recorder.audio.out.all">All outputs</option><option value="default" data-i18n="recorder.audio.out.default">Default output</option></select></div>
+            <div class="ch__head"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-volume-2"/></svg><span class="ch__name" data-i18n="rec.system">System</span><button class="btn btn--icon btn--ghost ch__mute" type="button" aria-pressed="false" aria-label="Mute system" data-tip="Mute" data-i18n-aria-label="rec.mute.system" data-i18n-tip="rec.mute"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-volume-2"/></svg></button></div>
+            <div class="ch__out"><select id="app" class="ch__src select" aria-label="System: source" data-i18n-aria-label="rec.system.source"><option value="" data-i18n="recorder.audio.app.all">All apps</option></select><select id="system-device" class="ch__src select" aria-label="System: output device" data-i18n-aria-label="rec.system.output"><option value="all" data-i18n="recorder.audio.out.all">All outputs</option><option value="default" data-i18n="recorder.audio.out.default">Default output</option></select></div>
             <div class="ch__fader"><div class="ch__track"><div class="vu"></div><input id="system-gain" class="fader" type="range" min="0" max="200" value="100" aria-label="Volume: system" data-i18n-aria-label="rec.volume.system"></div><output class="ch__val" for="system-gain">100%</output></div>
           </div>
           <div class="ch" data-ch="mic">
-            <div class="ch__head"><svg class="icon icon--sm" aria-hidden="true"><use href="#r-mic"/></svg><span class="ch__name" data-i18n="recorder.audio.mic">Microphone</span><select id="mic-device" class="ch__src" aria-label="Microphone: source" data-i18n-aria-label="rec.mic.source"><option value="" data-i18n="recorder.audio.default-mic">Default microphone</option></select><button class="btn btn--icon btn--ghost ch__mute" type="button" aria-pressed="false" aria-label="Mute microphone" data-tip="Mute" data-i18n-aria-label="rec.mute.mic" data-i18n-tip="rec.mute"><svg class="icon icon--sm" aria-hidden="true"><use href="#r-mic"/></svg></button></div>
+            <div class="ch__head"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-mic"/></svg><span class="ch__name" data-i18n="recorder.audio.mic">Microphone</span><button class="btn btn--icon btn--ghost ch__mute" type="button" aria-pressed="false" aria-label="Mute microphone" data-tip="Mute" data-i18n-aria-label="rec.mute.mic" data-i18n-tip="rec.mute"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-mic"/></svg></button></div>
+            <div class="ch__out ch__out--1"><select id="mic-device" class="ch__src select" aria-label="Microphone: source" data-i18n-aria-label="rec.mic.source"><option value="" data-i18n="recorder.audio.default-mic">Default microphone</option></select></div>
             <div class="ch__fader"><div class="ch__track"><div class="vu"></div><input id="mic-gain" class="fader" type="range" min="0" max="200" value="100" aria-label="Volume: microphone" data-i18n-aria-label="rec.volume.mic"></div><output class="ch__val" for="mic-gain">100%</output></div>
           </div>
           <div class="scale" aria-hidden="true"><span>-60</span><span>-40</span><span>-20</span><span>-10</span><span>0 dB</span></div>
         </div>
+        <h3 class="pane__title"><svg class="icon" aria-hidden="true"><use href="#i-audio-waveform"/></svg><span data-i18n="rec.processing">Processing</span></h3>
         <div class="opts">
           <div class="opt"><span class="opt__label" data-tip="Turns down fans and typing in your voice" data-i18n-tip="rec.noise.tip" data-i18n="rec.noise">Remove noise</span><input id="noise" class="switch" type="checkbox" role="switch" aria-label="Remove noise" data-i18n-aria-label="rec.noise"></div>
           <div class="opt"><span class="opt__label" data-tip="Mutes quiet pauses in the microphone" data-i18n-tip="rec.gate.tip" data-i18n="rec.gate">Silence pauses</span><input id="gate" class="switch" type="checkbox" role="switch" aria-label="Silence pauses" data-i18n-aria-label="rec.gate"></div>
@@ -151,7 +172,7 @@
       </section>
 
       <section class="pane" data-p="cam" hidden>
-        <h3 class="pane__title" data-i18n="rec.camera">Camera</h3>
+        <h3 class="pane__title"><svg class="icon" aria-hidden="true"><use href="#i-webcam"/></svg><span data-i18n="rec.camera">Camera</span></h3>
         <div class="opts">
           <div class="opt"><span class="opt__label" data-tip="Your face in a corner of the video" data-i18n-tip="rec.camera.show.tip" data-i18n="rec.camera.show">Show camera</span><input id="cam-on" class="switch" type="checkbox" role="switch" aria-label="Show camera" data-i18n-aria-label="rec.camera.show"></div>
           <div class="opt"><label class="opt__label" for="camera-device" data-i18n="rec.camera.input">Camera input</label><select id="camera-device" class="ch__src" disabled><option value="" data-i18n="rec.camera.default">Default camera</option></select></div>
@@ -162,7 +183,7 @@
       </section>
 
       <section class="pane" data-p="frame" hidden>
-        <h3 class="pane__title" data-i18n="rec.frame">Area frame</h3>
+        <h3 class="pane__title"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg><span data-i18n="rec.frame">Area frame</span></h3>
         <div class="frames" role="group" aria-label="Frame" data-i18n-aria-label="rec.frame">
           <button class="fr" type="button" data-f="none" aria-pressed="false" data-tip="No frame" data-i18n-tip="rec.frame.none.tip" data-i18n="rec.frame.none"><span><i class="frame" data-f="none"></i></span>None</button>
           <button class="fr" type="button" data-f="corners" aria-pressed="true" data-tip="Four corners" data-i18n-tip="rec.frame.corners.tip" data-i18n="rec.frame.corners"><span><i class="frame" data-f="corners"></i></span>Corners</button>
@@ -195,7 +216,7 @@
       </section>
 
       <section class="pane" data-p="bar" hidden>
-        <h3 class="pane__title" data-i18n="rec.bar">Controls while recording</h3>
+        <h3 class="pane__title"><svg class="icon" aria-hidden="true"><use href="#i-pencil"/></svg><span data-i18n="rec.bar">Controls while recording</span></h3>
         <div class="opts">
           <div class="opt"><span class="opt__label" data-tip="Pause, stop, mute, pen and notes over the screen" data-i18n-tip="rec.bar.show.tip" data-i18n="rec.bar.show">Floating bar</span><input id="bar-show" class="switch" type="checkbox" role="switch" aria-label="Floating bar" data-i18n-aria-label="rec.bar.show" checked></div>
           <div class="opt"><span class="opt__label" data-tip="Off: only you see it, it is not recorded" data-i18n-tip="rec.bar.video.tip" data-i18n="rec.bar.video">Show it in the video</span><input id="bar-video" class="switch" type="checkbox" role="switch" aria-label="Show it in the video" data-i18n-aria-label="rec.bar.video"></div>
@@ -203,7 +224,7 @@
           <div class="opt"><span class="opt__label" data-tip="Pen strokes cover the camera bubble when enabled." data-i18n-tip="rec.bar.draw-camera.tip" data-i18n="rec.bar.draw-camera">Draw over camera</span><input id="bar-draw-camera" class="switch" type="checkbox" role="switch" aria-label="Draw over camera" data-i18n-aria-label="rec.bar.draw-camera" checked></div>
           <div class="opt"><span class="opt__label" data-i18n="rec.countdown">Countdown</span><div class="seg" role="radiogroup" aria-label="Countdown" data-i18n-aria-label="rec.countdown"><label data-i18n="rec.countdown.off"><input type="radio" name="cd" value="0">Off</label><label data-sec="3"><input type="radio" name="cd" value="3" checked>3 s</label><label data-sec="5"><input type="radio" name="cd" value="5">5 s</label></div></div>
         </div>
-        <h3 class="pane__title" data-i18n="rec.shortcuts">Shortcuts</h3>
+        <h3 class="pane__title"><svg class="icon" aria-hidden="true"><use href="#i-keyboard"/></svg><span data-i18n="rec.shortcuts">Shortcuts</span></h3>
         <div class="opts">
           <div class="opt"><span class="opt__label" data-i18n="rec.shortcut.record">Record or stop</span><span class="kbd"><b>Ctrl</b><b>Shift</b><b>R</b></span></div>
           <div class="opt"><span class="opt__label" data-i18n="rec.shortcut.pause">Pause</span><span class="kbd"><b>Ctrl</b><b>Shift</b><b>P</b></span></div>
@@ -213,7 +234,7 @@
       </section>
 
       <section class="pane" data-p="video" hidden>
-        <h3 class="pane__title" data-i18n="rec.video">Video</h3>
+        <h3 class="pane__title"><svg class="icon" aria-hidden="true"><use href="#i-film"/></svg><span data-i18n="rec.video">Video</span></h3>
         <div class="opts">
           <div class="opt"><span class="opt__label" data-tip="H.264 on the GPU" data-i18n-tip="rec.quality.tip" data-i18n="recorder.quality.label">Quality</span><select id="quality" aria-label="Quality" data-i18n-aria-label="recorder.quality.label"><option value="0" data-i18n="rec.quality.original">Original</option><option value="2160">2160p</option><option value="1440">1440p</option><option value="1080" selected>1080p</option><option value="720">720p</option></select></div>
           <div class="opt"><span class="opt__label" data-i18n="recorder.fps.label">Frame rate</span><div class="seg" role="radiogroup" aria-label="Frame rate" data-i18n-aria-label="recorder.fps.label"><label><input type="radio" name="fps" value="30">30</label><label><input type="radio" name="fps" value="60" checked>60</label></div></div>
@@ -225,7 +246,7 @@
       </section>
 
       <section class="pane" data-p="out" hidden>
-        <h3 class="pane__title" data-i18n="rec.done">When done</h3>
+        <h3 class="pane__title"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg><span data-i18n="rec.done">When done</span></h3>
         <div class="opts">
           <div class="opt"><span class="opt__label" data-tip="Ready when you stop, no waiting" data-i18n-tip="rec.live.tip" data-i18n="rec.live">Live transcription</span><input id="transcribe" class="switch" type="checkbox" role="switch" aria-label="Live transcription" data-i18n-aria-label="rec.live" checked></div>
           <div class="opt"><span class="opt__label" data-tip="Anthropic voice sends your audio to Anthropic. Local Whisper stays on this computer" data-i18n-tip="rec.engine.tip" data-i18n="rec.engine">Model</span><select id="engine" aria-label="Model" data-i18n-aria-label="rec.engine"><option value="anthropic" data-i18n="rec.engine.anthropic">Anthropic voice</option><option value="local" data-i18n="rec.engine.local">Local Whisper</option></select></div>
@@ -246,10 +267,14 @@
   </div>
 
   <footer class="rec__foot">
-    <span class="status" id="status" role="status" data-state="ready"><i></i><span id="status-text"></span></span>
-    <div class="meta"><span class="summary" id="summary"></span><span class="summary" id="disk-space" data-i18n="common.loading"></span></div>
-    <span class="tc" id="tc" aria-label="Duration" data-i18n-aria-label="rec.duration">00:00:00</span>
-    <button id="recbtn" class="recbtn" type="button" data-tip="Start recording" data-kbd="Ctrl+Shift+R" data-i18n-tip="recorder.start" data-i18n="rec.record"><span class="recbtn__dot"></span>Record</button>
+    <span class="status__state" id="status" role="status" data-state="ready"><i class="dot"></i><span id="status-text"></span></span>
+    <span class="status__sep"></span>
+    <span class="summary" id="summary"></span>
+    <span class="status__sep"></span>
+    <span class="summary" id="disk-space" data-i18n="common.loading"></span>
+    <span class="status__fill"></span>
+    <span class="tc rtimer" id="tc" aria-label="Duration" data-i18n-aria-label="rec.duration">00:00:00</span>
+    <button id="recbtn" class="btn btn--rec btn--lg recbtn" type="button" data-tip="Start recording" data-kbd="Ctrl+Shift+R" data-i18n-tip="recorder.start" data-i18n="rec.record"><svg class="icon recbtn__go" aria-hidden="true"><use href="#i-circle-dot"/></svg><svg class="icon recbtn__stop" aria-hidden="true"><use href="#i-square"/></svg>Record</button>
   </footer>
 </div>
 

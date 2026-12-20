@@ -3015,5 +3015,6 @@
   "projects.more": "Mais opções",
   "settings.accounts.order.primary-tip": "Recebe trabalho delegado só com \"Nunca delegar para a conta do chat\" desligado. Mantém a sua posição em qualquer caso.",
   "settings.privacy.access": "Acesso",
-  "settings.debug.log": "Registo"
+  "settings.debug.log": "Registo",
+  "rec.processing": "Processamento"
 }

@@ -3155,5 +3155,6 @@
   "projects.more": "Інші параметри",
   "settings.accounts.order.primary-tip": "Отримує делеговану роботу, лише коли «Ніколи не делегувати акаунту чату» вимкнено. Своє місце зберігає в будь-якому разі.",
   "settings.privacy.access": "Доступ",
-  "settings.debug.log": "Журнал"
+  "settings.debug.log": "Журнал",
+  "rec.processing": "Обробка"
 }

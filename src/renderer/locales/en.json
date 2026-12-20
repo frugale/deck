@@ -3013,5 +3013,6 @@
   "projects.more": "More options",
   "settings.accounts.order.primary-tip": "Takes delegated work only when Never delegate to the account a chat runs on is off. It keeps its place either way.",
   "settings.privacy.access": "Access",
-  "settings.debug.log": "Log"
+  "settings.debug.log": "Log",
+  "rec.processing": "Processing"
 }

@@ -3013,5 +3013,6 @@
   "projects.more": "Weitere Optionen",
   "settings.accounts.order.primary-tip": "Übernimmt delegierte Arbeit nur, wenn „Nie an das Konto delegieren, auf dem ein Chat läuft“ aus ist. Der Platz bleibt so oder so erhalten.",
   "settings.privacy.access": "Zugriff",
-  "settings.debug.log": "Protokoll"
+  "settings.debug.log": "Protokoll",
+  "rec.processing": "Verarbeitung"
 }

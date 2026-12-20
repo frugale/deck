@@ -2942,5 +2942,6 @@
   "projects.more": "추가 옵션",
   "settings.accounts.order.primary-tip": "\"채팅이 실행되는 계정에는 위임하지 않음\"이 꺼져 있을 때만 위임 작업을 받습니다. 어느 경우에도 순서는 유지됩니다.",
   "settings.privacy.access": "액세스",
-  "settings.debug.log": "로그"
+  "settings.debug.log": "로그",
+  "rec.processing": "처리"
 }

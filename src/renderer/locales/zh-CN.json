@@ -2942,5 +2942,6 @@
   "projects.more": "更多选项",
   "settings.accounts.order.primary-tip": "仅在关闭“绝不委派给聊天所在的账户”时接收委派工作。无论如何都保留其位置。",
   "settings.privacy.access": "访问",
-  "settings.debug.log": "日志"
+  "settings.debug.log": "日志",
+  "rec.processing": "处理"
 }

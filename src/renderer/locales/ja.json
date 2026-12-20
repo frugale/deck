@@ -2942,5 +2942,6 @@
   "projects.more": "その他のオプション",
   "settings.accounts.order.primary-tip": "「チャットが動くアカウントには委任しない」がオフのときだけ委任作業を受けます。どちらでも順位は保たれます。",
   "settings.privacy.access": "アクセス",
-  "settings.debug.log": "ログ"
+  "settings.debug.log": "ログ",
+  "rec.processing": "処理"
 }

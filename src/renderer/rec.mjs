@@ -67,6 +67,16 @@ let spaceRequest;
 let lib = null;
 let camShown = false;
 
+function svgIcon(id) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'icon icon--sm');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', `#${id}`);
+  svg.append(use);
+  return svg;
+}
+
 function node(tag, className, text) {
   const element = document.createElement(tag);
   if (className) element.className = className;
@@ -224,6 +234,7 @@ function drawPreview() {
 function drawFooter() {
   const state = message?.error ? 'error' : rec.state === 'stopped' ? 'ready' : rec.state;
   $('status').dataset.state = state;
+  root.dataset.state = state;
   $('status-text').textContent = message?.text ?? t({ ready: 'rec.ready', recording: 'rec.recording', paused: 'rec.paused' }[state]);
   const { name, size } = source();
   $('summary').textContent = [`${size || name} → ${s.height ? `${s.height}p` : t('rec.quality.original')}`, t('recorder.fps.value', { fps: s.game ? 60 : s.fps }), 'MP4'].join(' · ');
@@ -574,7 +585,8 @@ async function loadSources() {
 
 function drawMap(monitors) {
   $('map').replaceChildren(...monitors.map((monitor) => {
-    const button = node('button', null, String(monitor.index + 1));
+    const button = node('button', 'btn', String(monitor.index + 1));
+    button.prepend(svgIcon('i-monitor'));
     button.type = 'button';
     button.dataset.monitor = monitor.index;
     button.setAttribute('aria-label', t('rec.screen.name', { n: monitor.index + 1 }));
