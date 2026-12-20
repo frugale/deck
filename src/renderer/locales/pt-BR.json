@@ -3017,5 +3017,9 @@
   "settings.privacy.access": "Acesso",
   "settings.debug.log": "Log",
   "rec.processing": "Processamento",
-  "rec.lib.empty.hint": "Grave sua tela e ela aparece aqui, pronta para enviar a um chat."
+  "rec.lib.empty.hint": "Grave sua tela e ela aparece aqui, pronta para enviar a um chat.",
+  "snap.options": "Opções de captura",
+  "snap.after.short.editor": "Editor",
+  "snap.after.short.copy": "Copiar",
+  "snap.after.short.send": "Enviar"
 }

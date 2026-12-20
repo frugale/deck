@@ -3017,5 +3017,9 @@
   "settings.privacy.access": "Accesso",
   "settings.debug.log": "Log",
   "rec.processing": "Elaborazione",
-  "rec.lib.empty.hint": "Registra lo schermo e comparirà qui, pronta da inviare a una chat."
+  "rec.lib.empty.hint": "Registra lo schermo e comparirà qui, pronta da inviare a una chat.",
+  "snap.options": "Opzioni di cattura",
+  "snap.after.short.editor": "Editor",
+  "snap.after.short.copy": "Copia",
+  "snap.after.short.send": "Invia"
 }

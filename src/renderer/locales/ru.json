@@ -3157,5 +3157,9 @@
   "settings.privacy.access": "Доступ",
   "settings.debug.log": "Журнал",
   "rec.processing": "Обработка",
-  "rec.lib.empty.hint": "Запишите экран, и запись появится здесь, готовая к отправке в чат."
+  "rec.lib.empty.hint": "Запишите экран, и запись появится здесь, готовая к отправке в чат.",
+  "snap.options": "Параметры захвата",
+  "snap.after.short.editor": "Редактор",
+  "snap.after.short.copy": "Копировать",
+  "snap.after.short.send": "Отправить"
 }

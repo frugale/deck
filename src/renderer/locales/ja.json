@@ -2944,5 +2944,9 @@
   "settings.privacy.access": "アクセス",
   "settings.debug.log": "ログ",
   "rec.processing": "処理",
-  "rec.lib.empty.hint": "画面を録画するとここに表示され、チャットに送れます。"
+  "rec.lib.empty.hint": "画面を録画するとここに表示され、チャットに送れます。",
+  "snap.options": "キャプチャのオプション",
+  "snap.after.short.editor": "エディター",
+  "snap.after.short.copy": "コピー",
+  "snap.after.short.send": "送信"
 }

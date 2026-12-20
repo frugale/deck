@@ -3015,5 +3015,9 @@
   "settings.privacy.access": "Toegang",
   "settings.debug.log": "Log",
   "rec.processing": "Verwerking",
-  "rec.lib.empty.hint": "Neem je scherm op; de opname verschijnt hier, klaar om naar een chat te sturen."
+  "rec.lib.empty.hint": "Neem je scherm op; de opname verschijnt hier, klaar om naar een chat te sturen.",
+  "snap.options": "Opname-opties",
+  "snap.after.short.editor": "Editor",
+  "snap.after.short.copy": "Kopiëren",
+  "snap.after.short.send": "Versturen"
 }

@@ -3015,5 +3015,9 @@
   "settings.privacy.access": "Access",
   "settings.debug.log": "Log",
   "rec.processing": "Processing",
-  "rec.lib.empty.hint": "Record your screen and it shows up here, ready to send to a chat."
+  "rec.lib.empty.hint": "Record your screen and it shows up here, ready to send to a chat.",
+  "snap.options": "Capture options",
+  "snap.after.short.editor": "Editor",
+  "snap.after.short.copy": "Copy",
+  "snap.after.short.send": "Send"
 }

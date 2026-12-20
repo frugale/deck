@@ -2944,5 +2944,9 @@
   "settings.privacy.access": "액세스",
   "settings.debug.log": "로그",
   "rec.processing": "처리",
-  "rec.lib.empty.hint": "화면을 녹화하면 여기에 표시되고 채팅으로 보낼 수 있습니다."
+  "rec.lib.empty.hint": "화면을 녹화하면 여기에 표시되고 채팅으로 보낼 수 있습니다.",
+  "snap.options": "캡처 옵션",
+  "snap.after.short.editor": "편집기",
+  "snap.after.short.copy": "복사",
+  "snap.after.short.send": "보내기"
 }

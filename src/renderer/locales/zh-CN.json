@@ -2944,5 +2944,9 @@
   "settings.privacy.access": "访问",
   "settings.debug.log": "日志",
   "rec.processing": "处理",
-  "rec.lib.empty.hint": "录制屏幕后会显示在这里，可直接发送到聊天。"
+  "rec.lib.empty.hint": "录制屏幕后会显示在这里，可直接发送到聊天。",
+  "snap.options": "截图选项",
+  "snap.after.short.editor": "编辑器",
+  "snap.after.short.copy": "复制",
+  "snap.after.short.send": "发送"
 }

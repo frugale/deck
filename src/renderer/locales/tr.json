@@ -3015,5 +3015,9 @@
   "settings.privacy.access": "Erişim",
   "settings.debug.log": "Günlük",
   "rec.processing": "İşleme",
-  "rec.lib.empty.hint": "Ekranınızı kaydedin; kayıt burada görünür ve bir sohbete gönderilmeye hazır olur."
+  "rec.lib.empty.hint": "Ekranınızı kaydedin; kayıt burada görünür ve bir sohbete gönderilmeye hazır olur.",
+  "snap.options": "Yakalama seçenekleri",
+  "snap.after.short.editor": "Düzenleyici",
+  "snap.after.short.copy": "Kopyala",
+  "snap.after.short.send": "Gönder"
 }

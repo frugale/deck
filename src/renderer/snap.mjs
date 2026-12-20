@@ -14,7 +14,7 @@ const MODES = ['region', 'window', 'screen'];
 const DELAYS = [0, 3, 5, 10];
 const AFTER = ['editor', 'copy', 'send'];
 // The launcher in logical pixels, the size snap.rs builds the window at.
-const LAUNCHER = { width: 640, height: 400 };
+const LAUNCHER = { width: 960, height: 520 };
 // A drag under this many image pixels across is a click, not a region.
 const MIN_REGION = 4;
 
@@ -234,7 +234,7 @@ function drawLaunch() {
   check('mode', s.mode);
   check('delay', s.delay);
   $('cursor').checked = s.cursor;
-  $('after').value = s.after;
+  check('after', s.after);
   $('targets').dataset.kind = s.mode;
   for (const button of $$('#map button')) button.setAttribute('aria-pressed', String(Number(button.dataset.monitor) === s.monitor));
   const monitor = monitors?.[s.monitor];
@@ -312,7 +312,7 @@ $('launch').addEventListener('change', (event) => {
   if (input.name === 'mode') s.mode = input.value;
   else if (input.name === 'delay') s.delay = Number(input.value);
   else if (input.id === 'cursor') s.cursor = input.checked;
-  else if (input.id === 'after') s.after = input.value;
+  else if (input.name === 'after') s.after = input.value;
   else return;
   save();
   drawLaunch();

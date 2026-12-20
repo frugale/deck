@@ -3157,5 +3157,9 @@
   "settings.privacy.access": "Dostęp",
   "settings.debug.log": "Dziennik",
   "rec.processing": "Przetwarzanie",
-  "rec.lib.empty.hint": "Nagraj ekran, a nagranie pojawi się tutaj, gotowe do wysłania na czat."
+  "rec.lib.empty.hint": "Nagraj ekran, a nagranie pojawi się tutaj, gotowe do wysłania na czat.",
+  "snap.options": "Opcje przechwytywania",
+  "snap.after.short.editor": "Edytor",
+  "snap.after.short.copy": "Kopiuj",
+  "snap.after.short.send": "Wyślij"
 }
