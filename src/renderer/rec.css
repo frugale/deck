@@ -393,3 +393,10 @@
 .corners button[aria-pressed="true"] { background: var(--seg-thumb); box-shadow: var(--shadow-seg); color: var(--color-ink); }
 .opt select { height: var(--size-control-sm); max-width: 11rem; overflow: hidden; white-space: nowrap; }
 .opt select > button, .opt select selectedcontent { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* ---------- v3: Recordings ---------- */
+.lib[data-empty] .lib__head { display: none; }
+.lib .empty--center { display: grid; justify-items: center; gap: var(--space-xs); padding-block: var(--space-3xl); background: none; text-align: center; }
+.lib .empty--center .tile { width: var(--size-control); height: var(--size-control); margin-block-end: var(--space-xs); border-radius: var(--radius-sm); }
+.empty__title { margin: 0; color: var(--color-ink); font-size: var(--text-md); font-weight: 500; }
+.empty__text { max-width: 22rem; margin: 0 0 var(--space-xs); color: var(--color-muted); }

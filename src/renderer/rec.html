@@ -10,6 +10,8 @@
 </head>
 <body class="rec-page">
 <svg hidden>
+  <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
   <symbol id="i-arrow-up-left" viewBox="0 0 24 24"><path d="M7 17V7h10"/><path d="M17 17 7 7"/></symbol>
   <symbol id="i-arrow-up-right" viewBox="0 0 24 24"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></symbol>
   <symbol id="i-arrow-down-left" viewBox="0 0 24 24"><path d="M17 7 7 17"/><path d="M17 17H7V7"/></symbol>
@@ -264,8 +266,8 @@
     <!-- Recordings tab -->
     <div class="lib">
       <div class="lib__head"><span id="lib-summary"></span><span class="spacer"></span>
-        <select id="lib-sort" aria-label="Sort" data-i18n-aria-label="rec.sort"><option value="newest" data-i18n="rec.sort.newest">Newest</option><option value="longest" data-i18n="rec.sort.longest">Longest</option><option value="largest" data-i18n="rec.sort.largest">Largest</option></select>
-        <button id="lib-folder" class="btn btn--ghost" type="button" data-i18n="recordings.reveal"><svg class="icon" aria-hidden="true"><use href="#r-folder"/></svg>Open folder</button></div>
+        <div class="seg" id="lib-sort" role="radiogroup" aria-label="Sort" data-i18n-aria-label="rec.sort"><label><input type="radio" name="lib-sort" value="newest" checked><span data-i18n="rec.sort.newest">Newest</span></label><label><input type="radio" name="lib-sort" value="longest"><span data-i18n="rec.sort.longest">Longest</span></label><label><input type="radio" name="lib-sort" value="largest"><span data-i18n="rec.sort.largest">Largest</span></label></div>
+        <button id="lib-folder" class="btn btn--ghost" type="button" data-i18n="recordings.reveal"><svg class="icon" aria-hidden="true"><use href="#i-folder-open"/></svg>Open folder</button></div>
       <div class="grid" id="grid"></div>
     </div>
   </div>

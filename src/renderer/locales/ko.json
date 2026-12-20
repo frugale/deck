@@ -2029,7 +2029,7 @@
   "rec.frame.tag.tip": "테두리 위에 시간 표시",
   "rec.game.tip": "게임 중 부하 감소",
   "rec.language": "언어",
-  "rec.lib.empty": "아직 녹화가 없습니다.",
+  "rec.lib.empty": "아직 녹화가 없습니다",
   "rec.live": "실시간 받아쓰기",
   "rec.live.cancel-hint": "Ctrl+Shift+R로 취소",
   "rec.live.paused": "일시중지됨 · {time}",
@@ -2943,5 +2943,6 @@
   "settings.accounts.order.primary-tip": "\"채팅이 실행되는 계정에는 위임하지 않음\"이 꺼져 있을 때만 위임 작업을 받습니다. 어느 경우에도 순서는 유지됩니다.",
   "settings.privacy.access": "액세스",
   "settings.debug.log": "로그",
-  "rec.processing": "처리"
+  "rec.processing": "처리",
+  "rec.lib.empty.hint": "화면을 녹화하면 여기에 표시되고 채팅으로 보낼 수 있습니다."
 }

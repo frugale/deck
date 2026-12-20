@@ -2089,7 +2089,7 @@
   "rec.frame.tag.tip": "Il tempo sopra la cornice",
   "rec.game.tip": "Meno carico mentre giochi",
   "rec.language": "Lingua",
-  "rec.lib.empty": "Ancora nessuna registrazione.",
+  "rec.lib.empty": "Ancora nessuna registrazione",
   "rec.live": "Trascrizione dal vivo",
   "rec.live.cancel-hint": "Ctrl+Shift+R annulla",
   "rec.live.paused": "In pausa · {time}",
@@ -3016,5 +3016,6 @@
   "settings.accounts.order.primary-tip": "Riceve lavoro delegato solo se «Non delegare mai all’account della chat» è disattivato. Mantiene comunque la sua posizione.",
   "settings.privacy.access": "Accesso",
   "settings.debug.log": "Log",
-  "rec.processing": "Elaborazione"
+  "rec.processing": "Elaborazione",
+  "rec.lib.empty.hint": "Registra lo schermo e comparirà qui, pronta da inviare a una chat."
 }

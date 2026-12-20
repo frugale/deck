@@ -2087,7 +2087,7 @@
   "rec.frame.tag.tip": "Çerçevenin üstünde süre",
   "rec.game.tip": "Oyun oynarken daha az yük",
   "rec.language": "Dil",
-  "rec.lib.empty": "Henüz kayıt yok.",
+  "rec.lib.empty": "Henüz kayıt yok",
   "rec.live": "Canlı yazıya dökme",
   "rec.live.cancel-hint": "Ctrl+Shift+R iptal eder",
   "rec.live.paused": "Duraklatıldı · {time}",
@@ -3014,5 +3014,6 @@
   "settings.accounts.order.primary-tip": "Yalnızca \"Sohbetin çalıştığı hesaba asla devretme\" kapalıyken devredilen iş alır. Yerini her durumda korur.",
   "settings.privacy.access": "Erişim",
   "settings.debug.log": "Günlük",
-  "rec.processing": "İşleme"
+  "rec.processing": "İşleme",
+  "rec.lib.empty.hint": "Ekranınızı kaydedin; kayıt burada görünür ve bir sohbete gönderilmeye hazır olur."
 }

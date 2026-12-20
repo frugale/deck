@@ -2203,7 +2203,7 @@
   "rec.frame.tag.tip": "Czas nad ramką",
   "rec.game.tip": "Mniejsze obciążenie podczas gry",
   "rec.language": "Język",
-  "rec.lib.empty": "Nie ma jeszcze nagrań.",
+  "rec.lib.empty": "Brak nagrań",
   "rec.live": "Transkrypcja na żywo",
   "rec.live.cancel-hint": "Ctrl+Shift+R anuluje",
   "rec.live.paused": "Wstrzymano · {time}",
@@ -3156,5 +3156,6 @@
   "settings.accounts.order.primary-tip": "Przyjmuje delegowaną pracę tylko, gdy „Nigdy nie deleguj do konta, na którym działa czat” jest wyłączone. Zawsze zachowuje swoje miejsce.",
   "settings.privacy.access": "Dostęp",
   "settings.debug.log": "Dziennik",
-  "rec.processing": "Przetwarzanie"
+  "rec.processing": "Przetwarzanie",
+  "rec.lib.empty.hint": "Nagraj ekran, a nagranie pojawi się tutaj, gotowe do wysłania na czat."
 }

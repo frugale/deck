@@ -2029,7 +2029,7 @@
   "rec.frame.tag.tip": "枠の上に時間を表示",
   "rec.game.tip": "ゲーム中の負荷を軽減",
   "rec.language": "言語",
-  "rec.lib.empty": "録画はまだありません。",
+  "rec.lib.empty": "録画はまだありません",
   "rec.live": "リアルタイム文字起こし",
   "rec.live.cancel-hint": "Ctrl+Shift+R でキャンセル",
   "rec.live.paused": "一時停止中 · {time}",
@@ -2943,5 +2943,6 @@
   "settings.accounts.order.primary-tip": "「チャットが動くアカウントには委任しない」がオフのときだけ委任作業を受けます。どちらでも順位は保たれます。",
   "settings.privacy.access": "アクセス",
   "settings.debug.log": "ログ",
-  "rec.processing": "処理"
+  "rec.processing": "処理",
+  "rec.lib.empty.hint": "画面を録画するとここに表示され、チャットに送れます。"
 }

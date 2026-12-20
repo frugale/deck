@@ -2087,7 +2087,7 @@
   "rec.frame.tag.tip": "De tijd boven het kader",
   "rec.game.tip": "Minder belasting tijdens het gamen",
   "rec.language": "Taal",
-  "rec.lib.empty": "Nog geen opnames.",
+  "rec.lib.empty": "Nog geen opnames",
   "rec.live": "Live transcriptie",
   "rec.live.cancel-hint": "Ctrl+Shift+R annuleert",
   "rec.live.paused": "Gepauzeerd · {time}",
@@ -3014,5 +3014,6 @@
   "settings.accounts.order.primary-tip": "Krijgt alleen gedelegeerd werk als ‘Nooit delegeren naar het account waarop een chat draait’ uit staat. Houdt hoe dan ook zijn plek.",
   "settings.privacy.access": "Toegang",
   "settings.debug.log": "Log",
-  "rec.processing": "Verwerking"
+  "rec.processing": "Verwerking",
+  "rec.lib.empty.hint": "Neem je scherm op; de opname verschijnt hier, klaar om naar een chat te sturen."
 }

@@ -97,6 +97,19 @@ function emptyState(text, retry, retryLabel = t('common.retry')) {
   return box;
 }
 
+// No recordings: a centred state whose one action starts a recording.
+function libEmpty() {
+  const box = node('div', 'empty empty--center');
+  const tile = node('span', 'tile');
+  tile.append(svgIcon('i-inbox'));
+  const button = node('button', 'btn btn--rec', t('rec.record'));
+  button.type = 'button';
+  button.prepend(svgIcon('i-circle-dot'));
+  button.onclick = () => setTab('rec');
+  box.append(tile, node('h3', 'empty__title', t('rec.lib.empty')), node('p', 'empty__text', t('rec.lib.empty.hint')), button);
+  return box;
+}
+
 const decimal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
 const sizeText = (bytes) => (bytes >= 1e9 ? t('voice.size-gb', { size: decimal.format(bytes / 1e9) }) : t('voice.size-mb', { size: decimal.format(bytes / 1e6) }));
 const two = (n) => String(n).padStart(2, '0');
@@ -1202,10 +1215,11 @@ async function loadLib() {
 }
 function drawLib() {
   if (!lib) return;
-  const items = [...lib.recordings].sort(SORTS[$('lib-sort').value]);
+  const items = [...lib.recordings].sort(SORTS[document.querySelector('input[name="lib-sort"]:checked').value]);
   $('lib-count').textContent = items.length;
   $('lib-summary').textContent = tp('rec.lib.count', items.length, { size: sizeText(items.reduce((sum, item) => sum + (item.size ?? 0), 0)) });
-  $('grid').replaceChildren(...(items.length ? items.map(clip) : [emptyState(t('rec.lib.empty'), () => setTab('rec'), t('rec.record'))]));
+  $('grid').closest('.lib').toggleAttribute('data-empty', !items.length);
+  $('grid').replaceChildren(...(items.length ? items.map(clip) : [libEmpty()]));
 }
 $('lib-sort').onchange = drawLib;
 

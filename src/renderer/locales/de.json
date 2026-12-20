@@ -2087,7 +2087,7 @@
   "rec.frame.tag.tip": "Die Zeit über dem Rahmen",
   "rec.game.tip": "Weniger Last beim Spielen",
   "rec.language": "Sprache",
-  "rec.lib.empty": "Noch keine Aufnahmen.",
+  "rec.lib.empty": "Noch keine Aufnahmen",
   "rec.live": "Live-Transkription",
   "rec.live.cancel-hint": "Strg+Umschalt+R bricht ab",
   "rec.live.paused": "Angehalten · {time}",
@@ -3014,5 +3014,6 @@
   "settings.accounts.order.primary-tip": "Übernimmt delegierte Arbeit nur, wenn „Nie an das Konto delegieren, auf dem ein Chat läuft“ aus ist. Der Platz bleibt so oder so erhalten.",
   "settings.privacy.access": "Zugriff",
   "settings.debug.log": "Protokoll",
-  "rec.processing": "Verarbeitung"
+  "rec.processing": "Verarbeitung",
+  "rec.lib.empty.hint": "Nimm deinen Bildschirm auf, dann erscheint die Aufnahme hier, bereit für einen Chat."
 }

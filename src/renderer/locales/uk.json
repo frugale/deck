@@ -2203,7 +2203,7 @@
   "rec.frame.tag.tip": "Час над рамкою",
   "rec.game.tip": "Менше навантаження під час гри",
   "rec.language": "Мова",
-  "rec.lib.empty": "Записів ще немає.",
+  "rec.lib.empty": "Записів ще немає",
   "rec.live": "Розшифрування в реальному часі",
   "rec.live.cancel-hint": "Ctrl+Shift+R — скасувати",
   "rec.live.paused": "Пауза · {time}",
@@ -3156,5 +3156,6 @@
   "settings.accounts.order.primary-tip": "Отримує делеговану роботу, лише коли «Ніколи не делегувати акаунту чату» вимкнено. Своє місце зберігає в будь-якому разі.",
   "settings.privacy.access": "Доступ",
   "settings.debug.log": "Журнал",
-  "rec.processing": "Обробка"
+  "rec.processing": "Обробка",
+  "rec.lib.empty.hint": "Запишіть екран, і запис з’явиться тут, готовий до надсилання в чат."
 }

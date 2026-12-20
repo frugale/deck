@@ -2089,7 +2089,7 @@
   "rec.frame.tag.tip": "La durée au-dessus du cadre",
   "rec.game.tip": "Moins de charge pendant que vous jouez",
   "rec.language": "Langue",
-  "rec.lib.empty": "Aucun enregistrement pour le moment.",
+  "rec.lib.empty": "Aucun enregistrement",
   "rec.live": "Transcription en direct",
   "rec.live.cancel-hint": "Ctrl+Shift+R annule",
   "rec.live.paused": "En pause · {time}",
@@ -3016,5 +3016,6 @@
   "settings.accounts.order.primary-tip": "Ne reçoit du travail délégué que si « Ne jamais déléguer au compte du chat » est désactivé. Garde sa place dans tous les cas.",
   "settings.privacy.access": "Accès",
   "settings.debug.log": "Journal",
-  "rec.processing": "Traitement"
+  "rec.processing": "Traitement",
+  "rec.lib.empty.hint": "Enregistrez votre écran : il apparaît ici, prêt à être envoyé dans un chat."
 }

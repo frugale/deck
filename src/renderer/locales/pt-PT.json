@@ -2089,7 +2089,7 @@
   "rec.frame.tag.tip": "O tempo acima da moldura",
   "rec.game.tip": "Menos carga enquanto joga",
   "rec.language": "Idioma",
-  "rec.lib.empty": "Ainda não há gravações.",
+  "rec.lib.empty": "Ainda sem gravações",
   "rec.live": "Transcrição em direto",
   "rec.live.cancel-hint": "Ctrl+Shift+R cancela",
   "rec.live.paused": "Em pausa · {time}",
@@ -3016,5 +3016,6 @@
   "settings.accounts.order.primary-tip": "Recebe trabalho delegado só com \"Nunca delegar para a conta do chat\" desligado. Mantém a sua posição em qualquer caso.",
   "settings.privacy.access": "Acesso",
   "settings.debug.log": "Registo",
-  "rec.processing": "Processamento"
+  "rec.processing": "Processamento",
+  "rec.lib.empty.hint": "Grave o ecrã e a gravação aparece aqui, pronta para enviar para um chat."
 }
