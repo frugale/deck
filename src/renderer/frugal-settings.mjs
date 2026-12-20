@@ -1,9 +1,11 @@
-// Helpers for the Frugal plugin settings rows (each in its own Settings section) and the `/frugal:settings` composer interception.
+// Helpers for the Frugale plugin settings rows (each in its own Settings section) and the `/frugale:settings` composer interception.
 
 const noLookup = () => '';
 
-/** Return true when a composer prompt is exactly `/frugal:settings` (trimmed). */
-export const isFrugalSettingsCommand = (text) => typeof text === 'string' && text.trim() === '/frugal:settings';
+/** Match the settings command in either plugin namespace. */
+export const isFrugalSettingsCommand = (text) => typeof text === 'string' && /^\/frugale?:settings$/.test(text.trim());
+
+export const isFrugalServer = (name) => /^plugin:frugale?:/.test(name);
 
 /** Return only valid setting items whose `views` array includes `"deck"`. */
 export function deckFrugalItems(payload) {
@@ -54,9 +56,11 @@ export function itemText(item, lang, lookup = noLookup) {
 export function optionEntry(option, lang, lookup = noLookup, itemKey = '') {
   const object = option && typeof option === 'object';
   const value = String(object ? option.value ?? '' : option ?? '');
-  const known = (itemKey && lookup(`settings.frugal.option.${itemKey}.${value}`)) || lookup(`settings.frugal.option.${value}`);
+  // The renamed plugin calls its own engine 'frugale'; an older plugin still sends 'frugal' and shares its label.
+  const key = value === 'frugal' ? 'frugale' : value;
+  const known = (itemKey && lookup(`settings.frugal.option.${itemKey}.${key}`)) || lookup(`settings.frugal.option.${key}`);
   const own = object ? pluginText(option, 'label', lang) || option.label_en : '';
-  const hint = itemKey && lookup(`settings.frugal.option.${itemKey}.${value}.hint`);
+  const hint = itemKey && lookup(`settings.frugal.option.${itemKey}.${key}.hint`);
   return { value, label: known || own || value, ...(hint ? { hint } : {}) };
 }
 

@@ -4,6 +4,7 @@ import {
   deckFrugalItems,
   fallbackFrugalRows,
   frugalItem,
+  isFrugalServer,
   isFrugalSettingsCommand,
   itemText,
   optionEntry,
@@ -13,12 +14,15 @@ import {
   serializeFrugalValue,
 } from '../src/renderer/frugal-settings.mjs';
 
-// Interception matcher: only exact trimmed `/frugal:settings`.
-assert.equal(isFrugalSettingsCommand('/frugal:settings'), true);
-assert.equal(isFrugalSettingsCommand('  /frugal:settings\n '), true);
-assert.equal(isFrugalSettingsCommand('/frugal:settings now'), false);
-assert.equal(isFrugalSettingsCommand('run /frugal:settings'), false);
-assert.equal(isFrugalSettingsCommand('/frugal:accounts'), false);
+for (const name of ['frugale', 'frugal']) {
+  assert.equal(isFrugalSettingsCommand(`/${name}:settings`), true);
+  assert.equal(isFrugalSettingsCommand(`  /${name}:settings\n `), true);
+  assert.equal(isFrugalSettingsCommand(`/${name}:settings now`), false);
+  assert.equal(isFrugalSettingsCommand(`run /${name}:settings`), false);
+  assert.equal(isFrugalSettingsCommand(`/${name}:accounts`), false);
+  assert.equal(isFrugalServer(`plugin:${name}:accounts`), true);
+}
+assert.equal(isFrugalServer('plugin:other:accounts'), false);
 assert.equal(isFrugalSettingsCommand(''), false);
 assert.equal(isFrugalSettingsCommand(null), false);
 
@@ -111,11 +115,11 @@ assert.deepEqual(fallbackFrugalRows(null, []), []);
 
 // The app draws the UI rows itself, and every Deck locale key they use exists.
 const app = readFileSync(new URL('../src/renderer/app.js', import.meta.url), 'utf8');
-assert.ok(app.includes("{ key: 'ui.engine', type: 'choice', panel: 'frugal', options: ['frugal', 'taste', 'both'] }"));
+assert.ok(app.includes("{ key: 'ui.engine', type: 'choice', panel: 'frugal', options: ['frugale', 'taste', 'both'] }"));
 assert.ok(app.includes("{ key: 'ui.variants', type: 'number', panel: 'frugal', min: 1, max: 4, step: 1 }"));
 const en = JSON.parse(readFileSync(new URL('../src/renderer/locales/en.json', import.meta.url), 'utf8'));
 for (const key of ['range', 'item.ui.engine.label', 'item.ui.engine.help', 'item.ui.variants.label', 'item.ui.variants.help',
-  ...['frugal', 'taste', 'both'].flatMap((value) => [`option.ui.engine.${value}`, `option.ui.engine.${value}.hint`])]) {
+  ...['frugale', 'taste', 'both'].flatMap((value) => [`option.ui.engine.${value}`, `option.ui.engine.${value}.hint`])]) {
   assert.ok(en[`settings.frugal.${key}`], `settings.frugal.${key}`);
 }
 

@@ -1,4 +1,4 @@
-// Frugal's "account needs to sign in" notices: the rows of `notice list --json`, reduced to the ones still showing.
+// Frugale's "account needs to sign in" notices: the rows of `notice list --json`, reduced to the ones still showing.
 export function loginNotices(rows) {
   if (!Array.isArray(rows)) return [];
   return rows
@@ -7,4 +7,4 @@ export function loginNotices(rows) {
 }
 
 // The prompt that signs an account in when the Deck has no login flow for it. An id with anything but word characters is never typed into a chat.
-export const loginPrompt = (id) => (/^[\w-]+$/.test(id) ? `/frugal:accounts login ${id}\r` : null);
+export const loginPrompt = (id) => (/^[\w-]+$/.test(id) ? `/frugale:accounts login ${id}\r` : null);

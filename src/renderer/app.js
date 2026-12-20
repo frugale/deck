@@ -12,7 +12,7 @@ import { loadLocale, applyI18n, t, tp, languages, currentLanguage, pickLanguage,
 import { initTooltips, tooltipPlacement } from './tips.mjs';
 import { createSummaries, lineCapacity, lineChars, lineRoom, visualLines, LINE_MIN, NEEDED_LINES, SUMMARY_ITEMS, TOKENS_PER_TEXT, taskItem, commandItem } from './summaries.mjs';
 import { createNotifications, readSettings as readNotifySettings } from './notifications.mjs';
-import { deckFrugalItems, fallbackFrugalRows, frugalItem, isFrugalSettingsCommand, itemText, optionEntry, parseFrugalValue, projectFolders, projectName, serializeFrugalValue } from './frugal-settings.mjs';
+import { deckFrugalItems, fallbackFrugalRows, frugalItem, isFrugalServer, isFrugalSettingsCommand, itemText, optionEntry, parseFrugalValue, projectFolders, projectName, serializeFrugalValue } from './frugal-settings.mjs';
 
 import { closePlan, deckAccount, expandHome, groupMessages, ownerMoves, reviewModel, runOutcome, under } from './move-folder.mjs';
 import { PROJECT_ROOT, buildProjects, canPlace, cleanPath, coalesce, effectiveFolder, emptyOwners, folderChange, folderNameError, joinFolder, nameError, ownerKey, ownsFolder, pathError } from './projects.mjs';
@@ -592,7 +592,7 @@ const WARN_PCT = 80;
 const DAY_MS = 86400000;
 const resetDay = new Intl.DateTimeFormat('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 const failureLabels = {
-  causes: { account: t('clean.col.account'), env: t('task.cause.environment'), brief: t('task.cause.brief'), code: t('task.cause.code'), frugal: 'Frugal' },
+  causes: { account: t('clean.col.account'), env: t('task.cause.environment'), brief: t('task.cause.brief'), code: t('task.cause.code'), frugal: t('settings.frugal.title') },
   limit: (time) => t('usage.limit-until', { time }),
   errors: (time) => t('usage.errors-until', { time }),
   config: (time) => t('usage.config-until', { time }),
@@ -1421,6 +1421,7 @@ function accountStatus(account, supported, defaultGone) {
   if (defaultGone) return ['warn', t('account.status.attention'), t('account.models.default-gone')];
   if (trainingBlocked(account)) return ['bad', t('account.status.blocked'), t('account.training-blocked')];
   if (account.exhaustedUntil) return ['warn', t('account.status.limit'), delegateState(account)];
+  if (accountLimits(account).some(([, limit]) => limit?.pct >= 100)) return ['warn', t('account.status.limit'), ''];
   return ['ok', t('account.steps.ready'), 'kind' in account ? delegateState(account) : ''];
 }
 
@@ -6543,7 +6544,7 @@ async function openChat({ id, cwd, name, resume, group, space, handoff, chain, l
   }
   chat.account = result.account;
   chat.claudeVersion = result.claudeVersion;
-  // A handoff block opens with /frugal, so that chat already runs in Frugal mode.
+  // A handoff block starts Frugale mode in the new chat.
   chat.frugal = Boolean(handoff) || result.frugal === true;
   render();
   const pending = resume && !result.error && pendingHandoffs()[id];
@@ -7320,7 +7321,7 @@ async function loadAccounts(refresh = false) {
   }
 }
 
-// Frugal's sign-in notices: a badge beside New chat and a panel with each signed-out account. Cheap: one local python call, no model.
+// Frugale's sign-in notices: a badge beside New chat and a panel with each signed-out account. Cheap: one local python call, no model.
 let notices = [];
 let noticesKey = '';
 let noticesSeq = 0;
@@ -9456,7 +9457,7 @@ function showSettingsNav(name, sub) {
   const selected = settingsTab(name, sub);
   $('settings-head-title').textContent = selected && settingsPaged(name)
     ? `${settingsLabel(top)} › ${settingsLabel(selected)}` : settingsLabel(top);
-  // Every Providers subsection is Frugal's: one tag by the title, not one per row.
+  // Every Providers subsection is Frugale's: one tag by the title, not one per row.
   $('settings-head-tag').hidden = name !== 'accounts';
 }
 
@@ -11192,7 +11193,7 @@ function newProjectChatDialog(item, opener) {
       const start = { id, chatId: id, deck: true, projectPending: true, title, userGroup: group, space };
       return async () => {
         const defaultFolder = await deck.defaultFolder();
-        // The existing Deck sessions folder is <home>/Frugal Deck/Sessions.
+        // The existing Deck sessions folder is <home>/Frugale Deck/Sessions.
         const home = cleanPath(defaultFolder).split('/').slice(0, -2).join('/');
         const expected = item.path.replace(/^~(?=\/|$)/, home);
         const key = projectPathKey(expected);
@@ -11948,7 +11949,7 @@ function openFolderMove(node, from, to, { rename }) {
     moveDialog.showModal();
     moveDialog.querySelector('#folder-move-to')?.focus();
     try {
-      // The Deck sessions folder is <home>/Frugal Deck/Sessions.
+      // The Deck sessions folder is <home>/Frugale Deck/Sessions.
       state.home = cleanPath(await deck.defaultFolder()).split('/').slice(0, -2).join('/');
     } catch (error) {
       if (move !== state) return;
@@ -12763,7 +12764,7 @@ $('settings-sidebar-days').onchange = (event) => {
 };
 $('settings-handoff-mode').onchange = (event) => localStorage.setItem('handoffMode', event.target.value);
 
-// Frugal plugin settings. Each one sits in its own Settings section with a Frugal tag, and one cached list feeds every row.
+// Frugale plugin settings. Each one sits in its own Settings section with a Frugale tag, and one cached list feeds every row.
 const API_KEYS_BACKUP = 'api_keys_backup';
 const NOTICES_GLOBAL = 'notices.global';
 const PROTECT_TESTS = 'protect_tests';
@@ -12774,11 +12775,11 @@ const FRUGAL_ROWS = [
   { key: 'handoff.tokens', type: 'number', panel: 'handoff', min: 50000, step: 50000 },
   { key: 'commits.style', type: 'choice', panel: 'frugal', options: FRUGAL_STYLES },
   { key: 'humanizer', type: 'choice', panel: 'frugal', options: FRUGAL_STYLES },
-  { key: 'ui.engine', type: 'choice', panel: 'frugal', options: ['frugal', 'taste', 'both'] },
+  { key: 'ui.engine', type: 'choice', panel: 'frugal', options: ['frugale', 'taste', 'both'] },
   { key: 'ui.variants', type: 'number', panel: 'frugal', min: 1, max: 4, step: 1 },
   { key: 'heads_up', type: 'bool', panel: 'frugal' },
 ];
-// Plugin keys the Deck already draws somewhere else. Any other Deck-visible key gets a generic row at the end of the Frugal panel.
+// Plugin keys the Deck already draws somewhere else. Any other Deck-visible key gets a generic row at the end of the Frugale panel.
 const FRUGAL_HANDLED = [...FRUGAL_ROWS.map((spec) => spec.key), API_KEYS_BACKUP, NOTICES_GLOBAL, PROTECT_TESTS, 'performance.mode', 'delegation.order_mode', 'delegation.training'];
 const frugalFallbackRows = new Map();
 let frugalSettingsData = null;
@@ -12916,7 +12917,7 @@ function frugalSwitch(id, hintId) {
   return input;
 }
 
-// The label with its Frugal tag, the hint, the control area and the state line.
+// The label with its Frugale tag, the hint, the control area and the state line.
 function frugalRowShell(key, id, labelled, item = { key }) {
   const { label, help } = itemText(item, currentLanguage(), frugalKnown);
   const row = node('div', 'row');
@@ -13347,7 +13348,7 @@ function mcpRow(row) {
   input.checked = row.checked;
   input.dataset.name = row.name;
   if (row.deck) input.dataset.deck = '1';
-  const frugal = row.name.startsWith('plugin:frugal:');
+  const frugal = isFrugalServer(row.name);
   const status = row.status ? node('span', '', row.status) : null;
   if (status) {
     status.dataset.tip = row.title ?? row.status;
@@ -13389,7 +13390,7 @@ function mcpRow(row) {
       controls.append(more);
     }
   }
-  // Frugal's own servers are always on: the Deck delegates through them.
+  // Frugale's own servers are always on: the Deck delegates through them.
   if (frugal) {
     input.checked = input.disabled = input.hidden = true;
     item.dataset.tip = t('mcp.frugal.always-tip');
@@ -13768,7 +13769,7 @@ function deckRow(name, config, checked, signedIn, needsAuth) {
   const path = config.url ?? [config.command, ...(config.args ?? [])].filter(Boolean).join(' ');
   const tone = remote && needsAuth ? 'warn' : remote && signedIn ? 'ok' : null;
   return { name, deck: true, checked, badge, path, tone, status: remote ? (needsAuth ? t('mcp.status.needs-sign-in') : signedIn ? t('mcp.status.signed-in') : t('mcp.status.checked')) : t('mcp.status.local'), title: remote ? config.url : undefined,
-    signIn: remote && !signedIn ? t('mcp.sign-in.once') : null, signInAccent: true, signInOn: [], removable: true, access: !name.startsWith('plugin:frugal:'), delegable: true };
+    signIn: remote && !signedIn ? t('mcp.sign-in.once') : null, signInAccent: true, signInOn: [], removable: true, access: !isFrugalServer(name), delegable: true };
 }
 
 function drawMcp(result) {
@@ -13802,12 +13803,12 @@ function drawMcp(result) {
     const everywhere = /^claude\.ai /.test(name) && /^https?:\/\/\S+$/.test(target) && copy && !result.deck?.[copy] && accounts.length < result.accounts
       ? { name: copy, transport, target } : null;
     return { name, accounts, tone, status: withAccounts(short), title: t('mcp.status.details', { status: withAccounts(full), target, accounts: accounts.join(', ') }), checked: checked(name),
-      connected, auth, source: mcpSource(name), removable: own, access: !name.startsWith('plugin:frugal:'), delegable: own, accountIds, everywhere, import: portable ? { name, transport, target } : null, signIn: connected ? null : /auth/i.test(full) ? t('account.steps.sign-in') : t('mcp.reconnect'), signInAccent: /auth/i.test(full),
+      connected, auth, source: mcpSource(name), removable: own, access: !isFrugalServer(name), delegable: own, accountIds, everywhere, import: portable ? { name, transport, target } : null, signIn: connected ? null : /auth/i.test(full) ? t('account.steps.sign-in') : t('mcp.reconnect'), signInAccent: /auth/i.test(full),
       signInOn: failingAccounts.length ? failingAccounts : accounts };
   });
   const listed = new Set([...rows.map((row) => row.name), ...deckServers.map(([name]) => name), ...moved]);
   const gone = new Set((result.removed ?? []).map((entry) => entry.name));
-  for (const name of new Set([...global, ...on, ...off])) if (!listed.has(name) && !gone.has(name)) rows.push({ name, status: t('mcp.status.not-listed'), checked: checked(name), connected: true, access: !name.startsWith('plugin:frugal:') });
+  for (const name of new Set([...global, ...on, ...off])) if (!listed.has(name) && !gone.has(name)) rows.push({ name, status: t('mcp.status.not-listed'), checked: checked(name), connected: true, access: !isFrugalServer(name) });
   const fromPlugin = (row) => row.name.startsWith('plugin:');
   if (mcpScope.global) {
     const count = settingsTab('extensions', 'mcp').querySelector('.n');
@@ -14105,7 +14106,7 @@ let pluginsVisit = 0;
 
 function drawPlugins(result, states = result.states) {
   pluginsShown = result;
-  // Frugal comes first and cannot be turned off; the rest take Active, Auto or Off.
+  // Frugale comes first and cannot be turned off; the rest take Active, Auto or Off.
   const shown = [...(result.frugal ? [{ ...result.frugal, locked: true }] : []), ...result.plugins];
   settingsTab('extensions', 'plugins').querySelector('.n').textContent = shown.length;
   settingsTab('extensions', 'plugins').querySelector('.n').hidden = false;
@@ -14815,7 +14816,7 @@ extSelect.onchange = () => {
 
 const extMcpScope = ({ type, name, folder }) => ({ [type]: name, folder });
 
-// The servers a scope can show: everything the accounts and the Deck list, less Frugal's own, the removed and the connectors moved to the Deck.
+// The servers a scope can show: everything the accounts and the Deck list, less Frugale's own, the removed and the connectors moved to the Deck.
 function extMcpData(scope, result) {
   const param = extMcpScope(scope);
   const deckServers = result.deck ?? {};
@@ -14826,7 +14827,7 @@ function extMcpData(scope, result) {
     ...listed.map(({ name }) => name),
     ...Object.keys(deckServers),
     ...[...(result.global ?? []), ...(result.on ?? []), ...(result.off ?? [])].filter((name) => !gone.has(name)),
-  ])].filter((name) => !name.startsWith('plugin:frugal:'));
+  ])].filter((name) => !isFrugalServer(name));
   const global = new Set(result.global ?? []);
   const hint = (name) => {
     const config = deckServers[name];
@@ -15919,7 +15920,7 @@ function drawTopBar() {
 function drawTopBarSettings() {
   for (const name of ['new', 'notices', 'update']) $(`settings-topbar-${name}`).checked = topBarOn(name);
 }
-// Sign-in notices is the plugin's notices.global setting, saved with the other Frugal rows.
+// Sign-in notices is the plugin's notices.global setting, saved with the other Frugale rows.
 for (const name of ['new', 'update']) {
   $(`settings-topbar-${name}`).onchange = (event) => {
     localStorage.setItem(`topBar.${name}`, event.target.checked);
@@ -16134,7 +16135,7 @@ function showUpdateRow(list, row) {
 if (getComputedStyle(document.documentElement).colorScheme === 'light') $('seal-img').src = 'brand/powered-by-light.svg';
 $('seal').onclick = () => deck.openLink('https://inkanode.com');
 
-// The Deck checks GitHub releases and this exe's build folder. Frugal checks the source Claude Code records.
+// The Deck checks GitHub releases and this exe's build folder. Frugale checks the source Claude Code records.
 let updatesRevision = 0;
 async function loadUpdates(force = false, button = null) {
   const deckList = $('update-deck-list');
@@ -16161,7 +16162,7 @@ async function loadUpdates(force = false, button = null) {
     return;
   }
   const { version, local, remote, error, buildFolder, frugal, frugalSource, frugalLatest, folder, frugalFolder, checkedAge } = found;
-  const releases = 'https://github.com/frugal-hq/deck/releases';
+  const releases = 'https://github.com/Frugale/deck/releases';
   // A local build always shows, as it is the newest thing on a computer that builds the Deck; everyone else has no build folder and gets GitHub releases.
   const sourceToInstall = local?.path ?? remote?.url;
   const failed = !local && error != null && !remote;
@@ -16177,7 +16178,7 @@ async function loadUpdates(force = false, button = null) {
   }
   deckRow.controls.append(updateMenu(t('update.deck.label'), (button) => [
     ...(buildFolder ? [{ label: t('recordings.reveal'), tip: buildFolder, run: () => deck.openLink(buildFolder) }] : folder ? [{ label: t('recordings.reveal'), run: () => deck.openLink(folder) }] : []),
-    { label: t('settings.updates.menu.github'), run: () => deck.openLink('https://github.com/frugal-hq/deck') },
+    { label: t('settings.updates.menu.github'), run: () => deck.openLink('https://github.com/Frugale/deck') },
     { label: t('settings.updates.menu.history'), run: () => deck.openLink(releases) },
     { label: t('settings.updates.menu.copy-version'), run: () => navigator.clipboard.writeText(version).then(
       () => { $('update-status').textContent = t('settings.debug.copied'); },
@@ -16204,7 +16205,7 @@ async function loadUpdates(force = false, button = null) {
   const sourceTip = [fromFolder ? t('update.source.plugin-github-tip') : t('update.source.folder-tip'), t('update.source.label', { kind }), source].filter(Boolean).join('\n');
   plugin.controls.append(updateButton(t('update.check-now'), (button) => loadUpdates(true, button)), updateMenu(t('update.plugin.label'), (button) => [
     ...(frugalFolder ? [{ label: t('recordings.reveal'), run: () => deck.openLink(frugalFolder) }] : []),
-    { label: t('settings.updates.menu.github'), run: () => deck.openLink(`https://github.com/${frugalSource?.repo ?? 'frugal-hq/frugal'}`) },
+    { label: t('settings.updates.menu.github'), run: () => deck.openLink(`https://github.com/${frugalSource?.repo ?? 'Frugale/frugale'}`) },
     ...(frugal ? [{ label: t('setup.reinstall.action'), run: () => reinstallFrugal(button) }] : []),
     { separator: true },
     { label: fromFolder ? t('update.source.use-github') : t('update.source.use-folder'), tip: sourceTip, run: () => setFrugalSource(fromFolder, button) },

@@ -39,7 +39,7 @@ export function ownerMoves(items, from, to, home) {
 const basename = (path) => cleanPath(path ?? '').split('/').filter(Boolean).pop()?.toLowerCase() ?? '';
 
 // busy_chats[].account is a frugal account id, or the name of a Claude config folder like .claude-claude-5x.
-// Frugal's "main" is the account whose config folder is ~/.claude, whatever Deck calls it.
+// Frugale's "main" is the account whose config folder is ~/.claude, whatever Deck calls it.
 export function deckAccount(accounts, value) {
   const list = accounts ?? [];
   const wanted = String(value ?? '').toLowerCase();

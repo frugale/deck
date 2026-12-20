@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
 <link rel="icon" href="data:,">
-<title>Frugal Deck</title>
+<title>Frugale Deck</title>
 <link rel="stylesheet" href="../../node_modules/@xterm/xterm/css/xterm.css">
 <link rel="stylesheet" href="./app.css">
 </head>
@@ -127,7 +127,7 @@
 </svg>
 <div class="app">
 <header class="bar" data-tauri-drag-region>
-  <span class="brand" data-tauri-drag-region><svg class="icon" aria-hidden="true"><use href="#i-logo"/></svg>Frugal Deck</span>
+  <span class="brand" data-tauri-drag-region><svg class="icon" aria-hidden="true"><use href="#i-logo"/></svg>Frugale Deck</span>
   <nav id="tabs" class="tabs" data-tauri-drag-region aria-label="Open chats" data-i18n-aria-label="bar.tabs.label"></nav>
   <div class="bar__end">
     <button id="split-view" class="btn btn--icon" type="button" aria-label="Split view" aria-haspopup="menu" aria-expanded="false" data-tip="Split view" data-kbd="Ctrl+\" data-i18n-aria-label="split.button.label" data-i18n-tip="split.button.label"><svg class="icon" aria-hidden="true"><use href="#i-layout-cols"/></svg></button>
@@ -142,7 +142,7 @@
     <span class="winctl" role="group" aria-label="Window" data-i18n-aria-label="bar.window.label">
       <button type="button" data-window-action="minimize" aria-label="Minimize" data-tip="Minimize the window" data-i18n-aria-label="bar.minimize.label" data-i18n-tip="bar.minimize.tip"><svg class="icon" aria-hidden="true"><use href="#i-window-minimize"/></svg></button>
       <button id="window-maximize" type="button" data-window-action="maximize" aria-label="Maximize" data-tip="Maximize the window"><svg class="icon" aria-hidden="true"><use href="#i-window-maximize"/></svg></button>
-      <button type="button" data-window-action="close" aria-label="Close" data-tip="Close Frugal Deck" data-i18n-aria-label="common.close" data-i18n-tip="bar.close.tip"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      <button type="button" data-window-action="close" aria-label="Close" data-tip="Close Frugale Deck" data-i18n-aria-label="common.close" data-i18n-tip="bar.close.tip"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
     </span>
   </div>
 </header>
@@ -162,7 +162,7 @@
   <div id="term-area" class="stage__term">
   <section id="empty" class="empty">
     <h1 data-i18n="empty.title">Start a chat</h1>
-    <p data-i18n="empty.text">New chats open in Frugal Deck/Sessions in your home folder. Choose a folder to work on a project.</p>
+    <p data-i18n="empty.text">New chats open in Frugale Deck/Sessions in your home folder. Choose a folder to work on a project.</p>
     <div class="empty__actions">
       <button id="start" class="btn btn--accent" type="button" data-tip="Start a new chat in the default folder" data-i18n-tip="empty.start.tip" data-i18n="empty.start.label"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>New chat</button>
       <button id="pick" class="btn" type="button" data-tip="Choose a folder and start a chat there" data-i18n-tip="empty.pick.tip" data-i18n="empty.pick.label"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>Choose folder…</button>
@@ -278,7 +278,7 @@
 </div>
 <div id="notices" class="notices" popover="auto" role="dialog" aria-labelledby="notices-title">
   <h3 id="notices-title" data-i18n="notices.title">Accounts signed out</h3>
-  <p class="notices__sub" data-i18n="notices.sub">Frugal sends them no work until you sign in again.</p>
+  <p class="notices__sub" data-i18n="notices.sub">Frugale sends them no work until you sign in again.</p>
   <p id="notices-status" class="notices__status" role="status" hidden></p>
   <div id="notices-list" class="notices__list"></div>
 </div>
@@ -448,7 +448,7 @@
 </dialog>
 <dialog id="limits-dialog" class="mdl" closedby="any" aria-labelledby="limits-title" aria-describedby="limits-text">
   <form id="limits-form" method="dialog">
-    <div class="mdl__head"><div><h2 id="limits-title" class="dialog__title"></h2><p id="limits-text" data-i18n="account.limits.hint">Frugal stops delegating to this account when its usage reaches a limit.</p></div><button class="btn btn--icon btn--ghost mdl__close" type="button" aria-label="Close" data-tip="Close" data-i18n-aria-label="common.close" data-i18n-tip="common.close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <div class="mdl__head"><div><h2 id="limits-title" class="dialog__title"></h2><p id="limits-text" data-i18n="account.limits.hint">Frugale stops delegating to this account when its usage reaches a limit.</p></div><button class="btn btn--icon btn--ghost mdl__close" type="button" aria-label="Close" data-tip="Close" data-i18n-aria-label="common.close" data-i18n-tip="common.close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
     <div id="limits-caps" class="limits__caps"></div>
     <p id="limits-error" class="sort__status" data-failed="true" role="alert"></p>
     <div class="mdl__foot">
@@ -459,7 +459,7 @@
 </dialog>
 <dialog id="spend-dialog" class="mdl" closedby="any" aria-labelledby="spend-title" aria-describedby="spend-text">
   <form id="spend-form" method="dialog">
-    <div class="mdl__head"><div><h2 id="spend-title" class="dialog__title"></h2><p id="spend-text" data-i18n="account.spend.hint">Frugal stops delegating to this account when its spend reaches the limit.</p></div><button class="btn btn--icon btn--ghost mdl__close" type="button" aria-label="Close" data-tip="Close" data-i18n-aria-label="common.close" data-i18n-tip="common.close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <div class="mdl__head"><div><h2 id="spend-title" class="dialog__title"></h2><p id="spend-text" data-i18n="account.spend.hint">Frugale stops delegating to this account when its spend reaches the limit.</p></div><button class="btn btn--icon btn--ghost mdl__close" type="button" aria-label="Close" data-tip="Close" data-i18n-aria-label="common.close" data-i18n-tip="common.close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
     <div class="organize__pair">
       <label class="organize__field" data-i18n="account.spend.amount-required">Spend limit (USD)<input id="spend-amount" type="number" min="0" step="0.01" inputmode="decimal" autocomplete="off" required></label>
       <label class="organize__field" data-i18n="account.spend.period.label">Period<select id="spend-period"><option value="day" data-i18n="account.spend.period.day">Daily</option><option value="week" data-i18n="account.spend.period.week">Weekly</option><option value="month" selected data-i18n="account.spend.period.month">Monthly</option><option value="quarter" data-i18n="account.spend.period.quarter">Quarterly</option><option value="year" data-i18n="account.spend.period.year">Yearly</option></select></label>
@@ -570,7 +570,7 @@
           <button class="tab tab--sub" type="button" data-section="chats" data-sub="handoff"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-handoff"/></svg><span class="tab__t" data-i18n="settings.handoff.title">Handoff</span></button>
           <button class="tab tab--sub" type="button" data-section="chats" data-sub="summaries"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-summary"/></svg><span class="tab__t" data-i18n="settings.summaries.title">Summaries</span></button>
           <button class="tab tab--sub" type="button" data-section="chats" data-sub="details"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-info"/></svg><span class="tab__t" data-i18n="settings.chats.details.title">Chat details</span></button>
-          <button class="tab tab--sub" type="button" data-section="chats" data-sub="frugal"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-frugal"/></svg><span class="tab__t" data-i18n="settings.frugal.title">Frugal</span></button>
+          <button class="tab tab--sub" type="button" data-section="chats" data-sub="frugal"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-frugal"/></svg><span class="tab__t" data-i18n="settings.frugal.title">Frugale</span></button>
         </div>
         <button class="tab" type="button" data-section="projects" aria-expanded="false" aria-controls="sub-projects"><svg class="icon" aria-hidden="true"><use href="#i-projects"/></svg><span class="tab__t" data-i18n="projects.title">Projects</span><svg class="icon icon--sm tab__chev" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
         <div class="nav__subs" id="sub-projects" hidden>
@@ -633,7 +633,7 @@
           <div class="group" data-group="general"><h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-power"/></svg></span><span data-i18n="settings.startup.title">Startup and closing</span></h3><div class="group__rows"><div class="row" data-tip="Changes the language of menus, buttons and messages" data-i18n-tip="settings.general.language.tip"><div class="row__text"><label class="row__label" for="settings-language" data-i18n="settings.general.language.label">Language</label><p class="row__hint" data-i18n="settings.general.language.hint">Deck reloads to apply it.</p></div><div class="row__ctl"><select id="settings-language"><button><selectedcontent></selectedcontent></button></select></div></div>
         <div class="row" data-tip="Saves the chats you leave open, so closing the Deck does not lose your place" data-i18n-tip="settings.general.reopen.tip"><div class="row__text"><label class="row__label" for="settings-reopen" data-i18n="settings.general.reopen.label">Reopen chats on start</label><p class="row__hint" data-i18n="settings.general.reopen.hint">Chats with at least one message reopen where they were.</p></div><div class="row__ctl"><input id="settings-reopen" class="switch" type="checkbox" role="switch"></div></div>
         <div class="row" data-tip="Closing a chat while Claude works stops the turn in the middle" data-i18n-tip="settings.general.confirm-close.tip"><div class="row__text"><label class="row__label" for="settings-confirm-close" data-i18n="settings.general.confirm-close.label">Ask before closing a running chat</label><p class="row__hint" data-i18n="settings.general.confirm-close.hint">Asks when Claude is still working in the chat.</p></div><div class="row__ctl"><input id="settings-confirm-close" class="switch" type="checkbox" role="switch"></div></div>
-        <div class="row"><div class="row__text"><span class="row__label" data-i18n="settings.general.external.label">Sessions started outside Frugal Deck</span><p class="row__hint" data-i18n="settings.general.external.hint">Claude Code CLI and Claude Desktop sessions in your accounts folders. Chats you open here are added on their own.</p></div><div class="row__ctl"><span id="settings-external-count" class="status"></span><button id="settings-import-external" class="btn" type="button" data-i18n="settings.general.external.import">Import</button></div><p id="import-status" class="sort__status" role="status" hidden></p></div>
+        <div class="row"><div class="row__text"><span class="row__label" data-i18n="settings.general.external.label">Sessions started outside Frugale Deck</span><p class="row__hint" data-i18n="settings.general.external.hint">Claude Code CLI and Claude Desktop sessions in your accounts folders. Chats you open here are added on their own.</p></div><div class="row__ctl"><span id="settings-external-count" class="status"></span><button id="settings-import-external" class="btn" type="button" data-i18n="settings.general.external.import">Import</button></div><p id="import-status" class="sort__status" role="status" hidden></p></div>
         <div class="row" data-tip="The chime tells you a chat finished or needs you while you look elsewhere" data-i18n-tip="settings.general.volume.tip"><div class="row__text"><label class="row__label" for="settings-volume" data-i18n="settings.general.volume.label">Notification volume</label><p class="row__hint" data-i18n="settings.general.volume.hint">Plays the notification sound when you let go.</p></div><div class="row__ctl"><input id="settings-volume" type="range" min="0" max="100" step="5"><output id="settings-volume-value" class="status num-out" for="settings-volume"></output></div></div></div></div>
         </div>
         <div class="pv-panel" data-subp="appearance">
@@ -658,7 +658,7 @@
       <section class="section" data-section="chats" aria-label="Chats" data-i18n-aria-label="settings.chats.title" hidden>
         <h2><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-terminal"/></svg></span><span data-i18n="settings.chats.title">Chats</span></h2>
         <div class="pv-panel" data-subp="new">
-          <div class="group" data-group="chats"><h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-plus"/></svg></span><span data-i18n="settings.chats.new">New chats</span></h3><div class="group__rows"><div class="row" data-tip="Frugal keeps replies short and context small, so limits last longer" data-i18n-tip="settings.chats.frugal.tip"><div class="row__text"><label class="row__label" for="settings-frugal" data-i18n="settings.chats.frugal.label">Start new chats with Frugal</label><p class="row__hint" data-i18n="settings.chats.frugal.hint">Needs the Frugal plugin in the account. Applies to chats started after the change.</p></div><div class="row__ctl"><input id="settings-frugal" class="switch" type="checkbox" role="switch"></div></div>
+          <div class="group" data-group="chats"><h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-plus"/></svg></span><span data-i18n="settings.chats.new">New chats</span></h3><div class="group__rows"><div class="row" data-tip="Frugale keeps replies short and context small, so limits last longer" data-i18n-tip="settings.chats.frugal.tip"><div class="row__text"><label class="row__label" for="settings-frugal" data-i18n="settings.chats.frugal.label">Start new chats with Frugale</label><p class="row__hint" data-i18n="settings.chats.frugal.hint">Needs the Frugale plugin in the account. Applies to chats started after the change.</p></div><div class="row__ctl"><input id="settings-frugal" class="switch" type="checkbox" role="switch"></div></div>
         <div class="row" data-tip="Lets you click menus and questions in Claude Code instead of using the keyboard" data-i18n-tip="settings.chats.mouse.tip"><div class="row__text"><label class="row__label" for="settings-mouse" data-i18n="settings.chats.mouse.label">Mouse clicks in chats</label><p class="row__hint" data-i18n="settings.chats.mouse.hint">Uses Claude Code's fullscreen renderer. Applies to chats started after the change.</p></div><div class="row__ctl"><input id="settings-mouse" class="switch" type="checkbox" role="switch"></div><p class="row__warn"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-alert"/></svg><span data-i18n="settings.chats.mouse.warn">May not work as expected. It overrides Claude Code's fallback to the classic renderer after failed starts. Turn it off if chats fail to start, flicker or draw wrong.</span></p></div></div></div>
         </div>
         <div class="pv-panel" data-subp="handoff">
@@ -690,7 +690,7 @@
           <div class="group" data-group="details"><h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-info"/></svg></span><span data-i18n="settings.chats.details.title">Chat details</span></h3><div class="group__rows"><div class="row"><div class="row__text"><label class="row__label" for="settings-details-refresh" data-i18n="settings.chats.details.refresh.label">Refresh chat details</label><p class="row__hint" data-i18n="settings.chats.details.refresh.hint">Less often uses fewer resources.</p></div><div class="row__ctl"><select id="settings-details-refresh"><button><selectedcontent></selectedcontent></button><option value="live" data-i18n="settings.chats.details.live">Live</option><option value="2" data-i18n="settings.chats.details.2">Every 2 s</option><option value="5" data-i18n="settings.chats.details.5">Every 5 s</option><option value="10" data-i18n="settings.chats.details.10">Every 10 s</option><option value="30" data-i18n="settings.chats.details.30">Every 30 s</option></select></div></div><div class="row" role="group" aria-labelledby="settings-split-details-title"><div class="row__text"><span id="settings-split-details-title" class="row__label" data-i18n="settings.chats.details.split.label">Chat details in split view</span><p class="row__hint" data-i18n="settings.chats.details.split.hint">Follows focus: one panel on the right shows the chat you are working in. Per pane: each pane keeps its own details, in a drawer when the pane is narrow.</p></div><div class="row__ctl"><div class="seg" role="radiogroup" aria-labelledby="settings-split-details-title"><label><input type="radio" name="split-details" value="focus"><span data-i18n="settings.chats.details.split.focus">Follows focus</span></label><label><input type="radio" name="split-details" value="pane"><span data-i18n="settings.chats.details.split.pane">Per pane</span></label></div></div></div></div></div>
         </div>
         <div class="pv-panel" data-subp="frugal">
-          <div class="group" data-group="frugal"><h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-frugal"/></svg></span><span data-i18n="settings.frugal.title">Frugal</span></h3><div class="group__rows"></div></div>
+          <div class="group" data-group="frugal"><h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-frugal"/></svg></span><span data-i18n="settings.frugal.title">Frugale</span></h3><div class="group__rows"></div></div>
         </div>
       </section>
             <section class="section" data-section="projects" aria-label="Projects" data-i18n-aria-label="projects.title" hidden>
@@ -753,7 +753,7 @@
           <div class="group" data-group="recorder"><h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-rec"/></svg></span><span data-i18n="settings.recorder.title">Deck Rec</span></h3><div class="group__rows"><div class="row" data-tip="Adds a record button to the toolbar" data-i18n-tip="settings.recorder.enable.tip"><div class="row__text"><label class="row__label" for="settings-recorder" data-i18n="settings.recorder.enable.label">Screen recorder</label><p class="row__hint" data-i18n="settings.recorder.enable.hint">Records a screen, a window or an area with sound.</p></div><div class="row__ctl"><input id="settings-recorder" class="switch" type="checkbox" role="switch"></div></div>
         <div class="row"><div class="row__text"><label class="row__label" for="settings-recorder-bar" data-i18n="settings.tools.bar">Shortcut next to the chat</label></div><div class="row__ctl"><input id="settings-recorder-bar" class="switch" type="checkbox" role="switch"></div></div>
         <div class="row"><div class="row__text"><span class="row__label" data-i18n="settings.recorder.shortcut">Shortcut</span></div><div class="row__ctl"><button class="keys" type="button" id="settings-recorder-keys"><kbd data-sc="rec"></kbd><svg class="icon icon--sm" aria-hidden="true"><use href="#i-pen"/></svg></button></div></div>
-        <div class="row"><div class="row__text"><span class="row__label" data-i18n="settings.recorder.folder">Folder</span><p class="path">Videos\Frugal Deck</p></div><div class="row__ctl"><button id="settings-recordings" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span data-i18n="settings.recorder.open">Open recordings</span></button></div></div></div></div>
+        <div class="row"><div class="row__text"><span class="row__label" data-i18n="settings.recorder.folder">Folder</span><p class="path">Videos\Frugale Deck</p></div><div class="row__ctl"><button id="settings-recordings" class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span data-i18n="settings.recorder.open">Open recordings</span></button></div></div></div></div>
         </div>
         <div class="pv-panel" data-subp="snap">
           <div class="group" data-group="snap"><h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-snap"/></svg></span><span data-i18n="settings.snap.title">Deck Snap</span></h3><div class="group__rows"><div class="row" data-tip="Adds a screenshot button to the toolbar" data-i18n-tip="settings.snap.enable.tip"><div class="row__text"><label class="row__label" for="settings-snap" data-i18n="settings.snap.enable.label">Screenshot tool</label><p class="row__hint" data-i18n="settings.snap.enable.hint">Captures a region, a window or a screen as an image, and reads the text in it.</p></div><div class="row__ctl"><input id="settings-snap" class="switch" type="checkbox" role="switch"></div></div>
@@ -814,7 +814,7 @@
           <h3 id="settings-training-title" class="group__title" data-i18n="settings.accounts.training.title">Model training</h3>
           <div class="group__rows">
             <div class="row" data-tip="Free plans and free models may pay for themselves with your data" data-i18n-tip="settings.accounts.training.tip">
-              <div class="row__text"><label class="row__label" for="settings-training" data-i18n="settings.accounts.training.label">Training</label><p class="row__hint" data-i18n="settings.accounts.training.hint">Frugal skips accounts whose provider trains on their traffic unless you allow it here.</p></div>
+              <div class="row__text"><label class="row__label" for="settings-training" data-i18n="settings.accounts.training.label">Training</label><p class="row__hint" data-i18n="settings.accounts.training.hint">Frugale skips accounts whose provider trains on their traffic unless you allow it here.</p></div>
               <div class="row__ctl"><select id="settings-training" disabled><button><selectedcontent></selectedcontent></button><option value="off"><span class="opt"><span data-i18n="settings.accounts.training.off">Don't allow</span><small data-i18n="settings.accounts.training.off.hint">Those accounts stay blocked</small></span></option><option value="all"><span class="opt"><span data-i18n="settings.accounts.training.all">Allow on all models</span></span></option><option value="some"><span class="opt"><span data-i18n="settings.accounts.training.some">Allow only on selected</span></span></option></select></div>
               <p id="settings-training-warn" class="row__warn row__warn--danger" hidden><svg class="icon icon--sm" aria-hidden="true"><use href="#i-alert"/></svg><span data-i18n="settings.accounts.training.warn">These providers may use the prompts, code and files sent to these accounts to train their models. Do not allow it for private or client code.</span></p>
               <p id="settings-training-state" class="row__hint" hidden><svg class="icon icon--sm" aria-hidden="true"><use href="#i-alert"/></svg><span role="status"></span><button class="btn btn--ghost" type="button" hidden data-i18n="common.retry">Retry</button></p>
@@ -1031,7 +1031,7 @@
               <div class="row__text"><p class="row__hint" data-i18n="config.hint">Plugins, MCP servers, scopes, accounts and preferences. Unencrypted exports never include sign-ins or keys.</p></div>
               <div class="row__ctl">
                 <button class="btn" type="button" id="config-open-export" data-tip="Save a copy of your configuration as a ZIP" data-i18n-tip="config.export.tip" data-i18n="config.export.open">Export config…</button>
-                <button class="btn" type="button" id="config-open-import" data-tip="Choose a Frugal Deck configuration ZIP" data-i18n-tip="config.import.tip" data-i18n="config.import.open">Import config…</button>
+                <button class="btn" type="button" id="config-open-import" data-tip="Choose a Frugale Deck configuration ZIP" data-i18n-tip="config.import.tip" data-i18n="config.import.open">Import config…</button>
               </div>
               <div id="config-picker-error" class="row__warn row__warn--danger" hidden>
                 <svg class="icon icon--sm" aria-hidden="true"><use href="#i-alert"/></svg><span id="config-picker-message" role="alert"></span>
@@ -1109,7 +1109,7 @@
         <div class="pv-panel" data-subp="log">
           <div class="group" data-group="debug">
           <h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-log"/></svg></span><span data-i18n="settings.debug.console.label">Debug log</span></h3><div class="group__rows">
-          <div class="row" data-tip="Shows what the Deck did when something fails, like a handoff that never started" data-i18n-tip="settings.debug.record.tip"><div class="row__text"><label class="row__label" for="settings-debug" data-i18n="settings.debug.record.label">Record a debug log</label><p class="row__hint" data-i18n="settings.debug.record.hint">Records chat starts and exits, handoffs, calls between the window and the Deck, events, clicks and errors. Also saved to ~/.frugal-deck/debug.log, so it survives a restart. Times are UTC.</p></div><div class="row__ctl"><input id="settings-debug" class="switch" type="checkbox" role="switch"></div><p class="row__warn"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-alert"/></svg><span data-i18n="settings.debug.record.warn">Uses some extra CPU and disk while on. The log holds folder paths and the start of prompts; it stays on this computer.</span></p></div>
+          <div class="row" data-tip="Shows what the Deck did when something fails, like a handoff that never started" data-i18n-tip="settings.debug.record.tip"><div class="row__text"><label class="row__label" for="settings-debug" data-i18n="settings.debug.record.label">Record a debug log</label><p class="row__hint" data-i18n="settings.debug.record.hint">Records chat starts and exits, handoffs, calls between the window and the Deck, events, clicks and errors. Also saved to ~/.frugale-deck/debug.log, so it survives a restart. Times are UTC.</p></div><div class="row__ctl"><input id="settings-debug" class="switch" type="checkbox" role="switch"></div><p class="row__warn"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-alert"/></svg><span data-i18n="settings.debug.record.warn">Uses some extra CPU and disk while on. The log holds folder paths and the start of prompts; it stays on this computer.</span></p></div>
           <div class="area">
             <pre id="debug-console" class="console" role="log" tabindex="0" aria-label="Debug log" data-i18n-aria-label="settings.debug.console.label"></pre>
             <div class="area__foot">
@@ -1164,8 +1164,8 @@
     <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="config.ui">UI preferences</span></li>
     <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="config.mcp">MCP servers</span></li>
     <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="config.plugin-list">Plugins list</span></li>
-    <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span><span data-i18n="config.frugal-accounts">Frugal accounts list</span> <small id="config-no-keys" data-i18n="config.no-keys">(without keys)</small></span></li>
-    <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="config.preferences">Frugal preferences</span></li>
+    <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span><span data-i18n="config.frugal-accounts">Frugale accounts list</span> <small id="config-no-keys" data-i18n="config.no-keys">(without keys)</small></span></li>
+    <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="config.preferences">Frugale preferences</span></li>
     <li data-config-sensitive hidden><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="config.sessions">Chat sessions</span></li>
     <li data-config-sensitive hidden><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="config.sign-ins">Account sign-ins</span></li>
     <li data-config-sensitive hidden><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="config.keys">API keys and MCP tokens</span></li>
@@ -1182,7 +1182,7 @@
     <p class="config-note" id="config-password-hint" data-i18n="config.password-hint">For a stronger password, use a long, unique passphrase.</p>
     <p class="config-error" id="config-password-mismatch" role="alert" hidden data-i18n="config.password-mismatch">Passwords do not match.</p>
   </div>
-  <p class="config-note" data-i18n="config.compatibility">Works with Frugal Deck and Frugal Web.</p>
+  <p class="config-note" data-i18n="config.compatibility">Works with Frugale Deck and Frugale Web.</p>
   <p class="config-error" id="config-export-error" role="alert" hidden></p>
   <footer class="mdl__foot">
     <button class="btn btn--ghost" type="button" data-config-close autofocus data-i18n="common.cancel">Cancel</button>
@@ -1314,7 +1314,7 @@
     <fieldset class="access__group">
       <legend class="access__legend" data-i18n="mcp.access.chats.legend">In chats</legend>
       <label class="access__choice"><input type="radio" name="mcp-access-mode" value="checked"><span data-i18n="mcp.access.checked.label">As checked<small data-i18n="mcp.access.checked.hint">On where its box is checked.</small></span></label>
-      <label class="access__choice"><input type="radio" name="mcp-access-mode" value="auto"><span data-i18n="mcp.access.auto.label">Auto<small data-i18n="mcp.access.auto.hint">Frugal picks it per folder when a new chat starts.</small></span></label>
+      <label class="access__choice"><input type="radio" name="mcp-access-mode" value="auto"><span data-i18n="mcp.access.auto.label">Auto<small data-i18n="mcp.access.auto.hint">Frugale picks it per folder when a new chat starts.</small></span></label>
       <label class="access__choice"><input type="radio" name="mcp-access-mode" value="delegates"><span data-i18n="mcp.access.delegates.label">Delegates only<small data-i18n="mcp.access.delegates.hint">Not loaded in chats. Delegated tasks still get it.</small></span></label>
     </fieldset>
     <fieldset id="mcp-access-kinds" class="access__group">
@@ -1330,7 +1330,7 @@
   </form>
 </dialog>
 <dialog id="clean-dialog" class="mdl clean" closedby="any" aria-labelledby="clean-title" aria-describedby="clean-hint">
-  <div class="mdl__head"><div><h2 id="clean-title" class="dialog__title" data-i18n="clean.title">Import and clean</h2><p id="clean-hint" data-i18n="clean.hint">Frugal Deck keeps one copy of each plugin and MCP server and shares it with every Claude account. Pick what to import, keep or remove. Everything changed is backed up first, except old plugin copies: Claude Code downloads them again if needed. Chats started or restarted afterward pick up the changes.</p></div><button class="btn btn--icon btn--ghost" type="button" id="clean-close" aria-label="Close" data-tip="Close" data-i18n-aria-label="common.close" data-i18n-tip="common.close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <div class="mdl__head"><div><h2 id="clean-title" class="dialog__title" data-i18n="clean.title">Import and clean</h2><p id="clean-hint" data-i18n="clean.hint">Frugale Deck keeps one copy of each plugin and MCP server and shares it with every Claude account. Pick what to import, keep or remove. Everything changed is backed up first, except old plugin copies: Claude Code downloads them again if needed. Chats started or restarted afterward pick up the changes.</p></div><button class="btn btn--icon btn--ghost" type="button" id="clean-close" aria-label="Close" data-tip="Close" data-i18n-aria-label="common.close" data-i18n-tip="common.close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
   <div class="clean__body">
           <div id="clean-busy" class="clean__busy" hidden>
             <p id="clean-step" class="settings__hint"></p>
@@ -1393,7 +1393,7 @@
 <dialog id="trust-dialog" class="mdl" closedby="any" aria-labelledby="trust-title" aria-describedby="trust-warning">
   <form method="dialog">
     <div class="mdl__head"><div><h2 id="trust-title" class="dialog__title" data-i18n="dialog.trust.title">Always trust folders?</h2></div><button class="btn btn--icon btn--ghost mdl__close" type="button" aria-label="Close" data-tip="Close" data-i18n-aria-label="common.close" data-i18n-tip="common.close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
-    <p id="trust-warning" class="mdl__warn" role="note" data-i18n="dialog.trust.warning">Frugal Deck will accept Claude Code's trust check for you in every folder you open here. Claude Code will be able to read, edit, and execute files there, and a folder's own settings and hooks can run commands as soon as the chat starts. A folder you downloaded or did not write could harm your computer or expose your files and credentials.</p>
+    <p id="trust-warning" class="mdl__warn" role="note" data-i18n="dialog.trust.warning">Frugale Deck will accept Claude Code's trust check for you in every folder you open here. Claude Code will be able to read, edit, and execute files there, and a folder's own settings and hooks can run commands as soon as the chat starts. A folder you downloaded or did not write could harm your computer or expose your files and credentials.</p>
     <div class="mdl__foot">
       <button class="btn btn--ghost" type="submit" value="cancel" autofocus data-tip="Keep asking for each folder" data-i18n-tip="dialog.trust.cancel.tip" data-i18n="common.cancel">Cancel</button>
       <button class="btn btn--danger" type="submit" value="trust" data-tip="Skip the trust check in every folder" data-i18n-tip="dialog.trust.confirm.tip" data-i18n="dialog.trust.confirm.label">Always trust</button>

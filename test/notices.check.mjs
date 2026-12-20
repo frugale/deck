@@ -18,7 +18,7 @@ assert.deepEqual(loginNotices(null), []);
 assert.deepEqual(loginNotices({ error: 'x' }), []);
 assert.deepEqual(loginNotices([null, 3, { name: 'no id' }, { id: '' }]), []);
 
-assert.equal(loginPrompt('claude-mike'), '/frugal:accounts login claude-mike\r');
+assert.equal(loginPrompt('claude-mike'), '/frugale:accounts login claude-mike\r');
 assert.equal(loginPrompt('a b'), null);
 assert.equal(loginPrompt('x\r/rm'), null);
 console.log('notices ok');

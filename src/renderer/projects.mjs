@@ -1,6 +1,6 @@
 import { groupChats } from './chats.mjs';
 
-export const PROJECT_ROOT = '~/Frugal Deck/Projects';
+export const PROJECT_ROOT = '~/Frugale Deck/Projects';
 
 export const ownerKey = (kind, name) => kind + ':' + name.trim().toLowerCase();
 const invalidName = /[/\\:*?"<>|\x00-\x1f]|^\.\.?$/;
