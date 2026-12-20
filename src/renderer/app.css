@@ -2090,6 +2090,25 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 .mdl select:disabled { opacity: 0.6; cursor: not-allowed; }
 
 #settings-dialog .config-row .row__ctl { flex-wrap: wrap; }
+/* Chat details at Basic: no commands, monitors, processes or elapsed time */
+#info-panel[data-detail="basic"] :is(#info-monitors, #info-commands, #info-procs, dd:has(#info-elapsed), dt:has(+ dd #info-elapsed)) { display: none; }
+/* Projects > More options: large group suggestions (settings.html preview) */
+#settings-dialog .group__title .group__tools { display: flex; align-items: center; gap: var(--space-xs); margin-inline-start: auto; }
+#settings-dialog .mlabel { display: inline-flex; align-items: center; gap: var(--space-xs); }
+#settings-dialog .mlabel .icon { color: var(--color-muted); }
+#settings-dialog .dim { transition: opacity var(--dur-short) var(--ease-out); }
+#settings-dialog .dim.is-off { opacity: var(--opacity-disabled); }
+.pickrow, .plist .row { cursor: pointer; }
+.pickrow .row__label { transition: color var(--dur-short) var(--ease-out); }
+.pickrow:not(:has(:checked)) .row__label { color: var(--color-ink-2); }
+#settings-dialog .row.is-leaving { opacity: 0; translate: var(--nudge) 0; transition: opacity var(--dur-short) var(--ease-out), translate var(--dur-short) var(--ease-out); }
+.nosuggest__q { border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-pill); background: var(--color-paper-3); box-shadow: var(--shadow-inset); }
+.nosuggest__q:hover { border-color: var(--color-rule-2); }
+.nosuggest__q:focus-within { border-color: var(--color-accent); box-shadow: var(--shadow-ring); }
+.nosuggest__opts { max-block-size: 18rem; margin: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--color-control) transparent; }
+.nosuggest__opts:empty { display: none; }
+.nosuggest__opts .row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); min-height: var(--size-row); }
+.nosuggest__aside { margin-inline-end: auto; }
 #settings-dialog .config-row .row__hint { max-width: 56ch; }
 #settings-dialog .config-row .row__warn { align-items: center; }
 #settings-dialog .config-row .row__warn .icon { flex: none; margin: 0; }

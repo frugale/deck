@@ -5176,8 +5176,15 @@ function showEarlier(chat, snapshot = '') {
     now.before(finished);
     earlier.next -= 1;
   }
-  loadEarlier(chat);
+  // Only the latest (Settings > Chats > Sidebar): the earlier sessions wait for a click. A handoff's history still loads.
+  const count = earlier.next + 1;
+  if (!snapshot && count > 0 && groupClickOpens() === 'latest') {
+    earlierStatus(earlier, tp('earlier.not-loaded', count), () => loadEarlier(chat), tp('earlier.load', count));
+  } else loadEarlier(chat);
 }
+const groupClickOpens = () => (localStorage.getItem('groupClickOpens') === 'latest' ? 'latest' : 'all');
+// Chat details: Basic or Full, for every chat.
+const detailsLevel = () => (localStorage.getItem('detailsLevel') === 'basic' ? 'basic' : 'full');
 
 // The terminal's text as the chat left it, without the cursor: wrapped lines joined again, blank lines at the end dropped.
 function terminalSnapshot(chat) {
@@ -5414,13 +5421,13 @@ function wireCite(chat, panel) {
   });
 }
 
-function earlierStatus(earlier, text, retry) {
+function earlierStatus(earlier, text, retry, label = t('common.retry')) {
   earlier.top.replaceChildren();
   earlier.top.hidden = !text;
   if (!text) return;
   earlier.top.append(node('p', 'earlier__note', text));
   if (retry) {
-    const button = node('button', 'btn', t('common.retry'));
+    const button = node('button', 'btn', label);
     button.type = 'button';
     button.onclick = retry;
     earlier.top.append(button);
@@ -9192,7 +9199,7 @@ function sideButton(glyph, label, run, className = 'btn btn--ghost btn--xs btn--
 
 function addNodeActions(summary, kind, name, count) {
   const acts = actsOf(summary);
-  if (kind === 'group' && count >= projectThreshold(localStorage.getItem('projectsLargeGroup'))) {
+  if (kind === 'group' && projectLargeNote(ownerKey(kind, name), count)) {
     acts.before(sideButton('circle-alert', t('projects.large-warning'),
       (button) => withSideProject(kind, name, button, (item) => convertProjectDialog(item, button)), 'btn btn--icon btn--ghost warn-btn'));
   }
@@ -9462,7 +9469,7 @@ function renderSessions(index) {
   queueProjectRefresh();
 
   // Transcripts change every second during a turn; rebuilding only when the list changes keeps focus and scroll.
-  const signature = `${sessionView}\n${index.modelJoins}\n${index.modelWorkspaces}\n${JSON.stringify(index.workspaces ?? {})}\n${JSON.stringify(index.workspaceParents ?? {})}\n${JSON.stringify(index.groupParents ?? {})}\n${JSON.stringify(index.projectMeta ?? {})}\n${projectThreshold(localStorage.getItem('projectsLargeGroup'))}\n${JSON.stringify(index.sidebarIcons ?? {})}\n${index.ambiguous.length}\n${index.sessions.map((s) => `${s.id}\n${s.chatId}\n${s.title}\n${s.cwd}\n${new Date(s.lastAt).toDateString()}\n${s.pinned}\n${s.deck}\n${s.space}\n${s.tags}\n${s.topic}\n${s.userGroup ?? ''}\n${s.noGroup ?? ''}`).join('\n')}`;
+  const signature = `${sessionView}\n${index.modelJoins}\n${index.modelWorkspaces}\n${JSON.stringify(index.workspaces ?? {})}\n${JSON.stringify(index.workspaceParents ?? {})}\n${JSON.stringify(index.groupParents ?? {})}\n${JSON.stringify(index.projectMeta ?? {})}\n${projectThreshold(localStorage.getItem('projectsLargeGroup'))}\n${projectSuggest()}\n${localStorage.getItem('projectsNoSuggest')}\n${JSON.stringify(index.sidebarIcons ?? {})}\n${index.ambiguous.length}\n${index.sessions.map((s) => `${s.id}\n${s.chatId}\n${s.title}\n${s.cwd}\n${new Date(s.lastAt).toDateString()}\n${s.pinned}\n${s.deck}\n${s.space}\n${s.tags}\n${s.topic}\n${s.userGroup ?? ''}\n${s.noGroup ?? ''}`).join('\n')}`;
   if (signature === drawnSignature) {
     updateExternalCount();
     return;
@@ -10498,6 +10505,21 @@ const projectLooseModes = ['root', 'nogroup', 'folder'];
 let projectLoose = localStorage.getItem('projectsLooseItems');
 if (!projectLooseModes.includes(projectLoose)) projectLoose = 'root';
 const projectThreshold = (value) => Math.min(500, Math.max(2, Math.round(Number(value)) || 25));
+// The large group note: on unless turned off in Settings, never for the groups listed there (ids from ownerKey).
+const projectSuggest = () => localStorage.getItem('projectsSuggest') !== 'off';
+function projectNoSuggest() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('projectsNoSuggest'));
+    return new Set(Array.isArray(saved) ? saved.filter((id) => typeof id === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+const projectOverLimit = (id, count) => count >= projectThreshold(localStorage.getItem('projectsLargeGroup')) && !projectNoSuggest().has(id);
+const projectLargeNote = (id, count) => projectSuggest() && projectOverLimit(id, count);
+const projectGroups = () => [...(projectModel?.items.values() ?? [])].filter((item) => item.kind === 'group')
+  .sort((a, b) => a.name.localeCompare(b.name, currentLanguage()));
+const projectConvertMode = () => (localStorage.getItem('projectsConvertMode') === 'split' ? 'split' : 'loose');
 let projectQuery = '';
 let projectSelected = null;
 let projectAnchor = null;
@@ -10714,6 +10736,10 @@ function nodeMenu(item, anchor, x, y) {
       action('projects.rename-folder-menu', 'edit', () => renameProjectFolderDialog(item, anchor), !projectIsOwner(item)),
       action(workspace ? 'projects.convert-group-menu' : 'projects.convert-workspace-menu',
         workspace ? 'topic' : 'workspace', () => convertProjectDialog(item, anchor)));
+    if (!workspace) {
+      const off = projectNoSuggest().has(item.id);
+      items.push(action(off ? 'projects.nosuggest-menu-on' : 'projects.nosuggest-menu-off', 'eye-off', () => setProjectNoSuggest([item], !off)));
+    }
     if (!workspace) items.push(action('projects.merge-menu', 'merge', () => removeProjectDialog(item, anchor, true),
       !projectDestinations([item]).some(([target]) => target.kind === 'group')));
     items.push(action('mcp.title', 'plug', () => {
@@ -10847,7 +10873,7 @@ function projectBranch(key, label, mark, body, item) {
     title.draggable = true;
     title.append(mark, node('span', 'row__t', label));
     row.append(title);
-    if (item.kind === 'group' && item.count >= projectThreshold(localStorage.getItem('projectsLargeGroup'))) {
+    if (item.kind === 'group' && projectLargeNote(item.id, item.count)) {
       row.append(projectIconButton('circle-alert', t('projects.large-warning'),
         (event) => convertProjectDialog(item, event.currentTarget), 'btn btn--icon btn--ghost warn-btn'));
     }
@@ -11109,6 +11135,14 @@ function renderProjectSettings() {
   $('project-loose').value = projectLoose;
   $('project-loose-hint').textContent = t(`projects.loose-hint.${projectLoose}`);
   $('project-threshold').value = projectThreshold(localStorage.getItem('projectsLargeGroup'));
+  $('project-suggest').checked = projectSuggest();
+  for (const element of document.querySelectorAll('#p-more [data-dim="suggest"]')) {
+    element.classList.toggle('is-off', !projectSuggest());
+    element.inert = !projectSuggest();
+  }
+  const mode = projectConvertMode();
+  for (const input of document.querySelectorAll('input[name="project-convert"]')) input.checked = input.value === mode;
+  renderProjectLarge();
   const state = projectMainFolderState();
   for (const edit of projectsTree.querySelectorAll('[data-main-folder]')) edit.disabled = state.disabled;
   const button = $('project-main-folder-edit');
@@ -11147,8 +11181,141 @@ $('project-threshold').onchange = (event) => {
   const value = projectThreshold(event.target.value);
   event.target.value = value;
   localStorage.setItem('projectsLargeGroup', String(value));
+  renderProjectSettings();
   renderProjectTree();
 };
+
+// Large groups in Settings: the groups over the limit, with Convert, and the groups that never get the note.
+
+function renderProjectLarge() {
+  const groups = projectGroups();
+  const large = groups.filter((group) => projectOverLimit(group.id, group.count));
+  $('project-large-list').replaceChildren(...large.map((group) => {
+    const row = node('div', 'row');
+    const text = node('div', 'row__text');
+    text.append(node('span', 'row__label', group.name), node('p', 'row__hint', tp('projects.chat-count', group.count)));
+    const convert = node('button', 'btn btn--xs', t('projects.convert-workspace-menu'));
+    convert.type = 'button';
+    convert.onclick = () => convertProjectDialog(group, convert);
+    const ctl = node('div', 'row__ctl');
+    ctl.append(convert);
+    row.append(text, ctl);
+    return row;
+  }));
+  $('project-large-group').hidden = !large.length;
+  const excluded = projectNoSuggest();
+  const listed = groups.filter((group) => excluded.has(group.id));
+  $('project-nosuggest-list').replaceChildren(...listed.map((group) => {
+    const row = node('div', 'row');
+    const text = node('div', 'row__text');
+    text.append(node('span', 'row__label', group.name));
+    const remove = node('button', 'btn btn--ghost btn--xs', t('common.remove'));
+    remove.type = 'button';
+    remove.setAttribute('aria-label', t('projects.nosuggest-remove', { name: group.name }));
+    remove.onclick = () => {
+      const done = () => setProjectNoSuggest([group], false);
+      if (!motionAllowed()) return done();
+      row.classList.add('is-leaving');
+      row.addEventListener('transitionend', done, { once: true });
+    };
+    const ctl = node('div', 'row__ctl');
+    ctl.append(node('span', 'meta', tp('projects.chat-count', group.count)), remove);
+    row.append(text, ctl);
+    return row;
+  }));
+  $('project-nosuggest-empty').hidden = listed.length > 0;
+}
+
+// Turns the note off (exclude) or back on for these groups, with an undo.
+function setProjectNoSuggest(groups, exclude, undoable = true) {
+  if (!groups.length) return;
+  const before = localStorage.getItem('projectsNoSuggest');
+  const ids = projectNoSuggest();
+  for (const group of groups) {
+    if (exclude) ids.add(group.id);
+    else ids.delete(group.id);
+  }
+  localStorage.setItem('projectsNoSuggest', JSON.stringify([...ids]));
+  renderProjectSettings();
+  renderProjectTree();
+  if (currentIndex) renderSessions(currentIndex);
+  if (!undoable) return;
+  const name = groups.length > 1 ? tp('projects.group-count', groups.length) : groups[0].name;
+  showUndo(t(exclude ? 'projects.nosuggest-off' : 'projects.nosuggest-on', { name }), () => {
+    if (before == null) localStorage.removeItem('projectsNoSuggest');
+    else localStorage.setItem('projectsNoSuggest', before);
+    renderProjectSettings();
+    renderProjectTree();
+    if (currentIndex) renderSessions(currentIndex);
+  });
+}
+
+$('project-suggest').onchange = (event) => {
+  localStorage.setItem('projectsSuggest', event.target.checked ? 'on' : 'off');
+  renderProjectSettings();
+  renderProjectTree();
+  if (currentIndex) renderSessions(currentIndex);
+};
+for (const input of document.querySelectorAll('input[name="project-convert"]')) {
+  input.onchange = () => localStorage.setItem('projectsConvertMode', input.value);
+}
+
+// The dialog that adds groups to the never-suggest list.
+const noSuggestDialog = $('nosuggest-dialog');
+let noSuggestOpener = null;
+function noSuggestPicked() {
+  return [...$('nosuggest-opts').querySelectorAll('input:checked')].map((input) => projectModel.items.get(input.value)).filter(Boolean);
+}
+function syncNoSuggest() {
+  const count = noSuggestPicked().length;
+  $('nosuggest-aside').textContent = tp('projects.nosuggest-selected', count);
+  $('nosuggest-go').disabled = !count;
+  $('nosuggest-go').textContent = tp('projects.nosuggest-go', Math.max(count, 1));
+  const query = $('nosuggest-q').value.trim().toLowerCase();
+  let shown = 0;
+  for (const row of $('nosuggest-opts').children) {
+    row.hidden = Boolean(query) && !row.dataset.name.toLowerCase().includes(query);
+    if (!row.hidden) shown += 1;
+  }
+  $('nosuggest-nomatch').hidden = !$('nosuggest-opts').children.length || shown > 0;
+}
+document.addEventListener('click', (event) => {
+  const opener = event.target.closest('[data-nosuggest-add]');
+  if (!opener) return;
+  noSuggestOpener = opener;
+  const excluded = projectNoSuggest();
+  const groups = projectGroups().filter((group) => !excluded.has(group.id));
+  $('nosuggest-opts').replaceChildren(...groups.map((group) => {
+    const row = node('label', 'row');
+    row.dataset.name = group.name;
+    const check = node('input', 'check');
+    check.type = 'checkbox';
+    check.value = group.id;
+    const ctl = node('span', 'row__ctl');
+    ctl.append(node('span', 'meta', tp('projects.chat-count', group.count)), check);
+    row.append(node('span', 'row__text', group.name), ctl);
+    return row;
+  }));
+  $('nosuggest-q').value = '';
+  $('nosuggest-none').hidden = groups.length > 0;
+  $('nosuggest-none').textContent = t(excluded.size ? 'projects.nosuggest-none' : 'projects.nosuggest-nogroups');
+  syncNoSuggest();
+  noSuggestDialog.showModal();
+  $('nosuggest-q').focus();
+});
+$('nosuggest-opts').onchange = syncNoSuggest;
+$('nosuggest-q').oninput = syncNoSuggest;
+$('nosuggest-form').onsubmit = (event) => event.preventDefault();
+$('nosuggest-cancel').onclick = () => noSuggestDialog.close();
+$('nosuggest-go').onclick = () => {
+  const groups = noSuggestPicked();
+  noSuggestDialog.close();
+  setProjectNoSuggest(groups, true);
+};
+noSuggestDialog.addEventListener('close', () => {
+  if (noSuggestOpener?.isConnected) noSuggestOpener.focus();
+  noSuggestOpener = null;
+});
 function setProjectSearchFolds() {
   projectSearchOpen.clear();
   if (!projectQuery) return;
@@ -11906,8 +12073,8 @@ function convertProjectDialog(item, opener) {
   const canSplit = new Set([...topics.keys()].map((topic) => topic.toLowerCase())).size >= 2;
   const choices = node('fieldset');
   choices.append(node('legend', '', t('projects.direct-chats')),
-    projectRadio('convert-mode', 'loose', t('projects.keep-loose'), { checked: true }),
-    projectRadio('convert-mode', 'split', t('projects.split-topics'), { disabled: !canSplit,
+    projectRadio('convert-mode', 'loose', t('projects.keep-loose'), { checked: !canSplit || projectConvertMode() === 'loose' }),
+    projectRadio('convert-mode', 'split', t('projects.split-topics'), { disabled: !canSplit, checked: canSplit && projectConvertMode() === 'split',
       hint: canSplit ? [...topics.keys()].join(', ') : t('projects.needs-topics') }));
   const preview = node('pre', 'dlg-preview project-path');
   const form = openProjectDialog({
@@ -13185,6 +13352,8 @@ async function openSettings(section = localStorage.getItem('settingsSection')) {
   checkSeg($('settings-handoff-mode'), handoffMode());
   syncHandoffModeHint();
   checkSeg($('settings-handoff-history'), handoffHistory());
+  checkSeg($('settings-group-click'), groupClickOpens());
+  checkSeg($('settings-details-level'), detailsLevel());
   $('settings-default-model').value = defaultModel();
   checkSeg($('settings-default-effort'), defaultEffort());
   checkSeg($('settings-task-display'), taskDisplay());
@@ -13650,6 +13819,12 @@ $('settings-task-display').onchange = (event) => {
   drawSubagents(infoTasks, infoCommands);
 };
 $('settings-handoff-history').onchange = (event) => localStorage.setItem('handoffHistory', event.target.value);
+$('settings-group-click').onchange = (event) => localStorage.setItem('groupClickOpens', event.target.value);
+$('info-panel').dataset.detail = detailsLevel();
+$('settings-details-level').onchange = (event) => {
+  localStorage.setItem('detailsLevel', event.target.value);
+  $('info-panel').dataset.detail = detailsLevel();
+};
 
 // Frugale plugin settings. Each one sits in its own Settings section with a Frugale tag, and one cached list feeds every row.
 const API_KEYS_BACKUP = 'api_keys_backup';
