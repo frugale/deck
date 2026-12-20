@@ -59,7 +59,9 @@ export function initTooltips(tooltip, keyText = (kbd) => kbd) {
     target.setAttribute('aria-describedby', tooltip.id);
     tooltip.showPopover();
     const anchor = target.getBoundingClientRect();
-    const { offsetWidth: width, offsetHeight: height } = tooltip;
+    const zoom = Number(getComputedStyle(tooltip).getPropertyValue('--ui-zoom')) || 1;
+    const width = tooltip.offsetWidth * zoom;
+    const height = tooltip.offsetHeight * zoom;
     // Clear of the cursor, which hangs below its hot spot: above it by default, or below with room for the arrow.
     const top = pointer ?? anchor.top;
     const above = Math.min(anchor.top, top) - height - GAP;
@@ -67,8 +69,8 @@ export function initTooltips(tooltip, keyText = (kbd) => kbd) {
     const fitsAbove = above >= EDGE;
     const fitsBelow = below + height <= innerHeight - EDGE;
     const preferAbove = placement === 'above';
-    tooltip.style.top = `${(preferAbove ? fitsAbove || !fitsBelow : !fitsBelow && fitsAbove) ? above : below}px`;
-    tooltip.style.left = `${Math.min(Math.max(EDGE, anchor.left + (anchor.width - width) / 2), innerWidth - width - EDGE)}px`;
+    tooltip.style.top = `${((preferAbove ? fitsAbove || !fitsBelow : !fitsBelow && fitsAbove) ? above : below) / zoom}px`;
+    tooltip.style.left = `${Math.min(Math.max(EDGE, anchor.left + (anchor.width - width) / 2), innerWidth - width - EDGE) / zoom}px`;
     tooltip.classList.add('is-on');
   }
 

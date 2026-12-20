@@ -27,6 +27,23 @@ const $ = (id) => document.getElementById(id);
 const stage = $('stage');
 const settingsDialog = $('settings-dialog');
 const chats = new Map();
+const ZOOM_MIN = 80;
+const ZOOM_MAX = 150;
+const ZOOM_STEP = 10;
+const ZOOM_DEFAULT = 100;
+const BASE_TERM_FONT_SIZE = 14;
+
+function readZoom(key) {
+  const percent = Number(localStorage.getItem(key));
+  return percent >= ZOOM_MIN && percent <= ZOOM_MAX && percent % ZOOM_STEP === 0 ? percent : ZOOM_DEFAULT;
+}
+
+let deckZoom = readZoom('deckZoom');
+let terminalZoom = readZoom('terminalZoom');
+let terminalFollowsDeck = localStorage.getItem('terminalFollowsDeck') !== 'false';
+const deckScale = () => deckZoom / ZOOM_DEFAULT;
+const terminalScale = () => terminalZoom / deckZoom;
+const termFontSize = () => BASE_TERM_FONT_SIZE * terminalScale();
 let activeId = null;
 const CLAUDE_UPDATE_NOTICE = 'update:claude-code';
 const CLAUDE_LAST_SEEN = 'update.claude.lastSeen';
@@ -192,7 +209,7 @@ function moveTab(move) {
   tabs.classList.remove('is-sorting');
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   for (const [tab, left] of was) {
-    const dx = left - tab.getBoundingClientRect().left;
+    const dx = (left - tab.getBoundingClientRect().left) / deckScale();
     if (dx) tab.animate([{ translate: `${dx}px 0` }, { translate: '0 0' }], { duration: 160, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
   }
 }
@@ -2224,6 +2241,16 @@ function drawMeters() {
   const limits = accountState.accounts.find((account) => account.id === chat?.account)?.limits ?? {};
   const fiveHour = liveLimit(limits.fiveHour);
   const sevenDay = liveLimit(limits.sevenDay);
+  for (const [id, label, value] of [
+    ['dock-model', t('account.model.label'), chat?.model && shortModel(chat.model)],
+    ['dock-effort', t('sort.effort.label'), chat && chatEffort(chat)],
+  ]) {
+    const chip = $(id);
+    const text = value || '–';
+    if (chip.lastElementChild.textContent !== text) chip.lastElementChild.textContent = text;
+    chip.dataset.tip = t('prompt.reading', { label, value: text });
+    chip.setAttribute('aria-label', chip.dataset.tip);
+  }
   const context = chat?.context ?? null;
   const tracksTokens = chat?.inputTokens !== null && chat?.inputTokens !== undefined || chat?.outputTokens !== null && chat?.outputTokens !== undefined;
   const tokenText = tracksTokens ? t('usage.tokens.in-out', { input: compact.format(chat.inputTokens ?? 0), output: compact.format(chat.outputTokens ?? 0) }) : '';
@@ -2234,6 +2261,7 @@ function drawMeters() {
   tokens.hidden = !tracksTokens || context !== null;
   if (!tokens.hidden) tokens.querySelector('.measured').textContent = tokenText;
   const button = $('usage-open');
+  button.dataset.dockLabel = t('usage.label');
   button.hidden = !chat?.account && !tracksTokens;
   const worst = Math.max(fiveHour?.pct ?? 0, sevenDay?.pct ?? 0);
   const warning = worst >= WARN_PCT;
@@ -2493,7 +2521,7 @@ function makeSplitter() {
   handle.addEventListener('pointermove', (event) => {
     if (splitDrag !== handle) return;
     const rect = $('term-area').getBoundingClientRect();
-    pos = handle.dataset.dir === 'row' ? event.clientX - rect.left : event.clientY - rect.top;
+    pos = (handle.dataset.dir === 'row' ? event.clientX - rect.left : event.clientY - rect.top) / deckScale();
     frame ||= requestAnimationFrame(apply);
   });
   const end = () => {
@@ -2780,9 +2808,7 @@ function tabSplitItems(chat) {
 $('split-view').onclick = () => {
   const button = $('split-view');
   if (button.ariaExpanded === 'true') return menu.hidePopover();
-  const { right, bottom } = button.getBoundingClientRect();
-  openMenu(right, bottom + 4, splitMenuItems(), button);
-  menu.style.left = `${Math.max(8, right - menu.offsetWidth)}px`;
+  openAnchoredMenu(button, splitMenuItems());
 };
 
 for (const radio of document.querySelectorAll('input[name="split-details"]')) {
@@ -2840,7 +2866,8 @@ function showPaneDrop(x, y, id, chat) {
   if (!at) return endPaneDrop();
   const base = splitBase();
   dropAt = { ...at, id, chat };
-  Object.assign(dropBox.style, { left: `${at.box.left}px`, top: `${at.box.top}px`, width: `${at.box.width}px`, height: `${at.box.height}px` });
+  const z = deckScale();
+  Object.assign(dropBox.style, { left: `${at.box.left / z}px`, top: `${at.box.top / z}px`, width: `${at.box.width / z}px`, height: `${at.box.height / z}px` });
   for (const zone of dropBox.children) {
     const why = Split.refusal(base, id, at.target, zone.dataset.z);
     zone.textContent = t(why === 'same' ? 'split.zone.same' : why ? 'split.zone.max' : ZONE_LABELS[zone.dataset.z]);
@@ -3051,6 +3078,11 @@ function elapsed(chat) {
 const INFO_MODEL_MARKS = { haiku: 'zap', sonnet: 'gauge', opus: 'brain', fable: 'sparkle' };
 const INFO_EFFORT_MARKS = { low: 'signal-low', medium: 'signal-medium', high: 'signal-high', xhigh: 'signal', max: 'rocket' };
 
+function chatEffort(chat) {
+  const effort = chat.effort?.toLowerCase();
+  return ['low', 'medium', 'high'].includes(effort) ? t(`common.effort.${effort}`) : chat.effort;
+}
+
 function drawInfo(chat) {
   if (document.hidden || !infoPanelOpen || !chat || chat.id !== activeId || !$('info-chat').open) return;
   const account = [...accountState.accounts, ...accountState.others].find((entry) => entry.id === chat.account);
@@ -3063,7 +3095,7 @@ function drawInfo(chat) {
     canSwitch && !chat.adminOn && !adminOn() && infoAction('lock', t('badge.admin.tip'), () => toggleAdmin(chat)),
   ].filter(Boolean);
   const effort = chat.effort?.toLowerCase();
-  const effortLabel = ['low', 'medium', 'high'].includes(effort) ? t(`common.effort.${effort}`) : chat.effort;
+  const effortLabel = chatEffort(chat);
   const model = chat.model?.toLowerCase().match(/\b(haiku|sonnet|opus|fable)\b/)?.[0];
   const stateMark = chat.status === 'working' ? tabStatusIcon('working')
     : chat.state === 'running' ? icon(chat.status === 'waiting' ? 'chat' : 'moon') : null;
@@ -3262,7 +3294,7 @@ function fitTitles() {
     const key = element.dataset.wrap;
     if (wrapped.has(key)) continue;
     const style = getComputedStyle(element);
-    const lines = visualLines(element.getBoundingClientRect().height, parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.4);
+    const lines = visualLines(element.getBoundingClientRect().height / (element.currentCSSZoom || 1), parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.4);
     if (lines <= NEEDED_LINES) continue;
     wrapped.add(key);
     if (cardRow?.isConnected) {
@@ -4265,11 +4297,10 @@ function drawCard() {
 // To the left of its row, or to the right when the window has no room there.
 function placeCard() {
   const row = cardRow.getBoundingClientRect();
-  const { offsetWidth: width, offsetHeight: height } = card;
-  const pad = 8;
-  const left = row.left - width - pad >= pad ? row.left - width - pad : Math.min(row.right + pad, innerWidth - width - pad);
-  card.style.left = `${Math.max(pad, left)}px`;
-  card.style.top = `${Math.max(pad, Math.min(row.top - pad, innerHeight - height - pad))}px`;
+  const z = deckScale();
+  const pad = parseFloat(token('--space-xs')) * z;
+  const left = row.left - card.offsetWidth * z - pad;
+  placePopup(card, { x: left >= pad ? left : row.right + pad, y: row.top - pad, pad });
 }
 
 function releaseRow() {
@@ -5497,6 +5528,82 @@ function earlierSession(id, { path, messages, model }, opening) {
   return section;
 }
 
+const readout = $('readout');
+const dockEnd = readout.querySelector('.foot__end');
+const dockMore = $('dock-more');
+let dockOverflow = [];
+let dockFrame = 0;
+
+function dockAnchor(button) {
+  return button.classList.contains('is-dock-over') ? dockMore : button;
+}
+
+function fitDock() {
+  if (readout.hidden || !readout.clientWidth) {
+    if (dockMore.ariaExpanded === 'true') menu.hidePopover();
+    return;
+  }
+  const previous = dockOverflow;
+  const focused = document.activeElement;
+  const candidates = [
+    $('record'), $('screenshot'), $('mcp-servers'), $('plugins-open'),
+    $('usage-open'), $('info-toggle'), ...dockEnd.querySelectorAll('[data-dock-secondary]'), $('path'),
+  ].filter((item) => !item.closest('[hidden]'));
+  for (const item of dockOverflow) item.classList.remove('is-dock-over');
+  dockOverflow = [];
+  readout.classList.remove('is-compact');
+  if (!dockMore.hidden) dockMore.hidden = true;
+  const over = () => dockEnd.scrollWidth > dockEnd.clientWidth || readout.scrollWidth > readout.clientWidth;
+  if (over() && candidates.length) {
+    dockMore.hidden = false;
+    for (const item of candidates) {
+      if (!over()) break;
+      item.classList.add('is-dock-over');
+      dockOverflow.push(item);
+    }
+  }
+  readout.classList.toggle('is-compact', over());
+  if (dockOverflow.some((item) => item.contains(focused))) dockMore.focus({ preventScroll: true });
+  if (dockMore.ariaExpanded === 'true') {
+    const changed = dockOverflow.length !== previous.length || dockOverflow.some((item, i) => item !== previous[i]);
+    if (changed) menu.hidePopover();
+    else popPosition(menu, dockMore, true);
+  }
+  popPosition($('usage'), dockAnchor($('usage-open')), true);
+  if (rulesIsOpen()) popPosition(rulesPop, dockAnchor(rulesTrigger), true);
+}
+
+$('usage').addEventListener('toggle', () => popPosition($('usage'), dockAnchor($('usage-open')), true));
+
+function fitDockSoon() {
+  dockFrame ||= requestAnimationFrame(() => {
+    dockFrame = 0;
+    fitDock();
+  });
+}
+
+new ResizeObserver(fitDockSoon).observe(readout);
+new MutationObserver((records) => {
+  if (records.some(({ target }) => target !== dockMore)) fitDockSoon();
+}).observe(readout, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'data-state'] });
+
+dockMore.onclick = () => {
+  if (dockMore.ariaExpanded === 'true') return menu.hidePopover();
+  const entries = dockOverflow.flatMap((item) => item.matches('button') ? [item] : [...item.querySelectorAll('button')]);
+  const items = entries.map((button) => ({
+    label: button.dataset.dockLabel || button.getAttribute('aria-label') || button.dataset.tip,
+    tip: button.dataset.tip,
+    icon: button === $('usage-open') ? 'context' : button.querySelector('use')?.getAttribute('href').slice(3),
+    kbd: Object.hasOwn(SHORTCUTS, button.dataset.kbd) ? shortcutOf(button.dataset.kbd) : button.dataset.kbd,
+    disabled: button.disabled,
+    run: () => {
+      if (button === $('usage-open')) $('usage').showPopover({ source: dockMore });
+      else button.click();
+    },
+  }));
+  openAnchoredMenu(dockMore, items, true);
+};
+
 // A chat's controls at the end of the bottom bar: attach, dictate, the editor and send.
 function makeDock(chat) {
   const mic = node('div', 'term-mic');
@@ -5542,6 +5649,9 @@ function makeDock(chat) {
   const attachFiles = dockButton('attach', t('readout.attach.tip'), () => {
     deck.pickFiles().then((files) => attach(chat, files));
   });
+  attachFiles.dataset.dockLabel = t('readout.attach.label');
+  record.dataset.dockLabel = t('settings.voice.dictation');
+  for (const item of [attachFiles, mic, edit]) item.dataset.dockSecondary = '';
   dock.append(node('span', 'sep'), attachFiles, mic, edit, send);
   chat.mic = mic;
   chat.dock = dock;
@@ -5614,10 +5724,8 @@ async function micMenu(chat) {
     inputs.forEach((device, index) => items.push({ label: device.label || t('voice.microphone', { number: index + 1 }), checked: voiceDevice() === device.deviceId, run: () => localStorage.setItem('voiceDevice', device.deviceId) }));
   }
   items.push({ label: t('voice.settings'), run: () => openSettings('voice') });
-  const box = chat.mic.getBoundingClientRect();
-  openMenu(box.right, box.top, items, chat.mic.querySelector('.term-mic__more'));
-  menu.style.left = `${Math.max(8, box.right - menu.offsetWidth)}px`;
-  menu.style.top = `${Math.max(8, box.top - menu.offsetHeight - 4)}px`;
+  const source = chat.mic.querySelector('.term-mic__more');
+  openAnchoredMenu(dockAnchor(chat.mic) === dockMore ? dockMore : source, items, true);
 }
 
 function drawMic(chat, running) {
@@ -6600,7 +6708,7 @@ async function runAccountAdd(run, key) {
   const options = termOptions();
   options.theme.foreground = token('--color-ink-2');
   run.term = new Terminal({ ...options, cols: 120, rows: 20, fontFamily: token('--font-outlier'),
-    fontSize: parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.6875, lineHeight: 1.6 });
+    fontSize: accountTermFontSize(), lineHeight: 1.6 });
   run.fit = new FitAddon();
   run.term.loadAddon(run.fit);
   run.term.attachCustomKeyEventHandler((event) => {
@@ -6764,11 +6872,13 @@ addEventListener('mouseup', () => (mouseHeld = false), true);
 // WebView2 shows the browser's own menu (Back, Refresh, Print) wherever the Deck has none; Electron showed nothing. Text fields keep it for cut, copy and paste.
 addEventListener('contextmenu', (event) => event.target.closest('input, textarea:not(.xterm-helper-textarea), [contenteditable="true"]') || event.preventDefault());
 
+const accountTermFontSize = () => parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.6875 * terminalScale();
+
 // A chat's look; the MCP sign-in window shares it.
 const termOptions = () => ({
   linkHandler,
   fontFamily: token('--font-term'),
-  fontSize: 14,
+  fontSize: termFontSize(),
   theme: {
     background: token('--color-paper-3'),
     foreground: token('--color-ink'),
@@ -7170,17 +7280,23 @@ function answerTrustPrompt(chat) {
 }
 
 // A shortcut is a combo like "Ctrl+Shift+K". The Settings > Shortcuts rows record it; the handlers below compare against it.
-const SHORTCUTS = { palette: 'Ctrl+Shift+K', send: 'Ctrl+Enter', rec: 'Ctrl+Shift+R', snap: 'Alt+Shift+S' };
+const ZOOM_SHORTCUTS = {
+  'zoom-deck-in': 'Ctrl+Plus', 'zoom-deck-out': 'Ctrl+-', 'zoom-deck-reset': 'Ctrl+0',
+  'zoom-terminal-in': 'Ctrl+Shift+Plus', 'zoom-terminal-out': 'Ctrl+Shift+-', 'zoom-terminal-reset': 'Ctrl+Shift+0',
+};
+const ZOOM_KEYS = { Equal: 'Plus', NumpadAdd: 'Plus', Minus: '-', NumpadSubtract: '-', Digit0: '0', Numpad0: '0' };
+const SHORTCUTS = { palette: 'Ctrl+Shift+K', send: 'Ctrl+Enter', rec: 'Ctrl+Shift+R', snap: 'Alt+Shift+S', ...ZOOM_SHORTCUTS };
 const SHORTCUT_TITLES = { rec: 'settings.recorder.title', snap: 'settings.snap.title' };
 const shortcutName = (action) => t(SHORTCUT_TITLES[action] ?? `settings.shortcuts.${action}.label`);
 function savedShortcuts() {
   try { return JSON.parse(localStorage.getItem('shortcuts')) ?? {}; } catch { return {}; }
 }
-const shortcutOf = (action) => (typeof savedShortcuts()[action] === 'string' ? savedShortcuts()[action] : SHORTCUTS[action]);
+const shortcutOf = (action, saved = savedShortcuts()) => (typeof saved[action] === 'string' ? saved[action] : SHORTCUTS[action]);
 // null while only a modifier is down.
 function comboOf(event) {
   if (['Control', 'Shift', 'Alt', 'Meta', 'AltGraph'].includes(event.key)) return null;
-  const key = event.key === ' ' ? 'Space' : event.key === '+' ? 'Plus' : event.key.length === 1 ? event.key.toUpperCase() : event.key;
+  const zoomKey = event.ctrlKey && !event.altKey && !event.metaKey && ZOOM_KEYS[event.code];
+  const key = zoomKey || (event.key === ' ' ? 'Space' : event.key === '+' ? 'Plus' : event.key.length === 1 ? event.key.toUpperCase() : event.key);
   return [event.ctrlKey && 'Ctrl', event.metaKey && 'Meta', event.altKey && 'Alt', event.shiftKey && 'Shift', key].filter(Boolean).join('+');
 }
 const matchesShortcut = (event, action) => comboOf(event) === shortcutOf(action);
@@ -7286,6 +7402,112 @@ window.addEventListener('keydown', (event) => {
   if (action === 'snap') setSnapShortcut(combo);
   else setShortcut(action, combo);
 }, true);
+
+const zoomDeckField = $('zoom-deck');
+const zoomTermField = $('zoom-terminal');
+const zoomLinkField = $('zoom-link');
+const zoomHud = $('zoom-hud');
+let zoomHudTimer;
+
+function showZoomHud(key, value) {
+  const host = [...document.querySelectorAll('dialog:modal')].at(-1) ?? document.body;
+  if (zoomHud.parentElement !== host) host.append(zoomHud);
+  if (!zoomHud.matches(':popover-open')) zoomHud.showPopover();
+  zoomHud.classList.remove('is-leaving', 'is-bump');
+  zoomHud.lastElementChild.textContent = t(key, { percent: value });
+  if (motionAllowed()) {
+    void zoomHud.offsetWidth;
+    zoomHud.classList.add('is-bump');
+  }
+  clearTimeout(zoomHudTimer);
+  const timer = zoomHudTimer = setTimeout(async () => {
+    zoomHud.classList.add('is-leaving');
+    await Promise.allSettled(zoomHud.getAnimations().map((animation) => animation.finished));
+    if (zoomHudTimer === timer) zoomHud.hidePopover();
+  }, parseFloat(token('--dur-loop')));
+}
+
+function applyZoom() {
+  if (terminalFollowsDeck) terminalZoom = deckZoom;
+  const root = document.documentElement;
+  root.style.setProperty('--ui-zoom', deckScale());
+  root.style.setProperty('--term-zoom', terminalScale());
+  zoomDeckField.value = deckZoom;
+  zoomLinkField.checked = terminalFollowsDeck;
+  zoomTermField.value = terminalZoom;
+  zoomTermField.disabled = terminalFollowsDeck;
+
+  const size = termFontSize();
+  for (const chat of chats.values()) {
+    if (chat.term.options.fontSize !== size) chat.term.options.fontSize = size;
+    syncSize(chat);
+  }
+  if (accountAdd) {
+    accountAdd.term.options.fontSize = accountTermFontSize();
+    fitAccountTerminal();
+  }
+  if (mcpLogin?.id) {
+    mcpLogin.term.options.fontSize = size;
+    mcpLogin.fit.fit();
+    deck.resize(mcpLogin.id, mcpLogin.term.cols, mcpLogin.term.rows);
+  }
+  fitTabsSoon();
+  fitDockSoon();
+  if (menu.matches(':popover-open')) menu.hidePopover();
+  if (cardRow) placeCard();
+  placeIconPicker();
+  aimTooltip(null);
+}
+
+function saveZoom() {
+  applyZoom();
+  localStorage.setItem('deckZoom', deckZoom);
+  localStorage.setItem('terminalZoom', terminalZoom);
+  localStorage.setItem('terminalFollowsDeck', terminalFollowsDeck);
+}
+
+function setZoom(terminal, percent) {
+  if (terminal && !terminalFollowsDeck) terminalZoom = percent;
+  else deckZoom = percent;
+  saveZoom();
+  showZoomHud(terminal ? (terminalFollowsDeck ? 'zoom.hud.both' : 'zoom.hud.terminal') : 'zoom.hud.deck', percent);
+}
+
+function stepZoom(terminal, direction) {
+  const current = terminal && !terminalFollowsDeck ? terminalZoom : deckZoom;
+  setZoom(terminal, direction ? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, current + direction * ZOOM_STEP)) : ZOOM_DEFAULT);
+}
+
+zoomDeckField.onchange = () => setZoom(false, Number(zoomDeckField.value));
+zoomTermField.onchange = () => setZoom(true, Number(zoomTermField.value));
+zoomLinkField.onchange = () => {
+  terminalFollowsDeck = zoomLinkField.checked;
+  saveZoom();
+  showZoomHud(terminalFollowsDeck ? 'zoom.hud.follows' : 'zoom.hud.terminal', terminalFollowsDeck ? deckZoom : terminalZoom);
+};
+window.addEventListener('keydown', (event) => {
+  if (!event.ctrlKey && !event.altKey) return;
+  const combo = comboOf(event);
+  const saved = savedShortcuts();
+  const action = Object.keys(ZOOM_SHORTCUTS).find((key) => combo === shortcutOf(key, saved));
+  if (!action) {
+    if (Object.values(ZOOM_SHORTCUTS).includes(combo)) event.preventDefault();
+    return;
+  }
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  stepZoom(action.startsWith('zoom-terminal'), action.endsWith('-in') ? 1 : action.endsWith('-out') ? -1 : 0);
+}, true);
+let zoomWheelAt = -Infinity;
+window.addEventListener('wheel', (event) => {
+  if (!event.ctrlKey) return;
+  event.preventDefault();
+  if (!event.deltaY || !event.target.closest('.xterm, .term')) return;
+  event.stopPropagation();
+  if (event.timeStamp - zoomWheelAt < 120) return;
+  zoomWheelAt = event.timeStamp;
+  stepZoom(true, event.deltaY < 0 ? 1 : -1);
+}, { capture: true, passive: false });
 
 const confirmsClose = () => localStorage.getItem('confirmClose') !== 'false';
 const setConfirmsClose = (on) => localStorage.setItem('confirmClose', on);
@@ -7562,15 +7784,15 @@ function columnResizer(resizer, panel, { min, max, base, variable, key, side }) 
     }
     if (save && localStorage.getItem(key) !== String(clamped)) localStorage.setItem(key, clamped);
   };
-  const width = () => panel.getBoundingClientRect().width;
+  const width = () => panel.getBoundingClientRect().width / deckScale();
   resizer.onpointerdown = (event) => {
     if (event.button !== 0) return;
     resizer.setPointerCapture(event.pointerId);
     let next = width();
-    const offset = event.clientX - side * next;
+    const offset = event.clientX / deckScale() - side * next;
     let frame = 0;
     resizer.onpointermove = (move) => {
-      next = side * (move.clientX - offset);
+      next = side * (move.clientX / deckScale() - offset);
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
@@ -7935,9 +8157,8 @@ function placeIconPicker() {
   if (!iconPicker.matches(':popover-open') || !iconTarget) return;
   const row = iconTarget.anchor ?? sidebarRow(iconRowKey(iconTarget));
   const bounds = (iconTarget.anchor ?? row?.closest('.side'))?.getBoundingClientRect();
-  const margin = 8;
-  iconPicker.style.left = `${Math.max(margin, Math.min((bounds?.right ?? 0) + margin, innerWidth - iconPicker.offsetWidth - margin))}px`;
-  iconPicker.style.top = `${Math.max(margin, Math.min(row?.getBoundingClientRect().top ?? margin, innerHeight - iconPicker.offsetHeight - margin))}px`;
+  const margin = parseFloat(token('--space-xs')) * deckScale();
+  placePopup(iconPicker, { x: (bounds?.right ?? 0) + margin, y: row?.getBoundingClientRect().top ?? margin, pad: margin });
 }
 
 function iconChoice(target, type, value, color, selected) {
@@ -9482,8 +9703,9 @@ settingsDialog.addEventListener('close', () => {
 });
 
 // A source inside another popover nests the menu in it, so opening the menu leaves that popover open.
-function openMenu(x, y, items, source) {
+function openMenu(x, y, items, source, position = { x, y }) {
   if (menu.matches(':popover-open')) menu.hidePopover();
+  menu.toggleAttribute('data-dock', source === dockMore);
   // A menu inside a modal must be its descendant to receive focus and clicks.
   const parent = source?.closest('dialog') ?? document.body;
   if (menu.parentElement !== parent) parent.append(menu);
@@ -9514,14 +9736,17 @@ function openMenu(x, y, items, source) {
   menu.showPopover({ source });
   menuSource = source;
   if (source?.hasAttribute('aria-expanded')) source.ariaExpanded = 'true';
-  menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth - 8)}px`;
-  menu.style.top = `${Math.min(y, innerHeight - menu.offsetHeight - 8)}px`;
+  placePopup(menu, position);
   menu.querySelector('button:not(:disabled)')?.focus();
+}
+
+function openAnchoredMenu(anchor, items, above = false) {
+  openMenu(undefined, undefined, items, anchor, { anchor: anchor.getBoundingClientRect(), above });
 }
 
 menu.onkeydown = tabsMoreMenu.onkeydown = (event) => {
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-  const items = [...event.currentTarget.querySelectorAll('.menu__item')];
+  const items = [...event.currentTarget.querySelectorAll('.menu__item:not(:disabled)')];
   if (!items.length) return;
   event.preventDefault();
   items[(items.indexOf(document.activeElement) + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
@@ -14111,7 +14336,7 @@ async function startMcpLogin() {
   term.open($('mcp-login-term'));
   fit.fit();
   const id = crypto.randomUUID();
-  mcpLogin = { id, row, term, folder: chatFolder, done };
+  mcpLogin = { id, row, term, fit, folder: chatFolder, done };
   term.onData((data) => deck.input(id, data));
   term.focus();
   const account = $('mcp-login-account').value;
@@ -14937,17 +15162,32 @@ let rulesVisit = 0;
 // Saves queue on one promise, so quick changes land in order.
 let rulesSaving = Promise.resolve();
 
-// A floating surface above or below its button, kept inside the window.
-function popPosition(pop, trigger, above = false) {
-  if (!trigger || !pop.matches(':popover-open')) return;
-  const box = trigger.getBoundingClientRect();
-  const gap = 4;
-  const edge = 8;
-  const top = above || box.bottom + gap + pop.offsetHeight > innerHeight - edge ? box.top - gap - pop.offsetHeight : box.bottom + gap;
-  pop.style.top = `${Math.max(edge, top)}px`;
-  pop.style.left = `${Math.max(edge, Math.min(box.right - pop.offsetWidth, innerWidth - pop.offsetWidth - edge))}px`;
+// The anchor and viewport are in visual pixels; the floating surface's style and layout use Deck pixels.
+function placePopup(pop, { x, y, anchor, above = false, pad = parseFloat(token('--space-md')) * deckScale() }) {
+  const z = deckScale();
+  const width = pop.offsetWidth * z;
+  const height = pop.offsetHeight * z;
+  if (anchor) {
+    const gap = parseFloat(token('--space-2xs')) * z;
+    const top = anchor.top - gap - height;
+    const bottom = anchor.bottom + gap;
+    const fitsAbove = top >= pad;
+    const fitsBelow = bottom + height <= innerHeight - pad;
+    const putAbove = above ? fitsAbove || !fitsBelow : !fitsBelow && fitsAbove;
+    pop.dataset.side = putAbove ? 'top' : 'bottom';
+    x = anchor.right - width;
+    y = putAbove ? top : bottom;
+  } else {
+    delete pop.dataset.side;
+  }
+  pop.style.left = `${Math.max(pad, Math.min(x, innerWidth - width - pad)) / z}px`;
+  pop.style.top = `${Math.max(pad, Math.min(y, innerHeight - height - pad)) / z}px`;
 }
-addEventListener('resize', () => popPosition(rulesPop, rulesTrigger, true));
+
+function popPosition(pop, trigger, above = false) {
+  if (trigger && pop.matches(':popover-open')) placePopup(pop, { anchor: trigger.getBoundingClientRect(), above });
+}
+addEventListener('resize', () => popPosition(rulesPop, rulesTrigger && dockAnchor(rulesTrigger), true));
 
 // A chat's group and workspace: the index's once it is listed, else the ones it started with. A handoff not listed yet is placed by the session it came from.
 function chatPlace(chat) {
@@ -15099,7 +15339,7 @@ function drawRules() {
     rulesContent.replaceChildren(...parts);
   }
   if (ready && !rulesPicker.hidden) drawRulesPicker();
-  popPosition(rulesPop, rulesTrigger, true);
+  popPosition(rulesPop, dockAnchor(rulesTrigger), true);
 }
 
 function drawRulesPicker() {
@@ -15115,7 +15355,7 @@ function drawRulesPicker() {
     }));
     return row;
   }) : [node('p', 'pop-state', t(query ? 'extensions.picker.no-match' : 'extensions.picker.none'))]));
-  popPosition(rulesPop, rulesTrigger, true);
+  popPosition(rulesPop, dockAnchor(rulesTrigger), true);
 }
 
 function toggleRulesPicker(show) {
@@ -15126,7 +15366,7 @@ function toggleRulesPicker(show) {
     drawRulesPicker();
     rulesSearch.focus();
   }
-  popPosition(rulesPop, rulesTrigger, true);
+  popPosition(rulesPop, dockAnchor(rulesTrigger), true);
 }
 
 // A change shows at once and saves in turn; the chat's chain restarts its open chats once idle, as after a plugin change.
@@ -15152,7 +15392,7 @@ function showRules(button) {
   rulesTrigger?.setAttribute('aria-expanded', 'false');
   rulesTrigger = button;
   toggleRulesPicker(false);
-  if (!rulesIsOpen()) rulesPop.showPopover({ source: button });
+  if (!rulesIsOpen()) rulesPop.showPopover({ source: dockAnchor(button) });
   button.setAttribute('aria-expanded', 'true');
   loadRules();
   rulesChip.focus();
@@ -15176,7 +15416,7 @@ rulesPop.addEventListener('toggle', (event) => {
   rulesTrigger?.setAttribute('aria-expanded', 'false');
   toggleRulesPicker(false);
   rulesVisit++;
-  if (document.activeElement === document.body) rulesTrigger?.focus();
+  if (document.activeElement === document.body && rulesTrigger) dockAnchor(rulesTrigger).focus();
 });
 // Back to the rules the chat inherits: act now, then Undo.
 rulesBack.onclick = () => {
@@ -16228,17 +16468,16 @@ $('settings-open').onclick = () => openSettings();
 const newMore = $('new-more');
 newMore.onclick = () => {
   if (newMore.ariaExpanded === 'true') return menu.hidePopover();
-  const { right, bottom } = newMore.getBoundingClientRect();
   const spaces = spaceNames.map((name) => ({
     label: t('sidebar.new-chat', { label: name }),
     icon: 'workspace',
     run: async () => startChat(spaceFolder(name) ?? await deck.defaultFolder(), undefined, name),
   }));
-  openMenu(right, bottom + 4, [
+  openAnchoredMenu(newMore, [
     { label: t('bar.new.label'), run: startInSessions, icon: 'plus' },
     { label: t('menu.new-in-folder'), run: startInPicked, icon: 'folder' },
     ...(spaces.length ? [{ separator: true }, ...spaces] : []),
-  ], newMore);
+  ]);
 };
 
 // The Tools button in the top bar: Deck Rec and Deck Snap run their usual actions, with the shortcut set in Settings.
@@ -16556,10 +16795,7 @@ function updateRetry(text, error) {
 // The menu ends at its button's right edge, and opens above it when it would leave the window.
 function updateMenu(label, items) {
   const button = updateButton('', () => {
-    const anchor = button.getBoundingClientRect();
-    openMenu(anchor.right, anchor.bottom + 4, items(button), button);
-    menu.style.left = `${Math.max(8, anchor.right - menu.offsetWidth)}px`;
-    if (anchor.bottom + 4 + menu.offsetHeight > innerHeight - 8) menu.style.top = `${anchor.top - menu.offsetHeight - 4}px`;
+    openAnchoredMenu(button, items(button));
   }, { tip: t('settings.updates.menu.tip'), style: 'btn--icon btn--ghost' });
   button.append(icon('more'));
   button.setAttribute('aria-label', t('settings.updates.menu.label', { label }));
@@ -16856,3 +17092,4 @@ deck.onSessions((index) => {
 
 // One shared popover for every tip; a shortcut's action name shows the combo set in Settings.
 const aimTooltip = initTooltips($('tooltip'), (kbd) => (Object.hasOwn(SHORTCUTS, kbd) ? shortcutOf(kbd) : kbd));
+applyZoom();

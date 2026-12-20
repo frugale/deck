@@ -35,7 +35,8 @@ export function treeFlip(root, fn, o = {}) {
     const anc = el.parentElement && el.parentElement.closest(ITEM), a = (anc && delta.get(anc)) || { x: 0, y: 0 };
     const x = d.x - a.x, y = d.y - a.y, up = lifted.has(itemKey(el));
     if (Math.abs(x) < 1 && Math.abs(y) < 1 && !up) return;
-    const from = { translate: x + 'px ' + y + 'px' }, to = { translate: '0px 0px' };
+    const zoom = el.currentCSSZoom || 1;
+    const from = { translate: (x / zoom) + 'px ' + (y / zoom) + 'px' }, to = { translate: '0px 0px' };
     if (up) { from.scale = String(tokNum('--drag-lift')); from.opacity = '0.7'; to.scale = '1'; to.opacity = '1'; }
     el.animate([from, to], { duration: tokNum('--dur-tree'), easing: tokStr('--ease-out') });
   });
@@ -46,6 +47,7 @@ export function treeDrag(root, opts = {}) {
   root.classList.add('tree-dnd');
   const ZONE = { ws: 'ws', grp: 'grp', chat: 'none' };
   let st = null, press = null;
+  const scale = () => root.currentCSSZoom || 1;
 
   const ty = (el) => { const t = getComputedStyle(el).translate; if (!t || t === 'none') return 0; return parseFloat(t.split(' ')[1] || '0') || 0; };
   // layout rect without the translate of the gap and glide effects, so rows do not jump under the pointer while they slide
@@ -53,6 +55,7 @@ export function treeDrag(root, opts = {}) {
     let off = ty(el), a = el.parentElement;
     while (a && a !== root) { if (a.matches(ITEM)) off += ty(a); a = a.parentElement; }
     const r = el.getBoundingClientRect();
+    off *= scale();
     return { top: r.top - off, bottom: r.bottom - off, left: r.left, width: r.width, height: r.height };
   };
   const parentOf = (item) => item.parentElement.closest('details.tree[data-kind]');
@@ -162,7 +165,10 @@ export function treeDrag(root, opts = {}) {
     if (!L) { el.classList.remove('is-on'); return; }
     const wasOn = el.classList.contains('is-on');
     if (!wasOn) el.classList.add('is-instant');
-    el.style.setProperty('--x', L.x + 'px'); el.style.setProperty('--y', L.y + 'px'); el.style.setProperty('--sx', String(L.w / st.lineW));
+    const zoom = scale();
+    el.style.setProperty('--x', (L.x / zoom) + 'px');
+    el.style.setProperty('--y', (L.y / zoom) + 'px');
+    el.style.setProperty('--sx', String(L.w / (st.lineW * zoom)));
     if (!wasOn) { void el.offsetWidth; el.classList.add('is-on'); requestAnimationFrame(() => el.classList.remove('is-instant')); }
   };
   const paint = (T) => {
@@ -180,7 +186,10 @@ export function treeDrag(root, opts = {}) {
     st.ghost.dataset.state = T && !T.ok ? 'no' : '';
     document.documentElement.classList.toggle('is-kit-no', !!(T && !T.ok));
   };
-  const place = () => { st.ghost.style.translate = (st.x + st.dx) + 'px ' + (st.y + st.dy) + 'px'; };
+  const place = () => {
+    const zoom = scale();
+    st.ghost.style.translate = (st.x / zoom + st.dx) + 'px ' + (st.y / zoom + st.dy) + 'px';
+  };
 
   const outsideInfo = () => ({ kind: st.kind, ids: st.ids.slice(), x: st.x, y: st.y, el: document.elementFromPoint(st.x, st.y) });
   const insideArea = () => { const r = (st.scroller || root).getBoundingClientRect(); return st.x >= r.left && st.x <= r.right && st.y >= r.top && st.y <= r.bottom; };
@@ -188,10 +197,11 @@ export function treeDrag(root, opts = {}) {
   const step = () => {
     if (!st) return;
     if (st.scroller) {
-      const r = st.scroller.getBoundingClientRect(), e = st.edge;
+      const zoom = scale();
+      const r = st.scroller.getBoundingClientRect(), e = st.edge * zoom;
       if (st.x >= r.left && st.x <= r.right) {
-        if (st.y < r.top + e && st.y >= r.top) st.scroller.scrollTop -= Math.ceil((r.top + e - st.y) / 4);
-        else if (st.y > r.bottom - e && st.y <= r.bottom) st.scroller.scrollTop += Math.ceil((st.y - (r.bottom - e)) / 4);
+        if (st.y < r.top + e && st.y >= r.top) st.scroller.scrollTop -= Math.ceil((r.top + e - st.y) / (4 * zoom));
+        else if (st.y > r.bottom - e && st.y <= r.bottom) st.scroller.scrollTop += Math.ceil((st.y - (r.bottom - e)) / (4 * zoom));
       }
     }
     if (insideArea()) {
@@ -227,7 +237,7 @@ export function treeDrag(root, opts = {}) {
     const line = document.createElement('div'); line.className = 'tree-drop-line'; line.setAttribute('aria-hidden', 'true'); document.body.append(line);
     const rootR = root.getBoundingClientRect();
     st = {
-      kind, items, ids: items.map((i) => i.dataset.id), ghost, line, lineW: rootR.width, x: e.clientX, y: e.clientY,
+      kind, items, ids: items.map((i) => i.dataset.id), ghost, line, lineW: rootR.width / scale(), x: e.clientX, y: e.clientY,
       dx: tokNum('--space-md'), dy: tokNum('--space-xs'), srcRect: rr, T: null, sig: '', mark: null, out: false, accept: false,
       scroller: scrollerOf(), edge: tokNum('--size-row'), openT: 0, raf: 0,
     };
@@ -253,7 +263,8 @@ export function treeDrag(root, opts = {}) {
   const flyBack = (ghost, srcRect) => {
     if (reduced()) { ghost.remove(); return; }
     const cur = ghost.style.translate;
-    const a = ghost.animate([{ translate: cur, opacity: 1 }, { translate: srcRect.left + 'px ' + srcRect.top + 'px', opacity: 0, scale: '1' }], { duration: tokNum('--dur-short'), easing: tokStr('--ease-out'), fill: 'forwards' });
+    const zoom = scale();
+    const a = ghost.animate([{ translate: cur, opacity: 1 }, { translate: (srcRect.left / zoom) + 'px ' + (srcRect.top / zoom) + 'px', opacity: 0, scale: '1' }], { duration: tokNum('--dur-short'), easing: tokStr('--ease-out'), fill: 'forwards' });
     a.onfinish = () => ghost.remove();
   };
   const end = (mode) => {
