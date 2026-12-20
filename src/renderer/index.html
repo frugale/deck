@@ -78,6 +78,13 @@
   <symbol id="i-live" viewBox="0 0 16 16"><path pathLength="1" d="M1.75 8h2.75l1.75-4.5 3.5 9 1.75-4.5h2.75"/></symbol>
   <symbol id="i-activity" viewBox="0 0 16 16"><path d="M1.75 8h2.75l1.75-4.5 3.5 9 1.75-4.5h2.75"/></symbol>
   <symbol id="i-sparkle" viewBox="0 0 16 16"><path d="M8 2c.5 3.2 2.8 5.5 6 6-3.2.5-5.5 2.8-6 6-.5-3.2-2.8-5.5-6-6 3.2-.5 5.5-2.8 6-6z"/></symbol>
+  <symbol stroke-width="2.25" id="i-brain" viewBox="0 0 24 24"><path d="M12 18V5M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4M17.598 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.598 1.5M17.997 5.125a4 4 0 0 1 2.526 5.77M18 18a4 4 0 0 0 2-7.464M19.967 17.483A4 4 0 1 1 12 18a4 4 0 1 1-7.967-.517M6 18a4 4 0 0 1-2-7.464M6.003 5.125a4 4 0 0 0-2.526 5.77"/></symbol>
+  <symbol stroke-width="2.25" id="i-zap" viewBox="0 0 24 24"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></symbol>
+  <symbol stroke-width="2.25" id="i-signal-low" viewBox="0 0 24 24"><path d="M2 20h.01"/><path d="M7 20v-4"/></symbol>
+  <symbol stroke-width="2.25" id="i-signal-medium" viewBox="0 0 24 24"><path d="M2 20h.01"/><path d="M7 20v-4"/><path d="M12 20v-8"/></symbol>
+  <symbol stroke-width="2.25" id="i-signal-high" viewBox="0 0 24 24"><path d="M2 20h.01"/><path d="M7 20v-4"/><path d="M12 20v-8"/><path d="M17 20V8"/></symbol>
+  <symbol stroke-width="2.25" id="i-signal" viewBox="0 0 24 24"><path d="M2 20h.01"/><path d="M7 20v-4"/><path d="M12 20v-8"/><path d="M17 20V8"/><path d="M22 4v16"/></symbol>
+  <symbol stroke-width="2.25" id="i-rocket" viewBox="0 0 24 24"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></symbol>
   <symbol id="i-context" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.75"/><path d="M8 2.25V8h5.75"/></symbol>
   <symbol id="i-hash" viewBox="0 0 16 16"><path d="M6.5 2.5 5.5 13.5m5-11-1 11M2.75 6h11m-11.5 4h11"/></symbol>
   <symbol id="i-coin" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.75"/><path d="M9.75 5.75H7.4a1.15 1.15 0 0 0 0 2.3h1.2a1.15 1.15 0 0 1 0 2.3H6.25M8 4.5v1.25m0 4.5v1.25"/></symbol>
@@ -215,50 +222,54 @@
   </div>
 </main>
 <aside id="info-panel" class="info" aria-label="Chat details" hidden data-i18n-aria-label="info.title">
-  <div id="info-pane" class="info__pane" hidden><span class="pane-num is-on"></span><b></b></div>
-  <details id="info-chat" class="sec sec--chat" open>
-    <summary data-i18n="task.chat"><svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg>Chat<svg class="icon icon--sm chev" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
-    <dl id="info-details" class="kv"></dl>
-  </details>
-  <details id="info-subagents" class="sec" open hidden>
-    <summary data-i18n="menu.tasks"><svg class="icon" aria-hidden="true"><use href="#i-tasks"/></svg>Tasks<span id="info-tasks-sum" class="sec__sum"></span><svg class="icon icon--sm chev" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
-    <ul id="info-tasks-list" class="acts"></ul>
-    <button id="info-tasks-more" class="linkbtn" type="button" aria-controls="info-tasks-list" aria-expanded="false" hidden></button>
-  </details>
-  <details id="info-monitors" class="sec" open hidden>
-    <summary data-i18n="info.monitors.label"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>Monitors<span id="info-monitors-sum" class="sec__sum"></span><svg class="icon icon--sm chev" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
-    <ul id="info-monitors-list" class="acts"></ul>
-    <button id="info-monitors-more" class="linkbtn" type="button" aria-controls="info-monitors-list" aria-expanded="false" hidden></button>
-  </details>
-  <details id="info-commands" class="sec" open hidden>
-    <summary data-i18n="info.commands.label"><svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg>Commands<span id="info-commands-sum" class="sec__sum"></span><svg class="icon icon--sm chev" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
-    <ul id="info-commands-list" class="acts"></ul>
-    <button id="info-commands-more" class="linkbtn" type="button" aria-controls="info-commands-list" aria-expanded="false" hidden></button>
-  </details>
-  <details id="info-procs" class="sec">
-    <summary data-i18n="info.procs.label"><svg class="icon" aria-hidden="true"><use href="#i-cpu"/></svg>Processes<span id="info-procs-sum" class="sec__sum"></span><svg class="icon icon--sm chev" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
-    <div id="info-procs-res" class="res" role="group" aria-label="Sort processes by" data-i18n-aria-label="info.procs.sort.label" hidden>
-      <button type="button" data-k="cpu" aria-expanded="true" aria-controls="info-procs-plist"><svg class="icon" aria-hidden="true"><use href="#i-cpu"/></svg><span></span></button>
-      <button type="button" data-k="ram" aria-expanded="false" aria-controls="info-procs-plist"><svg class="icon" aria-hidden="true"><use href="#i-memory"/></svg><span></span></button>
-      <button type="button" data-k="gpu" aria-expanded="false" aria-controls="info-procs-plist"><svg class="icon" aria-hidden="true"><use href="#i-gpu"/></svg><span></span></button>
-    </div>
-    <p id="info-procs-status" class="sort__status" role="status" hidden></p>
-    <div id="info-procs-plist" class="plist">
-      <div>
-        <div class="plist__head" data-i18n="info.procs.here">This chat</div>
-        <ul id="info-procs-list" class="procs"></ul>
+  <div class="info__scroll">
+    <div id="info-pane" class="info__pane" hidden><span class="pane-num is-on"></span><b></b></div>
+    <details id="info-chat" class="sec sec--chat" open>
+      <summary data-i18n="task.chat"><svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg>Chat<span class="sec__sum"></span><svg class="icon icon--sm chev" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+      <dl id="info-details" class="kv"></dl>
+    </details>
+    <details id="info-subagents" class="sec" open>
+      <summary data-i18n="menu.tasks"><svg class="icon" aria-hidden="true"><use href="#i-tasks"/></svg>Tasks<span id="info-tasks-sum" class="sec__sum"></span><svg class="icon icon--sm chev" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+      <ul id="info-tasks-list" class="acts"></ul>
+      <button id="info-tasks-more" class="link sec__more reveal" type="button" aria-controls="info-tasks-list" aria-expanded="false" hidden></button>
+    </details>
+    <details id="info-monitors" class="sec" open>
+      <summary data-i18n="info.monitors.label"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>Monitors<span id="info-monitors-sum" class="sec__sum"></span><svg class="icon icon--sm chev" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+      <ul id="info-monitors-list" class="acts"></ul>
+      <button id="info-monitors-more" class="link sec__more reveal" type="button" aria-controls="info-monitors-list" aria-expanded="false" hidden></button>
+    </details>
+    <details id="info-commands" class="sec" open>
+      <summary data-i18n="info.commands.label"><svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg>Commands<span id="info-commands-sum" class="sec__sum"></span><svg class="icon icon--sm chev" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+      <ul id="info-commands-list" class="acts"></ul>
+      <button id="info-commands-more" class="link sec__more reveal" type="button" aria-controls="info-commands-list" aria-expanded="false" hidden></button>
+    </details>
+    <div id="info-activity-state" class="reveal" hidden></div>
+    <details id="info-procs" class="sec">
+      <summary data-i18n="info.procs.label"><svg class="icon" aria-hidden="true"><use href="#i-cpu"/></svg>Processes<span id="info-procs-sum" class="sec__sum"></span><svg class="icon icon--sm chev" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+      <div id="info-procs-state" class="reveal" hidden></div>
+      <div id="info-procs-res" class="res reveal" role="group" aria-label="Sort processes by" data-i18n-aria-label="info.procs.sort.label" hidden>
+        <button class="btn btn--xs" type="button" data-k="cpu" aria-expanded="true" aria-controls="info-procs-plist"><svg class="icon" aria-hidden="true"><use href="#i-cpu"/></svg><span></span></button>
+        <button class="btn btn--xs" type="button" data-k="ram" aria-expanded="false" aria-controls="info-procs-plist"><svg class="icon" aria-hidden="true"><use href="#i-memory"/></svg><span></span></button>
+        <button class="btn btn--xs" type="button" data-k="gpu" aria-expanded="false" aria-controls="info-procs-plist"><svg class="icon" aria-hidden="true"><use href="#i-gpu"/></svg><span></span></button>
       </div>
-      <div id="info-procs-left" hidden>
-        <div class="plist__head"><span data-i18n="info.procs.background.head">In the background</span><button id="info-procs-end" class="btn" type="button" aria-controls="info-procs-confirm"></button></div>
-        <div id="info-procs-confirm" class="confirm" hidden>
-          <strong data-i18n="info.procs.background.title">End background processes?</strong>
-          <p id="info-procs-confirm-text"></p>
-          <div><button id="info-procs-cancel" class="btn" type="button" data-i18n="common.cancel">Cancel</button><button id="info-procs-go" class="btn btn--bad" type="button" data-i18n="info.procs.background.confirm">End processes</button></div>
+      <p id="info-procs-status" class="sort__status" role="status" hidden></p>
+      <div id="info-procs-plist" class="plist reveal" hidden>
+        <div>
+          <div class="plist__head" data-i18n="info.procs.here">This chat</div>
+          <ul id="info-procs-list" class="procs"></ul>
         </div>
-        <ul id="info-procs-background" class="procs"></ul>
+        <div id="info-procs-left" hidden>
+          <div class="plist__head"><span data-i18n="info.procs.background.head">In the background</span><button id="info-procs-end" class="btn" type="button" aria-controls="info-procs-confirm"></button></div>
+          <div id="info-procs-confirm" class="confirm" hidden>
+            <strong data-i18n="info.procs.background.title">End background processes?</strong>
+            <p id="info-procs-confirm-text"></p>
+            <div><button id="info-procs-cancel" class="btn" type="button" data-i18n="common.cancel">Cancel</button><button id="info-procs-go" class="btn btn--bad" type="button" data-i18n="info.procs.background.confirm">End processes</button></div>
+          </div>
+          <ul id="info-procs-background" class="procs"></ul>
+        </div>
       </div>
-    </div>
-  </details>
+    </details>
+  </div>
 </aside>
 <div id="info-resize" class="sidebar__resize info__resize" role="separator" aria-orientation="vertical" aria-label="Resize the details panel" tabindex="0" data-tip="Drag to resize. Double-click to reset" hidden data-i18n-aria-label="info.resize.label" data-i18n-tip="common.resize.tip"></div>
 </div>

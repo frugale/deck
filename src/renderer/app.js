@@ -3048,6 +3048,9 @@ function elapsed(chat) {
   return minutes < 60 ? `${minutes}:${String(seconds % 60).padStart(2, '0')}` : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
+const INFO_MODEL_MARKS = { haiku: 'zap', sonnet: 'gauge', opus: 'brain', fable: 'sparkle' };
+const INFO_EFFORT_MARKS = { low: 'signal-low', medium: 'signal-medium', high: 'signal-high', xhigh: 'signal', max: 'rocket' };
+
 function drawInfo(chat) {
   if (document.hidden || !infoPanelOpen || !chat || chat.id !== activeId || !$('info-chat').open) return;
   const account = [...accountState.accounts, ...accountState.others].find((entry) => entry.id === chat.account);
@@ -3059,14 +3062,19 @@ function drawInfo(chat) {
     canSwitch && !chat.bypassOn && !bypassOn() && infoAction('shield', t('badge.bypass.tip'), () => toggleBypass(chat)),
     canSwitch && !chat.adminOn && !adminOn() && infoAction('lock', t('badge.admin.tip'), () => toggleAdmin(chat)),
   ].filter(Boolean);
+  const effort = chat.effort?.toLowerCase();
+  const effortLabel = ['low', 'medium', 'high'].includes(effort) ? t(`common.effort.${effort}`) : chat.effort;
+  const model = chat.model?.toLowerCase().match(/\b(haiku|sonnet|opus|fable)\b/)?.[0];
+  const stateMark = chat.status === 'working' ? tabStatusIcon('working')
+    : chat.state === 'running' ? icon(chat.status === 'waiting' ? 'chat' : 'moon') : null;
   const rows = [
     ['topic', t('info.task'), chat.name, 'info-title', [], infoTitleTip(chat)],
-    ['activity', t('info.state'), STATE_LABEL[chat.state](chat)],
+    ['activity', t('info.state'), STATUS_LABEL[chat.status] ?? STATE_LABEL[chat.state](chat), null, [], null, stateMark],
     ['terminal', t('info.session'), chat.id.split('-')[0], 'info-session'],
     ['user', t('clean.col.account'), account?.name ?? chat.account],
-    ['sparkle', t('account.model.label'), chat.model],
-    ['gauge', t('sort.effort.label'), chat.effort],
-    ['shield', t('settings.permissions.title'), permissions, null, permissionActions],
+    ['sparkle', t('account.model.label'), chat.model, null, [], null, icon(INFO_MODEL_MARKS[model] ?? 'sparkle')],
+    ['gauge', t('sort.effort.label'), effortLabel, null, [], null, icon(INFO_EFFORT_MARKS[effort] ?? 'signal-medium')],
+    [permissions === t('info.permissions.default') ? 'lock' : 'shield', t('settings.permissions.title'), permissions, null, permissionActions],
     ['clock', t('info.elapsed'), elapsed(chat), 'info-elapsed'],
     ['context', t('usage.context.label'), context],
     ['hash', t('info.tokens'), tokens],
@@ -3090,7 +3098,7 @@ ${t('chat.link.linked-tip')}` : t('chat.link.tip'), linkChat),
   if (sessionId) sessionId.dataset.tip = chat.id;
 }
 // A key-value pair of the details panel: icon and label at the start, value at the end.
-function infoRow(name, label, value, id, actions = [], tip) {
+function infoRow(name, label, value, id, actions = [], tip, valueMark) {
   const term = node('dt', '', label);
   const mark = icon(name);
   mark.classList.add('icon--sm');
@@ -3099,6 +3107,11 @@ function infoRow(name, label, value, id, actions = [], tip) {
   const text = node('span', 'kv__v', value);
   if (id) text.id = id;
   if (tip) text.dataset.tip = tip;
+  if (valueMark) {
+    valueMark.classList.add('icon--sm');
+    valueMark.setAttribute('aria-hidden', 'true');
+    detail.append(valueMark);
+  }
   detail.append(text, ...actions);
   return [term, detail];
 }
@@ -3151,6 +3164,7 @@ const TASK_CAUSES = ['account', 'env', 'brief', 'code', 'frugal'];
 const timedOut = (text) => /timed out/i.test(text ?? '');
 // Earlier failed tries make a running task retrying and a finished one done after retries; a failure that left changes in the tree is its own state.
 function taskState(task) {
+  if (task.cut === true) return 'cut';
   const retries = triesOf(task).length;
   if (task.running) return retries ? 'retrying' : 'running';
   if (task.status === 'cancelled') return 'cancelled';
@@ -3158,13 +3172,18 @@ function taskState(task) {
   if (checkFailed(task) || /after changing/.test(task.result ?? '')) return 'changed';
   return timedOut(task.result) || timedOut(triesOf(task).at(-1)?.reason) ? 'timeout' : 'failed';
 }
-const stateLabel = (state, task) => (state === 'retried' ? tp('info.status.retried', triesOf(task).length) : TASK_STATUS[state]);
-const STATUS_MARK = { running: 'working', live: 'live', done: 'check', retried: 'check-retry', changed: 'alert', timeout: 'clock', failed: 'x', cancelled: 'cancel', interrupted: 'cancel', stopped: 'cancel', killed: 'cancel', retrying: 'retry', background: 'moon' };
-const TASK_RANK = { running: 0, retrying: 0, failed: 1, changed: 1, timeout: 1, cancelled: 2, done: 2, retried: 2 };
+const stateLabel = (state, task) => (state === 'cut' ? t('info.tasks.cut') : state === 'retried' ? tp('info.status.retried', triesOf(task).length) : TASK_STATUS[state]);
+const STATUS_MARK = { cut: 'cancel', live: 'live', done: 'check', retried: 'check-retry', changed: 'alert', timeout: 'clock', failed: 'x', cancelled: 'cancel', interrupted: 'cancel', stopped: 'cancel', killed: 'cancel', background: 'moon' };
+const TASK_RANK = { running: 0, retrying: 0, cut: 1, failed: 1, changed: 1, timeout: 1, cancelled: 2, done: 2, retried: 2 };
 function statusMark(state, label) {
+  if (state === 'running' || state === 'retrying') {
+    const mark = tabStatusIcon('working');
+    mark.setAttribute('aria-label', label);
+    return mark;
+  }
   const mark = node('span', `st is-${state}`);
   // Inlined, so CSS can move the parts: loops while work goes on, once for failed, timeout and changed, still when done.
-  const image = state === 'running' ? workingIcon() : inlineIcon(STATUS_MARK[state]);
+  const image = inlineIcon(STATUS_MARK[state]);
   image.setAttribute('aria-hidden', 'true');
   mark.append(image);
   mark.setAttribute('role', 'img');
@@ -4440,13 +4459,41 @@ function taskRow(task, twoLine = false) {
   // A run job is a command frugal ran on this computer, with no model or account: its own chip, not Delegate plus Local.
   const type = /:agent-[^:]+\.jsonl$/.test(task.key) ? 'subagent' : task.kind === 'run' ? 'run' : 'delegate';
   const typeLabel = t(`info.task.type.${type}`);
-  let row;
-  if (twoLine) {
-    const wrong = state === 'failed' || state === 'timeout' || state === 'changed';
-    const rest = [type !== 'run' && account, cost, taskSpan(seconds) || infoTime(task.updatedAt)].filter(Boolean).join(' · ');
-    row = actRow(task.key, state, status, title, { meta: [typeChip(type, typeLabel), ...(wrong ? [node('span', 'r', status), rest ? ' · ' : ''] : []), rest] });
-  } else {
-    row = actRow(task.key, state, status, title, { end: [local ? t('info.local.label') : account, taskSpan(seconds)].filter(Boolean).join(' · ') });
+  const delegate = type === 'delegate';
+  const cut = task.cut === true;
+  const old = cut && task.old === true;
+  const count = delegate && Number.isFinite(task.changed) ? String(task.changed) : '';
+  const files = count && t('info.tasks.changed', { count });
+  const output = delegate && typeof task.lastOutput === 'string' ? task.lastOutput.trim() : '';
+  const wrong = state === 'failed' || state === 'timeout' || state === 'changed';
+  const time = taskSpan(seconds) || infoTime(task.updatedAt);
+  const rest = [type !== 'run' && account, cost, time].filter(Boolean).join(' · ');
+  const row = actRow(task.key, state, status, title, {
+    end: !twoLine && [local ? t('info.local.label') : account, taskSpan(seconds)].filter(Boolean).join(' · '),
+  });
+  if (cut) row.classList.add('act--cut');
+  if (twoLine || cut || output) {
+    row.classList.add('act--2');
+    const main = row.querySelector('.act__main');
+    main.classList.add('act__body');
+    const sub = node('span', 'act__sub');
+    if (cut) sub.append(node('span', 'chip', status));
+    if (old) sub.append(node('span', 'chip', t('info.tasks.old')));
+    if (output) sub.append(node('span', 'act__out', output));
+    else if (twoLine) {
+      if (!cut) sub.append(typeChip(type, typeLabel));
+      sub.append(node('span', wrong ? 'act__m r' : 'act__m', [wrong && status, rest].filter(Boolean).join(' · ')));
+    }
+    main.append(sub);
+  }
+  if (files) {
+    const changed = node('span', 'act__files');
+    changed.setAttribute('aria-label', files);
+    changed.dataset.tip = files;
+    const mark = icon('file');
+    mark.classList.add('icon--sm');
+    changed.append(mark, count);
+    row.append(changed);
   }
   const item = taskItem(task, type === 'delegate');
   row.summary = [item, title];
@@ -4458,9 +4505,9 @@ function taskRow(task, twoLine = false) {
       state, status, title, item, type: [type, typeLabel],
       outItem: task.cause === 'account' && isFailed(task) ? 'errors' : 'results',
       outKey: `out:${task.key}`,
-      sub: [taskStatus(task), taskSpan(seconds)].filter(Boolean).join(' · '),
-      bad: isFailed(task),
-      why: whyFailed(task),
+      sub: [cut ? status : taskStatus(task), old && t('info.tasks.old'), taskSpan(seconds)].filter(Boolean).join(' · '),
+      bad: !cut && isFailed(task),
+      why: !cut && whyFailed(task),
       about: activityAbout(task),
       cmd: task.check,
       rows: [
@@ -4471,6 +4518,8 @@ function taskRow(task, twoLine = false) {
         [t('account.model.label'), task.model],
         [t('task.spend'), [tokens, cost].filter(Boolean).join(', ')],
         [t('task.chat'), chat],
+        [t('info.tasks.changed-label'), count],
+        [t('info.tasks.last-output'), output],
         [t('task.when'), task.updatedAt && new Date(task.updatedAt).toLocaleString()],
       ].filter(([, value]) => value),
       out: task.result,
@@ -4573,9 +4622,7 @@ function commandRow(command) {
 }
 function drawActivitySection(id, items, expanded, row, label) {
   const list = $(`${id}-list`);
-  const section = list.closest('details');
-  section.hidden = !items.length;
-  if (section.open) replaceRows(list, items.slice(0, expanded ? items.length : ACTIVITY_SHOWN).flatMap((item) => {
+  if (list.closest('details').open) replaceRows(list, items.slice(0, expanded ? items.length : ACTIVITY_SHOWN).flatMap((item) => {
     // One entry that cannot be drawn is left out, never the whole section.
     try {
       return [listItem(row(item))];
@@ -4682,11 +4729,15 @@ function drawProcs(chat, data) {
     button.setAttribute('aria-label', `${procName(kind)} ${text}`);
     button.dataset.tip = t('info.procs.sort.tip', { name: procName(kind), value: text });
   }
-  $('info-procs-plist').hidden = !procListOpen;
+  $('info-procs-state').hidden = Boolean(processes.length);
+  if (!processes.length && !$('info-procs-state').firstChild?.classList.contains('state--empty')) {
+    drawInfoLoadState('info-procs-state', 'empty', t('info.procs.empty'), chat);
+  }
+  $('info-procs-plist').hidden = !procListOpen || !processes.length;
   const sorted = [...processes].sort((a, b) => procValue(b, procSort) - procValue(a, procSort));
   const here = sorted.filter((proc) => !proc.background);
   const background = sorted.filter((proc) => proc.background);
-  replaceRows($('info-procs-list'), processes.length ? here.map((proc) => procRow(chat, proc)) : [listItem(emptyState(t('info.procs.empty')))]);
+  replaceRows($('info-procs-list'), here.map((proc) => procRow(chat, proc)));
   $('info-procs-left').hidden = !background.length;
   replaceRows($('info-procs-background'), background.map((proc) => procRow(chat, proc)));
   const end = $('info-procs-end');
@@ -4706,7 +4757,9 @@ function clearProcs() {
   $('info-procs-res').hidden = true;
   $('info-procs-left').hidden = true;
   $('info-procs-confirm').hidden = true;
-  $('info-procs-plist').hidden = false;
+  $('info-procs-plist').hidden = true;
+  $('info-procs-state').hidden = true;
+  $('info-procs-state').replaceChildren();
   $('info-procs-list').replaceChildren();
   $('info-procs-background').replaceChildren();
   $('info-procs-sum').replaceChildren();
@@ -4727,6 +4780,23 @@ $('info-procs-cancel').onclick = () => {
   $('info-procs-end').focus();
 };
 
+function drawInfoLoadState(id, state, message, chat, retry) {
+  const panel = $(id);
+  const empty = state === 'empty';
+  const edit = empty && chat.state === 'running' ? () => chat.term.focus() : null;
+  const box = emptyState(message, retry || edit, t(empty ? 'info.activity.write' : 'common.retry'));
+  box.className = `state state--${state}`;
+  if (retry) box.classList.add('state--bad');
+  box.firstChild.classList.add('state__text');
+  box.firstChild.setAttribute('role', 'status');
+  const mark = node('span', state === 'loading' ? 'spinner' : 'state__icon');
+  mark.setAttribute('aria-hidden', 'true');
+  if (state !== 'loading') mark.append(icon(retry ? 'circle-alert' : id === 'info-procs-state' ? 'cpu' : 'tasks'));
+  box.prepend(mark);
+  panel.replaceChildren(box);
+  panel.hidden = false;
+}
+
 let procsPolling;
 let procsFailed = false;
 const procsVisible = (generation) => !document.hidden && generation === infoGeneration && !$('info-panel').hidden && $('info-procs').open;
@@ -4737,8 +4807,8 @@ async function refreshProcs(chat, generation) {
     return;
   }
   if (procsFailed) return;
-  const list = $('info-procs-list');
-  if (!list.childElementCount) list.replaceChildren(listItem(loadingState()));
+  const state = $('info-procs-state');
+  if (!procData && state.hidden) drawInfoLoadState('info-procs-state', 'loading', t('common.loading'), chat);
   if (chat.state === 'starting') return;
   procsPolling = generation;
   try {
@@ -4748,11 +4818,11 @@ async function refreshProcs(chat, generation) {
     if (!procsVisible(generation) || $('confirm-dialog').open) return;
     procsFailed = true;
     clearProcs();
-    list.replaceChildren(listItem(emptyState(t('info.procs.error', { error }), () => {
+    drawInfoLoadState('info-procs-state', 'error', t('info.procs.error', { error }), chat, () => {
       procsFailed = false;
-      list.replaceChildren();
+      drawInfoLoadState('info-procs-state', 'loading', t('common.loading'), chat);
       refreshProcs(chat, generation);
-    })));
+    });
   } finally {
     if (procsPolling === generation) procsPolling = undefined;
   }
@@ -4841,6 +4911,10 @@ function syncInfoPanel() {
   closeCard();
   drawSubagents([], []);
   drawCommands([]);
+  for (const section of ['tasks', 'monitors', 'commands']) sectionSum(`info-${section}`, '', '');
+  const activity = $('info-activity-state');
+  activity.hidden = true;
+  activity.replaceChildren();
   procsFailed = false;
   clearProcs();
   showStatus('info-procs-status', '');
@@ -4852,27 +4926,38 @@ function syncInfoPanel() {
     return;
   }
   let polling = false;
+  let failed = false;
   let snapshot;
-  infoRefresh = async () => {
+  infoRefresh = async (retry = false) => {
     if (document.hidden || generation !== infoGeneration) return;
     refreshProcs(chat, generation);
-    if (polling) return;
+    if (polling || (failed && !retry)) return;
     polling = true;
+    if (snapshot === undefined || retry) drawInfoLoadState('info-activity-state', 'loading', t('common.loading'), chat);
     try {
-      const [agents, commands] = await Promise.all([deck.subagents(chat.id, chat.cwd), deck.commands(chat.id, chat.cwd)]);
+      const [tasks, commands, delegates] = await Promise.all([
+        deck.subagents(chat.id, chat.cwd), deck.commands(chat.id, chat.cwd), deck.allTasks(),
+      ]);
       if (!document.hidden && generation === infoGeneration) {
+        // The per-chat list has subagents and older jobs. The global list adds the recent delegates' live data.
+        const byKey = new Map(delegates
+          .filter((task) => (task.chat ? task.chat === chat.id : task.cwd === chat.cwd))
+          .map((task) => [`${chat.id}:${task.name}`, task]));
+        const agents = tasks.map((task) => ({ ...task, ...byKey.get(task.key), key: task.key }));
         const next = JSON.stringify([agents, commands]);
-        if (next === snapshot) return;
+        if (next === snapshot && !failed) return;
+        failed = false;
+        activity.hidden = Boolean(agents.length || commands.length);
+        if (!activity.hidden) drawInfoLoadState('info-activity-state', 'empty', t('info.activity.empty'), chat);
         snapshot = next;
         drawSubagents(agents, commands);
         drawCommands(commands);
         noticeFailures(chat, agents, commands);
       }
-    } catch {
+    } catch (error) {
       if (!document.hidden && generation === infoGeneration) {
-        snapshot = undefined;
-        drawSubagents([], []);
-        drawCommands([]);
+        failed = true;
+        drawInfoLoadState('info-activity-state', 'error', t('info.activity.error', { error }), chat, () => infoRefresh(true));
       }
     } finally {
       polling = false;
