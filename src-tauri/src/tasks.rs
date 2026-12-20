@@ -424,15 +424,21 @@ pub async fn tasks_all(app: AppHandle) -> Vec<Value> {
         let home = app.state::<Mutex<crate::accounts::Accounts>>().lock().unwrap().home.clone();
         let now = ms(SystemTime::now());
         let mut cache = CACHE.lock().unwrap();
-        let mut tasks: Vec<Value> = delegate_jobs(&mut cache.jobs, &crate::compat::data_dir(&home).join("jobs.jsonl")).iter().map(|job| {
+        let data = crate::compat::data_dir(&home);
+        let mut tasks: Vec<(Value, bool)> = delegate_jobs(&mut cache.jobs, &data.join("jobs.jsonl")).iter().map(|job| {
             let mut task = job_task(job, now);
             task["chat"] = job["session"].clone();
             task["cwd"] = job["cwd"].clone();
-            task
+            (task, job["status"] == "running")
         }).collect();
-        tasks.sort_by(|a, b| b["updatedAt"].as_f64().partial_cmp(&a["updatedAt"].as_f64()).unwrap_or(std::cmp::Ordering::Equal));
+        tasks.sort_by(|a, b| b.0["updatedAt"].as_f64().partial_cmp(&a.0["updatedAt"].as_f64()).unwrap_or(std::cmp::Ordering::Equal));
         tasks.truncate(300);
-        tasks
+        // The live state is read only for the jobs that are listed.
+        let pending = data.join("pending");
+        tasks.into_iter().map(|(mut task, was_running)| {
+            merge_pending(&mut task, was_running, &pending, now / 1000.0);
+            task
+        }).collect()
     })
     .await
     .unwrap_or_default()
@@ -464,6 +470,53 @@ fn job_task(job: &Value, now: f64) -> Value {
         task.insert("result".into(), json!(utf16_prefix(result, 600)));
     }
     Value::Object(task)
+}
+
+// A cut delegate older than this is only worth cleaning up.
+const OLD_S: f64 = 3.0 * 86400.0;
+
+// The plugin writes numbers as strings or numbers.
+fn pending_num(value: &Value) -> Option<f64> {
+    value.as_f64().or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
+}
+
+#[cfg(windows)]
+fn pid_alive(pid: u32) -> bool {
+    use windows::Win32::{Foundation::CloseHandle, System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION}};
+    // SAFETY: the handle is closed before returning and `code` is a valid out pointer.
+    unsafe {
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        let mut code = 0u32;
+        // STILL_ACTIVE is 259.
+        let alive = GetExitCodeProcess(process, &mut code).map_or(true, |()| code == 259);
+        let _ = CloseHandle(process);
+        alive
+    }
+}
+#[cfg(not(windows))]
+fn pid_alive(pid: u32) -> bool { Path::new(&format!("/proc/{pid}")).exists() }
+
+// The plugin's live state of a delegate (pending/<id>.json, and <id>.exit once its worker finished) joins the task of the same id.
+// A live worker keeps a job running even when its server died or STALE_S passed.
+fn merge_pending(task: &mut Value, was_running: bool, dir: &Path, now_s: f64) {
+    let Some(id) = task["name"].as_str().filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).map(str::to_owned) else { return };
+    let Ok(pending) = fs::read(dir.join(format!("{id}.json"))).and_then(|bytes| serde_json::from_slice::<Value>(&bytes).map_err(Into::into)) else { return };
+    // Only a known worker that died cuts a job: a record without a valid pid says nothing about it.
+    let worker = pending_num(&pending["worker_pid"]).filter(|pid| *pid >= 1.0 && *pid <= f64::from(u32::MAX)).map(|pid| pid as u32);
+    let alive = worker.is_some_and(pid_alive);
+    let finished = dir.join(format!("{id}.exit")).exists();
+    let cut = !finished && worker.is_some() && !alive;
+    if alive && was_running && task["status"] == "interrupted" {
+        task["status"] = json!("running");
+        task["running"] = json!(true);
+    }
+    task["changed"] = json!(pending["changed"].as_array().map_or(0, Vec::len));
+    if let Some(line) = pending["last_output"].as_str() {
+        task["lastOutput"] = json!(utf16_prefix(line, 200));
+    }
+    task["cut"] = json!(cut);
+    task["old"] = json!(cut && pending_num(&pending["updated"]).is_some_and(|updated| now_s - updated > OLD_S));
+    task["finished"] = json!(finished);
 }
 
 // Written by frugal's delegate tool: a line when each brief starts and one when it ends.
@@ -574,6 +627,45 @@ mod tests {
         let run = job_task(&json!({"id": "r", "kind": "run", "level": "light", "tokens": 9, "status": "done", "start": 10.0, "end": 72.4, "result": "frugal: check `cargo test` exited 0, passed:
 ok"}), 0.0);
         assert_eq!((&run["check"], &run["seconds"], &run["kind"], &run["level"], &run["tokens"]), (&json!("cargo test"), &json!(62), &json!("run"), &json!("light"), &json!(9)));
+    }
+
+    #[test]
+    fn merges_the_live_state_of_a_delegate() {
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("deck-pending-{}-{stamp}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let now = 1_000_000.0;
+        let dead = 4_000_000_000u32;
+        let write = |id: &str, body: Value| fs::write(dir.join(format!("{id}.json")), body.to_string()).unwrap();
+        let merged = |id: &str, was_running: bool, status: &str| {
+            let mut task = json!({ "name": id, "status": status, "running": false });
+            merge_pending(&mut task, was_running, &dir, now);
+            task
+        };
+        write("a", json!({ "changed": ["x.rs", "y.rs", "z.txt"], "last_output": "😀".repeat(150), "worker_pid": dead.to_string(), "updated": now - 60.0 }));
+        let a = merged("a", true, "running");
+        assert_eq!(a["changed"], 3);
+        assert_eq!(a["lastOutput"], "😀".repeat(100));
+        assert_eq!((&a["cut"], &a["old"], &a["finished"]), (&json!(true), &json!(false), &json!(false)));
+
+        fs::write(dir.join("a.exit"), "0").unwrap();
+        let a = merged("a", true, "done");
+        assert_eq!((&a["cut"], &a["old"], &a["finished"]), (&json!(false), &json!(false), &json!(true)));
+
+        write("b", json!({ "worker_pid": dead, "updated": (now - 3.0 * 86400.0 - 1.0).to_string() }));
+        let b = merged("b", true, "running");
+        assert_eq!((&b["cut"], &b["old"], &b["changed"]), (&json!(true), &json!(true), &json!(0)));
+        assert!(b.get("lastOutput").is_none());
+
+        // A live worker is not cut and keeps a stale job running.
+        write("c", json!({ "worker_pid": std::process::id(), "server_pid": dead, "updated": 0 }));
+        let c = merged("c", true, "interrupted");
+        assert_eq!((&c["cut"], &c["old"], &c["status"], &c["running"]), (&json!(false), &json!(false), &json!("running"), &json!(true)));
+        assert_eq!(merged("c", false, "interrupted")["status"], "interrupted");
+
+        assert!(merged("none", true, "running").get("cut").is_none());
+        assert!(merged("../a", true, "running").get("cut").is_none());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
