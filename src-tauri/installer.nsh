@@ -55,12 +55,54 @@ FunctionEnd
 !insertmacro FRUGAL_DARK ""
 !insertmacro FRUGAL_DARK "un."
 
+; The Deck was called "Frugal Deck" (uninstall key, program folder and exe of that name). Its updater and Frugale Deck Setup run this
+; installer silently, and the new name has its own uninstall key, so without this the old install would stay beside the new one.
+; The old uninstaller runs first (shortcuts, registry entry, program files, administrator task); what it leaves of the key and the
+; folder goes too, and only a folder named "Frugal Deck". The data folders are never touched.
+!define OLD_DECK_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Frugal Deck"
+!define OLD_DECK_EXE "frugal-deck.exe"
+
+!macro REMOVE_OLD_DECK ROOT
+  ReadRegStr $R0 ${ROOT} "${OLD_DECK_KEY}" "DisplayVersion"
+  ${If} $R0 != ""
+    ReadRegStr $R1 ${ROOT} "${OLD_DECK_KEY}" "InstallLocation"
+    ; Stored with quotes around it.
+    StrCpy $R2 $R1 1
+    ${If} $R2 == "$\""
+      StrCpy $R1 $R1 -1
+      StrCpy $R1 $R1 "" 1
+    ${EndIf}
+    nsExec::Exec '"$SYSDIR\taskkill.exe" /F /T /IM ${OLD_DECK_EXE}'
+    Pop $R2
+    ${If} $R1 != ""
+    ${AndIf} ${FileExists} "$R1\uninstall.exe"
+      ; _?= keeps uninstall.exe in place instead of handing over to a copy, so ExecWait returns when it is done.
+      ExecWait '"$R1\uninstall.exe" /S _?=$R1'
+      Delete "$R1\uninstall.exe"
+    ${EndIf}
+    DeleteRegKey ${ROOT} "${OLD_DECK_KEY}"
+    StrCpy $R2 $R1 "" -12
+    ${If} $R2 == "\Frugal Deck"
+    ${AndIf} ${FileExists} "$R1\${OLD_DECK_EXE}"
+      RMDir /r "$R1"
+    ${ElseIf} $R2 == "\Frugal Deck"
+      RMDir "$R1"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro NSIS_HOOK_PREINSTALL
+  !insertmacro REMOVE_OLD_DECK HKCU
+  !insertmacro REMOVE_OLD_DECK HKLM
+!macroend
+
 ; Administrator chats register a scheduled task that starts this exe; uninstalling removes it (it fails quietly without the rights).
 !macro NSIS_HOOK_PREUNINSTALL
+  nsExec::Exec 'schtasks.exe /Delete /TN "\Frugale Deck\Administrator helper" /F'
   nsExec::Exec 'schtasks.exe /Delete /TN "\Frugal Deck\Administrator helper" /F'
 !macroend
 
-; Frugal Deck Setup passes its own path in /SETUP=: a copy beside the Deck becomes the uninstaller Windows opens, in the
+; Frugale Deck Setup passes its own path in /SETUP=: a copy beside the Deck becomes the uninstaller Windows opens, in the
 ; Deck's style with the data choices; uninstall.exe stays as the quiet uninstaller.
 !macro NSIS_HOOK_POSTINSTALL
   ${GetParameters} $R0
@@ -68,17 +110,17 @@ FunctionEnd
   ${GetOptions} $R0 "/SETUP=" $R1
   ${IfNot} ${Errors}
   ${AndIf} ${FileExists} "$R1"
-    ${If} $R1 != "$INSTDIR\Frugal Deck Setup.exe"
-      CopyFiles /SILENT "$R1" "$INSTDIR\Frugal Deck Setup.exe"
+    ${If} $R1 != "$INSTDIR\Frugale Deck Setup.exe"
+      CopyFiles /SILENT "$R1" "$INSTDIR\Frugale Deck Setup.exe"
     ${EndIf}
-    ${If} ${FileExists} "$INSTDIR\Frugal Deck Setup.exe"
-      WriteRegStr SHCTX "${UNINSTKEY}" "UninstallString" "$\"$INSTDIR\Frugal Deck Setup.exe$\" --uninstall"
+    ${If} ${FileExists} "$INSTDIR\Frugale Deck Setup.exe"
+      WriteRegStr SHCTX "${UNINSTKEY}" "UninstallString" "$\"$INSTDIR\Frugale Deck Setup.exe$\" --uninstall"
       WriteRegStr SHCTX "${UNINSTKEY}" "QuietUninstallString" "$\"$INSTDIR\uninstall.exe$\" /S"
     ${EndIf}
   ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
-  Delete "$INSTDIR\Frugal Deck Setup.exe"
+  Delete "$INSTDIR\Frugale Deck Setup.exe"
   RMDir "$INSTDIR"
 !macroend

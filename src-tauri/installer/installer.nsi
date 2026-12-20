@@ -565,7 +565,7 @@ Function .onInit
 
   !if "${INSTALLMODE}" == "both"
     !insertmacro MULTIUSER_INIT
-    ; MULTIUSER_INIT sets the chosen mode's folder; a /D from Frugal Deck Setup wins over it.
+    ; MULTIUSER_INIT sets the chosen mode's folder; a /D from Frugale Deck Setup wins over it.
     ${If} $DeckInstDir != "${PLACEHOLDER_INSTALL_DIR}"
       StrCpy $INSTDIR $DeckInstDir
     ${EndIf}
