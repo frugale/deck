@@ -1223,12 +1223,16 @@ const SORTS = {
   largest: (a, b) => (b.size ?? 0) - (a.size ?? 0),
 };
 async function loadLib() {
-  if (!lib) $('grid').replaceChildren(emptyState(t('recordings.loading')));
+  if (!lib) {
+    $('grid').closest('.lib').toggleAttribute('data-empty', true);
+    $('grid').replaceChildren(...Array.from({ length: 6 }, () => $('clip-skel').content.firstElementChild.cloneNode(true)));
+  }
   const result = await invoke('recorder_list');
   if (result.error) {
     lib = null;
     $('lib-count').textContent = '';
     $('lib-summary').textContent = '';
+    $('grid').closest('.lib').toggleAttribute('data-empty', true);
     return $('grid').replaceChildren(emptyState(t('recordings.error', { error: result.error }), loadLib));
   }
   lib = result;
@@ -1240,9 +1244,16 @@ function drawLib() {
   $('lib-count').textContent = items.length;
   $('lib-summary').textContent = tp('rec.lib.count', items.length, { size: sizeText(items.reduce((sum, item) => sum + (item.size ?? 0), 0)) });
   $('grid').closest('.lib').toggleAttribute('data-empty', !items.length);
-  $('grid').replaceChildren(...(items.length ? items.map(clip) : [libEmpty()]));
+  $('grid').dataset.layout = libLayout();
+  $('grid').replaceChildren(...(items.length ? items.map((item, index) => clip(item, index)) : [libEmpty()]));
 }
 $('lib-sort').onchange = drawLib;
+const libLayout = () => (localStorage.getItem('recLibLayout') === 'list' ? 'list' : 'grid');
+for (const radio of document.querySelectorAll('input[name="lib-layout"]')) radio.checked = radio.value === libLayout();
+$('lib-layout').onchange = (event) => {
+  localStorage.setItem('recLibLayout', event.target.value);
+  $('grid').dataset.layout = libLayout();
+};
 
 const midnight = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 function when(ms) {
@@ -1254,27 +1265,78 @@ function when(ms) {
   return date.toLocaleDateString(currentLanguage(), { day: 'numeric', month: 'short' });
 }
 
-function clip(item) {
+let clipMenus = 0;
+function clip(item, index = 0) {
   const article = $('clip').content.firstElementChild.cloneNode(true);
   applyI18n(article);
+  article.style.setProperty('--i', index);
   const image = article.querySelector('img');
   if (item.thumbnail) image.src = item.thumbnail;
   else image.hidden = true;
   article.querySelector('.clip__dur').textContent = clipTime(item.duration ?? 0);
   article.querySelector('.clip__name').textContent = item.title ?? item.name ?? item.id;
-  const meta = article.querySelector('.clip__meta');
-  meta.textContent = [item.started ? when(item.started) : '', sizeText(item.size ?? 0)].filter(Boolean).join(' · ');
-  if (item.notes) meta.append(node('span', 'rx-chip', tp('rec.clip.notes', item.notes)));
-  // The main window sends it: it knows the open chat.
-  article.querySelector('[data-act="send"]').onclick = () => tauri.event.emitTo('main', 'rec-send', { id: item.id })
-    .then(() => note(t('rec.clip.sending')), (error) => fail(String(error)));
-  article.querySelector('[data-act="play"]').onclick = () => play(item.id);
-  article.querySelector('[data-act="reveal"]').onclick = async () => {
-    const result = await invoke('recorder_reveal', { id: item.id });
-    if (result?.error) fail(t('rec.reveal.failed', { error: result.error }));
+  article.querySelector('.clip__meta').textContent = [item.started ? when(item.started) : '', sizeText(item.size ?? 0), item.notes ? tp('rec.clip.notes', item.notes) : '']
+    .filter(Boolean).join(' · ');
+  const menu = article.querySelector('.menu');
+  const more = article.querySelector('[data-act="more"]');
+  menu.id = `clip-menu-${clipMenus += 1}`;
+  menu.setAttribute('aria-label', article.querySelector('.clip__name').textContent);
+  more.setAttribute('popovertarget', menu.id);
+  menu.addEventListener('beforetoggle', (event) => { if (event.newState === 'open') placeMenu(menu, more); });
+  const acts = {
+    // The main window sends it: it knows the open chat.
+    send: () => tauri.event.emitTo('main', 'rec-send', { id: item.id }).then(() => note(t('rec.clip.sending')), (error) => fail(String(error))),
+    play: () => play(item.id),
+    reveal: async () => {
+      const result = await invoke('recorder_reveal', { id: item.id });
+      if (result?.error) fail(t('rec.reveal.failed', { error: result.error }));
+    },
+    rename: () => renameClip(item, more),
+    delete: () => removeClip(item, article, more),
   };
-  article.querySelector('[data-act="delete"]').onclick = (event) => removeClip(item, article, event.currentTarget);
+  for (const button of article.querySelectorAll('[data-act]:not([data-act="more"])')) {
+    button.onclick = () => {
+      if (menu.matches(':popover-open')) menu.hidePopover();
+      acts[button.dataset.act]();
+    };
+  }
+  article.onclick = (event) => {
+    if (event.target.closest('button, .menu')) return;
+    for (const other of $('grid').querySelectorAll('.clip[aria-current]')) other.removeAttribute('aria-current');
+    article.setAttribute('aria-current', 'true');
+  };
   return article;
+}
+
+// The card menu opens under its button, its end edge on the button's, and above it when there is no room below.
+function placeMenu(menu, button) {
+  const at = button.getBoundingClientRect();
+  menu.style.left = '0px';
+  menu.style.top = '0px';
+  requestAnimationFrame(() => {
+    const { width, height } = menu.getBoundingClientRect();
+    const gap = 4;
+    const below = at.bottom + gap + height <= innerHeight;
+    menu.dataset.side = below ? 'bottom' : 'top';
+    menu.style.left = `${Math.max(gap, Math.min(at.right - width, innerWidth - width - gap))}px`;
+    menu.style.top = `${below ? at.bottom + gap : Math.max(gap, at.top - gap - height)}px`;
+  });
+}
+
+async function renameClip(item, opener) {
+  const dialog = $('rename-dialog');
+  const input = $('rename-input');
+  input.value = item.title ?? '';
+  dialog.returnValue = '';
+  dialog.showModal();
+  input.select();
+  const ok = await new Promise((resolve) => dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok'), { once: true }));
+  opener.focus();
+  if (!ok || input.value.trim() === (item.title ?? '')) return;
+  const result = await invoke('recorder_rename', { id: item.id, title: input.value });
+  if (result?.error) return fail(t('rec.rename.failed', { error: result.error }));
+  item.title = result.title;
+  drawLib();
 }
 
 async function play(id) {
@@ -1301,6 +1363,8 @@ async function removeClip(item, article, button) {
   if (result.error) return fail(t('recordings.delete-failed', { error: result.error }));
   const index = [...$('grid').children].indexOf(article);
   lib.recordings = lib.recordings.filter((other) => other.id !== item.id);
+  article.classList.add('is-leaving');
+  await new Promise((resolve) => setTimeout(resolve, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 200));
   drawLib();
   const clips = $('grid').children;
   (clips[Math.min(index, clips.length - 1)]?.querySelector('button') ?? $('lib-folder')).focus();

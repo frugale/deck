@@ -2048,12 +2048,25 @@ fn item(folder: &Path) -> Option<Value> {
     let frames = fs::read(folder.join("frames.json")).ok().and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok()).map_or(0, |f| f.len());
     let thumbnail = fs::read(folder.join("thumb.png")).ok().map(|png| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)));
     let id = folder.file_name()?.to_str()?;
-    Some(json!({"id": id, "name": id, "title": recorded_of(id), "kind": meta["kind"], "video": video, "folder": folder, "started": meta["started"], "created": meta["started"],
+    let title = meta["title"].as_str().filter(|t| !t.trim().is_empty()).map_or_else(|| recorded_of(id), str::to_owned);
+    Some(json!({"id": id, "name": id, "title": title, "kind": meta["kind"], "video": video, "folder": folder, "started": meta["started"], "created": meta["started"],
         "duration": meta["duration"], "size": size, "thumbnail": thumbnail, "frames": frames, "notes": read_notes(folder).len(),
         "hasMic": meta["hasMic"].as_bool().unwrap_or(false), "hasSystem": meta["hasSystem"].as_bool().unwrap_or(false), "transcribing": live_running(folder)}))
 }
 
 // The id is the local start time, "YYYY-MM-DD HH-MM-SS".
+// A title the user gave lives in meta.json; an empty one goes back to the start time.
+const TITLE_MAX: usize = 120;
+fn retitle(folder: &Path, title: &str) -> Result<String> {
+    let file = folder.join("meta.json");
+    let mut meta: Value = fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).ok_or_else(|| t("error.recorder-not-found"))?;
+    let title: String = title.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(TITLE_MAX).collect();
+    let map = meta.as_object_mut().ok_or_else(|| t("error.recorder-not-found"))?;
+    if title.is_empty() { map.remove("title"); } else { map.insert("title".into(), json!(title)); }
+    fs::write(&file, meta.to_string()).map_err(text)?;
+    Ok(title)
+}
+
 fn recorded_of(id: &str) -> String { id.split_once(' ').map_or(id.to_owned(), |(day, time)| format!("{day} {}", time.replace('-', ":"))) }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2369,6 +2382,16 @@ pub async fn recorder_delete(id: String) -> Value {
 }
 
 #[tauri::command]
+pub async fn recorder_rename(id: String, title: String) -> Value {
+    blocking(move || {
+        let folder = folder_of(&root()?, &id)?;
+        if SESSION.lock().unwrap().as_ref().is_some_and(|s| s.id == id) { return Err(t("error.recorder-busy")); }
+        let title = retitle(&folder, &title)?;
+        Ok(json!({"title": if title.is_empty() { recorded_of(&id) } else { title }}))
+    }).await
+}
+
+#[tauri::command]
 pub async fn recorder_reveal(app: AppHandle, id: String) -> Value {
     blocking(move || {
         app.opener().reveal_item_in_dir(folder_of(&root()?, &id)?.join("recording.mp4")).map_err(text)?;
@@ -2418,6 +2441,21 @@ pub async fn recorder_voice(id: String, segments: Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn renaming_keeps_meta_and_an_empty_title_goes_back_to_the_time() {
+        let dir = std::env::temp_dir().join(format!("deck-rec-rename-{}-{}", std::process::id(), now_ms()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("meta.json"), json!({"started": 1, "duration": 2}).to_string()).unwrap();
+        assert_eq!(retitle(&dir, "  Weekly   demo ").unwrap(), "Weekly demo");
+        let meta: Value = serde_json::from_slice(&fs::read(dir.join("meta.json")).unwrap()).unwrap();
+        assert_eq!((meta["title"].as_str(), meta["duration"].as_u64()), (Some("Weekly demo"), Some(2)));
+        assert_eq!(retitle(&dir, &"x".repeat(300)).unwrap().len(), TITLE_MAX);
+        assert_eq!(retitle(&dir, " ").unwrap(), "");
+        let meta: Value = serde_json::from_slice(&fs::read(dir.join("meta.json")).unwrap()).unwrap();
+        assert!(meta.get("title").is_none());
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     fn frame(ms: u64, reason: &str) -> KeyFrame { KeyFrame { ms, reason: reason.into(), file: format!("frames/{ms:08}.png") } }
 

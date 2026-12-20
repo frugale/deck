@@ -10,6 +10,12 @@
 </head>
 <body class="rec-page">
 <svg hidden>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M3 5h.01"/><path d="M3 12h.01"/><path d="M3 19h.01"/><path d="M8 5h13"/><path d="M8 12h13"/><path d="M8 19h13"/></symbol>
+<symbol id="i-layout-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></symbol>
+<symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+<symbol id="i-pencil-line" viewBox="0 0 24 24"><path d="M13 21h8"/><path d="m15 5 4 4"/><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></symbol>
+<symbol id="i-external-link" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></symbol>
   <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
   <symbol id="i-inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
   <symbol id="i-arrow-up-left" viewBox="0 0 24 24"><path d="M7 17V7h10"/><path d="M17 17 7 7"/></symbol>
@@ -256,8 +262,9 @@
     <div class="lib">
       <div class="lib__head"><span id="lib-summary"></span><span class="spacer"></span>
         <div class="seg" id="lib-sort" role="radiogroup" aria-label="Sort" data-i18n-aria-label="rec.sort"><label><input type="radio" name="lib-sort" value="newest" checked><span data-i18n="rec.sort.newest">Newest</span></label><label><input type="radio" name="lib-sort" value="longest"><span data-i18n="rec.sort.longest">Longest</span></label><label><input type="radio" name="lib-sort" value="largest"><span data-i18n="rec.sort.largest">Largest</span></label></div>
+        <div class="seg" id="lib-layout" role="radiogroup" aria-label="Layout" data-i18n-aria-label="rec.lib.layout"><label data-tip="Grid" data-i18n-tip="rec.lib.grid"><input type="radio" name="lib-layout" value="grid" aria-label="Grid" data-i18n-aria-label="rec.lib.grid" checked><svg class="icon icon--sm" aria-hidden="true"><use href="#i-layout-grid"/></svg></label><label data-tip="List" data-i18n-tip="rec.lib.list"><input type="radio" name="lib-layout" value="list" aria-label="List" data-i18n-aria-label="rec.lib.list"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-list"/></svg></label></div>
         <button id="lib-folder" class="btn btn--ghost" type="button" data-i18n="recordings.reveal"><svg class="icon" aria-hidden="true"><use href="#i-folder-open"/></svg>Open folder</button></div>
-      <div class="grid" id="grid"></div>
+      <div class="clips" id="grid" data-layout="grid"></div>
     </div>
   </div>
 
@@ -274,10 +281,36 @@
 </div>
 
 <template id="clip">
-  <article class="clip"><div class="clip__thumb"><img alt="" draggable="false"><span class="clip__dur"></span>
-    <div class="clip__acts"><button class="btn" type="button" data-act="send" data-tip="Adds key frames and what you said, in order, to the open chat" data-i18n-tip="recordings.send.tip" data-i18n="rec.clip.send"><svg class="icon icon--sm" aria-hidden="true"><use href="#r-send"/></svg>To chat</button><button class="btn btn--icon" type="button" data-act="play" aria-label="Play" data-tip="Play" data-i18n-aria-label="rec.clip.play" data-i18n-tip="rec.clip.play"><svg class="icon icon--sm" aria-hidden="true"><use href="#r-play"/></svg></button><button class="btn btn--icon" type="button" data-act="reveal" aria-label="Show in folder" data-tip="Show in folder" data-i18n-aria-label="rec.clip.reveal" data-i18n-tip="rec.clip.reveal"><svg class="icon icon--sm" aria-hidden="true"><use href="#r-folder"/></svg></button><button class="btn btn--icon" type="button" data-act="delete" aria-label="Delete" data-tip="Delete" data-i18n-aria-label="recordings.delete" data-i18n-tip="recordings.delete"><svg class="icon icon--sm" aria-hidden="true"><use href="#r-trash"/></svg></button></div></div>
-    <span class="clip__name"></span><span class="clip__meta"></span></article>
+  <article class="clip">
+    <div class="clip__thumb"><img alt="" draggable="false"><span class="clip__dur"></span>
+      <div class="clip__acts"><button class="btn btn--icon" type="button" data-act="play" aria-label="Play" data-tip="Play" data-i18n-aria-label="rec.clip.play" data-i18n-tip="rec.clip.play"><svg class="icon icon--solid" aria-hidden="true"><use href="#i-play"/></svg></button></div></div>
+    <div class="clip__txt"><span class="clip__name"></span><span class="clip__meta"></span>
+      <span class="clip__btns"><button class="btn btn--ghost btn--icon" type="button" data-act="send" aria-label="Send to chat" data-i18n-aria-label="recordings.send" data-tip="Adds key frames and what you said, in order, to the open chat" data-i18n-tip="recordings.send.tip"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg></button><button class="btn btn--ghost btn--icon" type="button" data-act="more" aria-label="More actions" data-i18n-aria-label="rec.clip.more" data-tip="More actions" data-i18n-tip="rec.clip.more"><svg class="icon" aria-hidden="true"><use href="#i-ellipsis"/></svg></button></span></div>
+    <div class="menu" popover role="menu">
+      <button class="menu__item" type="button" role="menuitem" data-act="play"><svg class="icon" aria-hidden="true"><use href="#i-external-link"/></svg><span data-i18n="rec.clip.open">Open</span></button>
+      <button class="menu__item" type="button" role="menuitem" data-act="reveal"><svg class="icon" aria-hidden="true"><use href="#i-folder-open"/></svg><span data-i18n="rec.clip.reveal">Show in folder</span></button>
+      <button class="menu__item" type="button" role="menuitem" data-act="rename"><svg class="icon" aria-hidden="true"><use href="#i-pencil-line"/></svg><span data-i18n="rec.clip.rename">Rename…</span></button>
+      <button class="menu__item" type="button" role="menuitem" data-act="send"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg><span data-i18n="recordings.send">Send to chat</span></button>
+      <div class="menu__sep"></div>
+      <button class="menu__item menu__item--danger" type="button" role="menuitem" data-act="delete"><svg class="icon" aria-hidden="true"><use href="#r-trash"/></svg><span data-i18n="rec.clip.delete">Delete…</span></button>
+    </div>
+  </article>
 </template>
+<template id="clip-skel">
+  <article class="clip clip--skel" aria-hidden="true"><div class="clip__thumb"><span class="skel"></span></div><div class="clip__txt"><span class="skel" style="width: 70%"></span><span class="skel" style="width: 45%"></span></div></article>
+</template>
+
+<dialog id="rename-dialog" class="mdl" closedby="any" aria-labelledby="rename-title">
+  <form method="dialog" id="rename-form">
+    <div class="mdl__head"><div><h2 id="rename-title" class="dialog__title" data-i18n="rec.rename.title">Rename recording</h2></div><button class="btn btn--icon btn--ghost mdl__close" type="submit" value="cancel" formnovalidate aria-label="Close" data-i18n-aria-label="common.close" data-tip="Close" data-i18n-tip="common.close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <label class="label" for="rename-input" data-i18n="rec.rename.name">Name</label>
+    <input class="input" id="rename-input" maxlength="120" autocomplete="off" spellcheck="false">
+    <div class="mdl__foot">
+      <button class="btn btn--ghost" type="submit" value="cancel" formnovalidate data-i18n="common.cancel">Cancel</button>
+      <button class="btn btn--accent" type="submit" value="ok" data-i18n="rec.rename.ok">Rename</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="area-dialog" class="mdl" closedby="any" aria-labelledby="area-title" aria-describedby="area-hint">
   <form method="dialog">

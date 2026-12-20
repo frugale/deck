@@ -356,6 +356,7 @@ fn main() {
             recorder::recorder_state,
             recorder::recorder_list,
             recorder::recorder_delete,
+            recorder::recorder_rename,
             recorder::recorder_reveal,
             recorder::recorder_play,
             recorder::recorder_open_folder,

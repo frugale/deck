@@ -120,16 +120,8 @@
 .rec[data-tab="lib"] .rec__body { grid-template-columns: 1fr; }
 .lib__head { display: flex; align-items: center; gap: var(--space-sm); margin-block-end: var(--space-md); color: var(--color-muted); font-size: var(--text-xs); }
 .lib__head .spacer { flex: 1; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--space-md); }
-.clip { position: relative; display: grid; gap: var(--space-2xs); }
 .clip__thumb { position: relative; aspect-ratio: 16 / 9; border-radius: var(--radius-card); overflow: hidden; }
 .clip__dur { position: absolute; inset: auto var(--space-xs) var(--space-xs) auto; padding: 0 var(--space-2xs); border-radius: var(--radius-xs); background: oklch(0% 0 0 / 0.6); font-family: var(--font-outlier); font-size: 0.6875rem; }
-.clip__acts { position: absolute; inset: var(--space-xs) var(--space-xs) auto auto; display: flex; gap: var(--space-2xs); opacity: 0; transition: opacity var(--dur-micro) var(--ease-out); }
-.clip:hover .clip__acts, .clip:focus-within .clip__acts { opacity: 1; }
-.clip__acts .btn { min-height: var(--size-control-xs); height: var(--size-control-xs); background: var(--color-control-2); }
-.clip__acts .btn--icon { width: var(--size-control-xs); }
-.clip__name { font-size: var(--text-sm); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.clip__meta { display: flex; gap: var(--space-xs); color: var(--color-muted); font-size: var(--text-xs); }
 .rx-chip { padding: 0 var(--space-2xs); border-radius: var(--radius-xs); background: var(--color-accent-soft); color: var(--color-accent); font-size: 0.6875rem; }
 
 /* ---------- Recording: the floating mini bar over the real desktop ---------- */
@@ -325,7 +317,33 @@
 /* Recordings: real thumbnails, and loading, empty and error across the grid. */
 .clip__thumb { background: var(--color-paper-3); }
 .clip__thumb > img { width: 100%; height: 100%; object-fit: cover; }
-.grid > .empty { grid-column: 1 / -1; }
+.clips > .empty { grid-column: 1 / -1; }
+/* Recordings cards (rec.html preview): wide and low, or a list; they come in staggered and fade out when deleted. */
+.clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(26rem, 1fr)); gap: var(--space-xs) var(--space-sm); align-content: start; padding: var(--space-3xs); }
+.clip { position: relative; display: grid; grid-template-columns: 9rem minmax(0, 1fr); align-items: center; gap: var(--space-sm); min-width: 0; padding: var(--space-xs); border-radius: var(--radius-card); background: var(--card-bg); box-shadow: var(--card-edge);
+  transition: opacity var(--dur-short) var(--ease-out), translate var(--dur-short) var(--ease-out), box-shadow var(--dur-short) var(--ease-out);
+  animation: clip-in var(--dur-short) var(--ease-out) backwards; animation-delay: calc(min(var(--i, 0), 8) * var(--dur-micro) / 3); }
+.clip.is-leaving { opacity: 0; translate: 0 var(--nudge); }
+.clip[aria-current="true"] { box-shadow: var(--shadow-focus-pane); }
+.clips .clip__thumb { border-radius: var(--inner-radius); }
+.clips .clip__acts { position: absolute; inset: 0; z-index: var(--z-raised); display: none; place-items: center; background: var(--color-shade); }
+.clips .clip:hover .clip__acts, .clips .clip:focus-within .clip__acts { display: grid; }
+.clip__txt { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 var(--space-xs); min-width: 0; }
+.clip__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.clip__meta { grid-column: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-muted); font-size: var(--text-xs); }
+.clip__btns { grid-column: 2; grid-row: 1 / span 2; display: inline-flex; gap: var(--space-3xs); }
+.clips[data-layout="list"] { grid-template-columns: minmax(0, 1fr); gap: var(--space-2xs); }
+.clips[data-layout="list"] .clip { grid-template-columns: 6rem minmax(0, 1fr); }
+.clips[data-layout="list"] .clip__txt { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; }
+.clips[data-layout="list"] .clip__meta { grid-column: 2; grid-row: 1; }
+.clips[data-layout="list"] .clip__btns { grid-column: 3; grid-row: 1; }
+.clip--skel { animation-name: none; }
+.clip--skel .clip__txt { gap: var(--space-2xs); }
+.clip--skel .clip__thumb { background: none; }
+.clip--skel .clip__thumb .skel { position: absolute; inset: 0; height: auto; border-radius: 0; }
+@keyframes clip-in { from { opacity: 0; translate: 0 var(--nudge); } }
+@media (prefers-reduced-motion: reduce) { .clip { animation: none; transition: none; } }
+#rename-dialog .input { width: 100%; }
 
 /* Select area (moved from app.css with its dialog). */
 #area-dialog { width: min(var(--dialog-xl), 96vw); }
