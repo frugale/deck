@@ -1544,6 +1544,8 @@
   "sidebar.icon.label.wrench": "Moersleutel",
   "sidebar.new-chat": "Nieuwe chat in {label}",
   "sidebar.no-topic": "Geen onderwerp",
+  "sidebar.empty.group": "Nog geen chats. Verplaats er een naar hier.",
+  "sidebar.empty.workspace": "Lege werkruimte. Verplaats een chat of groep hierheen.",
   "sidebar.options": "Opties voor {label}",
   "sidebar.organize.label": "Ordenen",
   "sidebar.organize.tip": "Je chats groeperen op map of onderwerp",

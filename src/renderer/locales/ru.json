@@ -1604,6 +1604,8 @@
   "sidebar.icon.label.wrench": "Гаечный ключ",
   "sidebar.new-chat": "Новый чат в {label}",
   "sidebar.no-topic": "Без темы",
+  "sidebar.empty.group": "Чатов пока нет. Перенесите сюда любой.",
+  "sidebar.empty.workspace": "Рабочее пространство пусто. Перенесите сюда чат или группу.",
   "sidebar.options": "Параметры: {label}",
   "sidebar.organize.label": "Упорядочить",
   "sidebar.organize.tip": "Сгруппировать чаты по папкам или темам",

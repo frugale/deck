@@ -1604,6 +1604,8 @@
   "sidebar.icon.label.wrench": "Klucz francuski",
   "sidebar.new-chat": "Rozpocznij czat w {label}",
   "sidebar.no-topic": "Bez tematu",
+  "sidebar.empty.group": "Brak czatów. Przenieś tu jakiś.",
+  "sidebar.empty.workspace": "Pusta przestrzeń robocza. Przenieś tu czat lub grupę.",
   "sidebar.options": "Opcje dla {label}",
   "sidebar.organize.label": "Uporządkuj",
   "sidebar.organize.tip": "Grupuj czaty według folderów lub tematów",

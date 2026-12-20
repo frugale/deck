@@ -1544,6 +1544,8 @@
   "sidebar.icon.label.wrench": "Schraubenschlüssel",
   "sidebar.new-chat": "Neuer Chat in {label}",
   "sidebar.no-topic": "Kein Thema",
+  "sidebar.empty.group": "Noch keine Chats. Verschiebe einen hierher.",
+  "sidebar.empty.workspace": "Leerer Arbeitsbereich. Verschiebe einen Chat oder eine Gruppe hierher.",
   "sidebar.options": "Optionen für {label}",
   "sidebar.organize.label": "Organisieren",
   "sidebar.organize.tip": "Chats nach Ordner oder Thema gruppieren",

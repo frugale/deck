@@ -1546,6 +1546,8 @@
   "sidebar.icon.label.wrench": "Clé à molette",
   "sidebar.new-chat": "Nouveau chat dans {label}",
   "sidebar.no-topic": "Aucun sujet",
+  "sidebar.empty.group": "Aucun chat pour l’instant. Déplacez-en un ici.",
+  "sidebar.empty.workspace": "Espace de travail vide. Déplacez-y un chat ou un groupe.",
   "sidebar.options": "Options pour {label}",
   "sidebar.organize.label": "Organiser",
   "sidebar.organize.tip": "Regrouper vos chats par dossier ou sujet",

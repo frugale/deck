@@ -1604,6 +1604,8 @@
   "sidebar.icon.label.wrench": "Гайковий ключ",
   "sidebar.new-chat": "Створити чат у {label}",
   "sidebar.no-topic": "Без теми",
+  "sidebar.empty.group": "Чатів поки немає. Перенесіть сюди будь-який.",
+  "sidebar.empty.workspace": "Робочий простір порожній. Перенесіть сюди чат або групу.",
   "sidebar.options": "Параметри для {label}",
   "sidebar.organize.label": "Упорядкувати",
   "sidebar.organize.tip": "Згрупувати чати за папкою або темою",

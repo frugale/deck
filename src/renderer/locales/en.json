@@ -1544,6 +1544,8 @@
   "sidebar.icon.label.wrench": "Wrench",
   "sidebar.new-chat": "New chat in {label}",
   "sidebar.no-topic": "No topic",
+  "sidebar.empty.group": "No chats yet. Move one here.",
+  "sidebar.empty.workspace": "Empty workspace. Move a chat or a group here.",
   "sidebar.options": "Options for {label}",
   "sidebar.organize.label": "Organize",
   "sidebar.organize.tip": "Group your chats by folder or topic",

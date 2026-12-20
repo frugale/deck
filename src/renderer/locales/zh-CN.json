@@ -1514,6 +1514,8 @@
   "sidebar.icon.label.wrench": "扳手",
   "sidebar.new-chat": "在 {label} 中新建聊天",
   "sidebar.no-topic": "无主题",
+  "sidebar.empty.group": "还没有聊天。把一个聊天移到这里。",
+  "sidebar.empty.workspace": "空的工作区。把聊天或分组移到这里。",
   "sidebar.options": "{label} 的选项",
   "sidebar.organize.label": "组织",
   "sidebar.organize.tip": "按文件夹或主题组织聊天",

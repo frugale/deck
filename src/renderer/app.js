@@ -152,11 +152,11 @@ const ROW_STATE = { working: 'is-running', waiting: 'is-waiting', replied: 'is-r
 function setRowStatus(row, status) {
   row.classList.toggle('is-attention', Boolean(chats.get(row.dataset.session)?.attention));
   // A sidebar row always leads with its status mark; an earlier session has none.
-  if (row.classList.contains('row')) {
+  if (row.classList.contains('navrow')) {
     if (row.classList.contains('session--earlier')) return;
     const id = row.dataset.session;
     const session = currentIndex?.sessions?.find((s) => s.id === id) ?? { id };
-    row.firstElementChild.replaceWith(projectChatStatus({ session }));
+    row.firstElementChild.replaceWith(sideChatStatus(session));
     const shown = projectStatus(session);
     for (const [name, state] of Object.entries(ROW_STATE)) row.classList.toggle(state, name === shown);
     return;
@@ -166,6 +166,11 @@ function setRowStatus(row, status) {
   const svg = statusIcon(status);
   svg.classList.add('session__status');
   row.prepend(svg);
+}
+
+// A chat at work shows the kit's working icon in the sidebar as in its tab; other states keep their marks.
+function sideChatStatus(session) {
+  return projectStatus(session) === 'working' ? tabStatusIcon('working') : projectChatStatus({ session });
 }
 
 function drawStatus(chat) {
@@ -7695,7 +7700,15 @@ function sidebarMark(target, custom, imageUrl) {
   return mark;
 }
 
-const sidebarRow = (key) => $('groups').querySelector(`.ws[data-tree-key="${CSS.escape(key)}"] > summary`);
+const sidebarRow = (key) => $('groups').querySelector(`details.tree[data-tree-key="${CSS.escape(key)}"] > summary`);
+// A button in a row's actions cannot take focus while they are hidden, so the row itself gets it then.
+function focusSidebarButton(row, which) {
+  if (!row) return;
+  const buttons = row.querySelectorAll('button');
+  const button = which === 'last' ? buttons[buttons.length - 1] : buttons[which];
+  button?.focus({ preventScroll: true });
+  if (!button || document.activeElement !== button) row.focus({ preventScroll: true });
+}
 const iconRowKey = (target) => target.kind === 'workspace' ? spaceKey(target.name) : target.name;
 const iconLabel = (type, value) => t(`sidebar.icon.label.${type === 'emoji' ? sidebarEmoji[value] : value}`);
 
@@ -7845,7 +7858,7 @@ function closeIconPicker(target) {
   if (target.anchor) {
     if (target.anchor.isConnected) target.anchor.focus({ preventScroll: true });
     else focusProject(target.anchor.dataset.project, target.anchor.dataset.part);
-  } else sidebarRow(iconRowKey(target))?.querySelector('button:last-child')?.focus({ preventScroll: true });
+  } else focusSidebarButton(sidebarRow(iconRowKey(target)), 'last');
 }
 iconPicker.onkeydown = (event) => {
   if (event.key !== 'Escape' || !iconTarget) return;
@@ -8097,7 +8110,7 @@ function branchElements(spaces, groups, byTopic) {
 const workspaceCount = (workspace) => workspace.chats.length + workspace.groups.reduce((total, [, list]) => total + list.length, 0) + workspace.spaces.reduce((total, child) => total + workspaceCount(child), 0);
 
 // The filtered list's top level is inside the selected workspace.
-const parentSpace = (element) => element.parentElement?.closest('.ws')?.dataset.workspace ?? '';
+const parentSpace = (element) => element.parentElement?.closest('details.tree')?.dataset.workspace ?? '';
 
 function placeGroup(key, workspace) {
   if (key.startsWith('workspace:')) deck.setWorkspaceParent(key.slice('workspace:'.length), workspace);
@@ -8283,8 +8296,12 @@ $('groups').addEventListener('toggle', (event) => {
 function sessionButton(session, side = false) {
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = side ? 'row session' : 'session';
+  button.className = side ? 'navrow session' : 'session';
   button.dataset.session = session.id;
+  if (side) {
+    button.dataset.kind = 'chat';
+    button.dataset.id = session.chatId ?? session.id;
+  }
   // The list redraws once a day per session, so the tip is read again from the index on each hover.
   const sessions = session.earlier ? session.earlier.length + 1 : 0;
   const refreshTip = () => {
@@ -8295,9 +8312,9 @@ function sessionButton(session, side = false) {
   button.addEventListener('pointerover', refreshTip);
   button.addEventListener('focusin', refreshTip);
   const title = document.createElement('span');
-  title.className = side ? 'session__title row__t' : 'session__title';
+  title.className = side ? 'session__title navrow__t' : 'session__title';
   title.textContent = session.title;
-  if (side) button.append(projectChatStatus({ session }));
+  if (side) button.append(sideChatStatus(session));
   button.append(title);
   if (session.tags.length) {
     const tags = document.createElement('span');
@@ -8307,7 +8324,7 @@ function sessionButton(session, side = false) {
   }
   if (side) {
     const at = Date.parse(session.lastAt) || Number(session.lastAt);
-    const age = node('span', 'count', ageText(at));
+    const age = node('span', 'navrow__meta', ageText(at));
     age.dataset.at = at;
     button.append(age);
   }
@@ -8336,7 +8353,7 @@ function chatElement(chat) {
   const first = sessionButton(chat, true);
   configureChatDrag(first, chat);
   if (!chat.earlier.length) return first;
-  const item = node('li', 'chat-chain');
+  const item = node('div', 'chat-chain');
   item.dataset.chain = chat.chatId;
   item.append(first);
   first.onclick = () => {
@@ -8350,13 +8367,13 @@ function chatElement(chat) {
 }
 
 function earlierSessionButton(session) {
-  const button = node('button', 'row session session--earlier');
+  const button = node('button', 'navrow session session--earlier');
   button.type = 'button';
   button.dataset.session = session.id;
   button.dataset.tip = session.title;
-  button.append(node('span', 'session__title row__t', session.title));
+  button.append(node('span', 'session__title navrow__t', session.title));
   const at = new Date(Date.parse(session.lastAt) || Number(session.lastAt));
-  if (Number.isFinite(at.getTime())) button.append(node('span', 'count', `${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`));
+  if (Number.isFinite(at.getTime())) button.append(node('span', 'navrow__meta', `${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`));
   button.oncontextmenu = (event) => {
     event.preventDefault();
     openOrganize(session);
@@ -8371,20 +8388,12 @@ function paintChain(item, chat) {
   first.setAttribute('aria-expanded', String(open));
   if (open === Boolean(item.querySelector(':scope > .chat-sessions'))) return;
   if (!open) {
-    for (const part of item.querySelectorAll(':scope > .tree-rail, :scope > .chat-sessions')) part.remove();
+    item.querySelector(':scope > .chat-sessions')?.remove();
     return;
   }
-  const rail = node('div', 'tree-rail');
-  rail.ariaHidden = 'true';
-  rail.dataset.tip = t('sidebar.collapse');
-  rail.onclick = () => {
-    openChain = null;
-    syncChains();
-    first.focus({ preventScroll: true });
-  };
-  const list = chatList(chat.earlier.map(earlierSessionButton), 'chats chat-sessions');
+  const list = chatList(chat.earlier.map(earlierSessionButton), 'tree__kids chat-sessions');
   list.setAttribute('aria-label', t('earlier.label'));
-  item.append(rail, list);
+  item.append(list);
 }
 
 function syncChains() {
@@ -8395,14 +8404,33 @@ function syncChains() {
   markActiveSession();
 }
 
-// The line beside an open group or workspace folds it. The summary does the same from the keyboard.
-function foldLine(details) {
-  const line = node('div', 'tree-rail');
-  line.ariaHidden = 'true';
-  line.dataset.tip = t('sidebar.collapse');
-  line.onclick = () => (details.open = false);
-  return line;
-}
+// The strip over the guide line beside the children folds a branch (a group, a workspace or a chat's earlier sessions);
+// the summary does the same from the keyboard. Pointing at the strip lights the line (.is-guide-hot).
+const guideHit = (event) => {
+  const kids = event.target instanceof Element && event.target.classList.contains('tree__kids') ? event.target : null;
+  return kids && event.offsetX <= (parseFloat(getComputedStyle(kids).paddingInlineStart) || 0) ? kids : null;
+};
+let guideOn = null;
+document.addEventListener('pointermove', (event) => {
+  const kids = guideHit(event);
+  if (kids === guideOn) return;
+  guideOn?.classList.remove('is-guide-hot');
+  guideOn = kids;
+  kids?.classList.add('is-guide-hot');
+}, { passive: true });
+document.addEventListener('click', (event) => {
+  const kids = guideHit(event);
+  const owner = kids?.parentElement;
+  if (!owner) return;
+  if (owner.matches('details.tree')) owner.open = false;
+  else if (owner.matches('.chat-chain')) {
+    openChain = null;
+    syncChains();
+    owner.firstElementChild.focus({ preventScroll: true });
+  } else return;
+  guideOn = null;
+  kids.classList.remove('is-guide-hot');
+});
 
 const groupLimit = () => Math.max(1, Number(localStorage.getItem('groupLimit')) || 10);
 
@@ -8411,7 +8439,7 @@ function limitedChats(key, chats) {
   const limit = groupLimit();
   if (chats.length <= limit) return chats.map((chat) => chatElement(chat));
   const all = openGroups.has(`more:${key}`);
-  const more = node('button', 'row more', all ? t('sidebar.show-less') : tp('sidebar.show-more', chats.length - limit));
+  const more = node('button', 'navrow more', all ? t('sidebar.show-less') : tp('sidebar.show-more', chats.length - limit));
   more.type = 'button';
   more.onclick = () => {
     if (all) openGroups.delete(`more:${key}`);
@@ -8425,7 +8453,7 @@ function limitedChats(key, chats) {
 function newChatButton(label, start) {
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = 'btn btn--icon group__new';
+  button.className = 'btn btn--ghost btn--xs btn--icon';
   button.append(icon('chat'));
   const text = t('sidebar.new-chat', { label });
   button.dataset.tip = text;
@@ -8438,10 +8466,10 @@ function newChatButton(label, start) {
   return button;
 }
 
-function moreButton(label, items) {
+function moreButton(label, items, className = 'btn btn--icon group__new') {
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = 'btn btn--icon group__new';
+  button.className = className;
   button.append(icon('more'));
   const text = t('sidebar.options', { label });
   button.dataset.tip = text;
@@ -8455,7 +8483,7 @@ function moreButton(label, items) {
 }
 
 function addMenu(summary, label, items) {
-  summary.append(moreButton(label, items));
+  actsOf(summary).append(moreButton(label, items, 'btn btn--ghost btn--xs btn--icon'));
   summary.oncontextmenu = (event) => {
     event.preventDefault();
     openMenu(event.clientX, event.clientY, items());
@@ -8498,7 +8526,7 @@ function openSideMcp(item) {
   openExtensions('mcp', { type: item.kind, name: item.name, folder });
 }
 
-function sideButton(glyph, label, run, className = 'btn btn--icon group__new') {
+function sideButton(glyph, label, run, className = 'btn btn--ghost btn--xs btn--icon') {
   return projectIconButton(glyph, label, (event) => {
     event.preventDefault();
     event.stopPropagation();
@@ -8507,18 +8535,19 @@ function sideButton(glyph, label, run, className = 'btn btn--icon group__new') {
 }
 
 function addNodeActions(summary, kind, name, count) {
+  const acts = actsOf(summary);
   if (kind === 'group' && count >= projectThreshold(localStorage.getItem('projectsLargeGroup'))) {
-    summary.append(sideButton('circle-alert', t('projects.large-warning'),
+    acts.before(sideButton('circle-alert', t('projects.large-warning'),
       (button) => withSideProject(kind, name, button, (item) => convertProjectDialog(item, button)), 'btn btn--icon btn--ghost warn-btn'));
   }
-  summary.append(sideButton('plus', t('projects.new-group-in', { label: name }), (button) => {
+  acts.append(sideButton('plus', t('projects.new-group-in', { label: name }), (button) => {
     button.closest('details').open = true;
     withSideProject(kind, name, button, (item) => newProjectDialog('group', item, button));
   }));
   const more = sideButton('more', t('sidebar.options', { label: name }), (button) => withSideProject(kind, name, button, (item) => nodeMenu(item, button)));
   more.setAttribute('aria-haspopup', 'menu');
   more.setAttribute('aria-expanded', 'false');
-  summary.append(more);
+  acts.append(more);
   summary.oncontextmenu = (event) => {
     event.preventDefault();
     const { clientX, clientY } = event;
@@ -8528,24 +8557,31 @@ function addNodeActions(summary, kind, name, count) {
 
 const groupLabel = (key) => key === NO_TOPIC ? t('sidebar.no-topic') : key;
 
-// A group's or workspace's children, listed inside it beside its line.
-function chatList(elements, className = 'chats') {
-  const list = node('ul', className);
-  list.append(...elements.map((element) => (element.tagName === 'LI' ? element : listItem(element))));
+// A group's or workspace's children, listed inside it beside its guide line; empty shows the hint.
+function chatList(elements, className = 'tree__kids', empty = '') {
+  const list = node('div', className);
+  if (elements.length || !empty) list.append(...elements);
+  else list.append(node('p', 'tree__empty', empty));
   return list;
 }
 
+// The row's actions sit in .navrow__acts before the count: hovering or focusing the row swaps the count for them.
 function treeSummary(mark, label, count) {
-  const summary = node('summary', 'row');
+  const summary = node('summary', 'navrow');
   const chevron = icon('chevron');
-  chevron.classList.add('icon--sm', 'chev');
-  summary.append(chevron, mark, node('span', 'row__t', label), node('span', 'count', count));
+  chevron.classList.add('icon--sm', 'tree__chev');
+  mark.classList.add('tree__glyph');
+  summary.append(chevron, mark, node('span', 'navrow__t', label), node('span', 'navrow__acts'), node('span', 'navrow__meta', count));
   return summary;
 }
+const actsOf = (summary) => summary.querySelector(':scope > .navrow__acts');
 
-function treeElement(key, className) {
-  const element = node('details', className);
+// kind: 'ws' (workspace) or 'grp' (group); data-kind and data-id are what the drag step reads.
+function treeElement(key, kind) {
+  const element = node('details', kind === 'ws' ? 'tree tree--ws' : 'tree tree--grp');
   element.open = openGroups.has(key);
+  element.dataset.kind = kind;
+  element.dataset.id = key;
   element.dataset.treeKey = key;
   element.ontoggle = () => {
     if (!element.isConnected || element.open === openGroups.has(key)) return;
@@ -8557,24 +8593,21 @@ function treeElement(key, className) {
 }
 
 function groupElement(key, chats, byTopic) {
-  const group = treeElement(key, key === NO_TOPIC ? 'ws ws--none' : 'ws ws--group');
+  const group = treeElement(key, 'grp');
   const label = byTopic ? groupLabel(key) : folderName(key);
-  const fallback = key === NO_TOPIC ? 'inbox' : 'folder';
-  const target = { kind: 'group', name: key, label, fallback, chats: () => chats };
-  const summary = treeSummary(sidebarMark(target, key === NO_TOPIC ? null : sidebarIcon(target)), label, chats.length);
+  const target = { kind: 'group', name: key, label, fallback: 'folder', chats: () => chats };
+  const summary = treeSummary(sidebarMark(target, sidebarIcon(target)), label, chats.length);
   summary.dataset.tip = byTopic ? label : key;
-  if (key !== NO_TOPIC) {
-    summary.append(newChatButton(label, () => startChat(chats[0].cwd)));
-    addMenu(summary, label, () => [...sidebarIconMenu(target, summary), ...folderGroupMenu(key, label)]);
-  }
-  group.append(summary, foldLine(group), chatList(limitedChats(key, chats)));
+  actsOf(summary).append(newChatButton(label, () => startChat(chats[0].cwd)));
+  addMenu(summary, label, () => [...sidebarIconMenu(target, summary), ...folderGroupMenu(key, label)]);
+  group.append(summary, chatList(limitedChats(key, chats), 'tree__kids', t('sidebar.empty.group')));
   configureGroupDrag(summary, group, key);
   return group;
 }
 
 function workspaceElement(workspace, byTopic) {
   const key = spaceKey(workspace.name);
-  const group = treeElement(key, 'ws ws--workspace');
+  const group = treeElement(key, 'ws');
   group.dataset.workspace = workspace.name;
   const { name } = workspace;
   const target = {
@@ -8586,12 +8619,11 @@ function workspaceElement(workspace, byTopic) {
   const count = workspaceCount(workspace);
   const summary = treeSummary(sidebarMark(target, sidebarIcon(target)), name, count);
   summary.dataset.tip = name;
-  summary.append(newChatButton(name, async () => startChat(target.chats()[0]?.cwd ?? spaceFolder(name) ?? await deck.defaultFolder(), undefined, name)));
+  actsOf(summary).append(newChatButton(name, async () => startChat(target.chats()[0]?.cwd ?? spaceFolder(name) ?? await deck.defaultFolder(), undefined, name)));
   addNodeActions(summary, 'workspace', name, count);
   group.append(
     summary,
-    foldLine(group),
-    chatList([...branchElements(workspace.spaces, workspace.groups, byTopic), ...limitedChats(key, workspace.chats)]),
+    chatList([...branchElements(workspace.spaces, workspace.groups, byTopic), ...limitedChats(key, workspace.chats)], 'tree__kids', t('sidebar.empty.workspace')),
   );
   configureGroupDrag(summary, group, key);
   return group;
@@ -8607,39 +8639,47 @@ function projectElement(item) {
   const { kind, name } = item;
   const workspace = kind === 'workspace';
   const key = workspace ? spaceKey(name) : name;
-  const group = treeElement(key, workspace ? 'ws ws--workspace' : 'ws ws--group');
+  const group = treeElement(key, workspace ? 'ws' : 'grp');
   if (workspace) group.dataset.workspace = name;
   const target = { kind, name, label: name, fallback: workspace ? 'workspace' : 'topic', chats: () => sideSubtreeChats(item) };
   const summary = treeSummary(sidebarMark(target, sidebarIcon(target)), name, item.count);
   summary.dataset.tip = name;
-  summary.append(newChatButton(name, async () => startChat(target.chats()[0]?.cwd ?? await deck.defaultFolder(), workspace ? undefined : name, workspace ? name : undefined)));
+  actsOf(summary).append(newChatButton(name, async () => startChat(target.chats()[0]?.cwd ?? await deck.defaultFolder(), workspace ? undefined : name, workspace ? name : undefined)));
   addNodeActions(summary, kind, name, item.count);
   group.append(
     summary,
-    foldLine(group),
-    chatList([...sideOwners(item.children).map(projectElement), ...limitedChats(key, sideChats(item.children))]),
+    chatList([...sideOwners(item.children).map(projectElement), ...limitedChats(key, sideChats(item.children))], 'tree__kids', t(workspace ? 'sidebar.empty.workspace' : 'sidebar.empty.group')),
   );
   configureGroupDrag(summary, group, key);
   return group;
 }
 
-function topicElements(model) {
+// The sidebar's top-level sections: [zone, label, elements]. data-zone is ws, grp or none (chats with no group, at the root).
+function topicZones(model) {
   if (filteredWorkspace) {
     const item = model.items.get(ownerKey('workspace', filteredWorkspace.name));
-    return item ? [node('h2', 'sidebar-section-title', t('sidebar.workspaces')), projectElement(item)] : [];
+    return item ? [['ws', t('sidebar.workspaces'), [projectElement(item)]]] : [];
   }
   const owners = sideOwners(model.roots);
-  const spaces = owners.filter((item) => item.kind === 'workspace');
-  const groups = owners.filter((item) => item.kind === 'group');
-  const loose = sideChats(model.roots);
   return [
-    ...(spaces.length ? [node('h2', 'sidebar-section-title', t('sidebar.workspaces')), ...spaces.map(projectElement)] : []),
-    ...(groups.length || loose.length ? [
-      node('h2', 'sidebar-section-title', t('sidebar.groups')),
-      ...groups.map(projectElement),
-      ...(loose.length ? [groupElement(NO_TOPIC, loose, true)] : []),
-    ] : []),
+    ['ws', t('sidebar.workspaces'), owners.filter((item) => item.kind === 'workspace').map(projectElement)],
+    ['grp', t('sidebar.groups'), owners.filter((item) => item.kind === 'group').map(projectElement)],
+    ['none', t('sidebar.no-topic'), limitedChats(NO_TOPIC, sideChats(model.roots))],
   ];
+}
+
+// Sections that have rows, each under its label and apart from the next by a separator.
+function sideZones(zones, lead = false) {
+  const out = [];
+  for (const [zone, label, elements] of zones) {
+    if (!elements.length) continue;
+    if (lead || out.length) out.push(node('div', 'nav__sep'));
+    const section = node('div', 'nav');
+    section.dataset.zone = zone;
+    section.append(node('div', 'nav__label', label), ...elements);
+    out.push(section);
+  }
+  return out;
 }
 
 function indexStatus({ indexing, sessions, error, progress }) {
@@ -8652,10 +8692,7 @@ function indexStatus({ indexing, sessions, error, progress }) {
 function pinnedElement(sessions) {
   const section = document.createElement('section');
   section.className = 'pinned';
-  const heading = document.createElement('h2');
-  heading.className = 'pinned__title';
-  heading.textContent = t('sidebar.pinned');
-  section.append(heading, chatList(sessions.map((chat) => chatElement(chat)), 'chats chats--flat'));
+  section.append(node('div', 'nav__label', t('sidebar.pinned')), chatList(sessions.map((chat) => chatElement(chat)), 'nav'));
   return section;
 }
 
@@ -8811,17 +8848,17 @@ function renderSessions(index) {
   const emptySpaces = empty.filter((item) => item.kind === 'workspace').map(projectElement);
   const emptyGroups = empty.filter((item) => item.kind === 'group').map(projectElement);
   const focused = document.activeElement?.dataset?.session;
-  const focusedRow = document.activeElement?.closest('.ws > summary');
+  const focusedRow = document.activeElement?.closest('.tree > summary');
   const focusedButton = focusedRow && [...focusedRow.querySelectorAll('button')].indexOf(document.activeElement);
   const list = $('groups');
   list.replaceChildren(
     ...(pinned.length ? [pinnedElement(pinned)] : []),
-    ...(model ? topicElements(model)
-      : filteredWorkspace ? (selected ? [node('h2', 'sidebar-section-title', t('sidebar.workspaces')), workspaceElement(selected, byTopic)] : [])
+    ...sideZones(model ? topicZones(model)
+      : filteredWorkspace ? (selected ? [['ws', t('sidebar.workspaces'), [workspaceElement(selected, byTopic)]]] : [])
         : [
-          ...(spaces.length || emptySpaces.length ? [node('h2', 'sidebar-section-title', t('sidebar.workspaces')), ...branchElements(spaces, [], byTopic), ...emptySpaces] : []),
-          ...(groups.length || emptyGroups.length ? [node('h2', 'sidebar-section-title', t('sidebar.groups')), ...branchElements([], groups, byTopic), ...emptyGroups] : []),
-        ]),
+          ['ws', t('sidebar.workspaces'), [...branchElements(spaces, [], byTopic), ...emptySpaces]],
+          ['grp', t('sidebar.groups'), [...branchElements([], groups, byTopic), ...emptyGroups]],
+        ], pinned.length > 0),
   );
   // Only a change of view fades: the list also rebuilds while transcripts update.
   const view = JSON.stringify([sessionView, spaceFilter]);
@@ -8834,8 +8871,7 @@ function renderSessions(index) {
   markActiveSession();
   if (focused) list.querySelector(`[data-session="${focused}"]`)?.focus();
   if (focusedRow) {
-    const row = sidebarRow(focusedRow.parentElement.dataset.treeKey);
-    (row?.querySelectorAll('button')[focusedButton] ?? row)?.focus({ preventScroll: true });
+    focusSidebarButton(sidebarRow(focusedRow.parentElement.dataset.treeKey), focusedButton);
   }
   render();
   updateExternalCount();

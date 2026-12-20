@@ -1546,6 +1546,8 @@
   "sidebar.icon.label.wrench": "Chiave inglese",
   "sidebar.new-chat": "Avvia una nuova chat in {label}",
   "sidebar.no-topic": "Nessun argomento",
+  "sidebar.empty.group": "Ancora nessuna chat. Spostane una qui.",
+  "sidebar.empty.workspace": "Spazio di lavoro vuoto. Sposta qui una chat o un gruppo.",
   "sidebar.options": "Opzioni per {label}",
   "sidebar.organize.label": "Organizza",
   "sidebar.organize.tip": "Raggruppa le chat per cartella o argomento",

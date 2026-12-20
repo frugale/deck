@@ -1514,6 +1514,8 @@
   "sidebar.icon.label.wrench": "렌치",
   "sidebar.new-chat": "{label}에서 새 채팅",
   "sidebar.no-topic": "주제 없음",
+  "sidebar.empty.group": "아직 채팅이 없습니다. 여기로 옮기세요.",
+  "sidebar.empty.workspace": "빈 워크스페이스입니다. 채팅이나 그룹을 여기로 옮기세요.",
   "sidebar.options": "{label} 옵션",
   "sidebar.organize.label": "정리",
   "sidebar.organize.tip": "채팅을 폴더 또는 주제별로 묶기",

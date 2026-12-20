@@ -1544,6 +1544,8 @@
   "sidebar.icon.label.wrench": "İngiliz anahtarı",
   "sidebar.new-chat": "{label} içinde yeni sohbet",
   "sidebar.no-topic": "Konu yok",
+  "sidebar.empty.group": "Henüz sohbet yok. Buraya bir sohbet taşıyın.",
+  "sidebar.empty.workspace": "Boş çalışma alanı. Buraya bir sohbet veya grup taşıyın.",
   "sidebar.options": "{label} seçenekleri",
   "sidebar.organize.label": "Düzenle",
   "sidebar.organize.tip": "Sohbetlerinizi klasör veya konuya göre gruplayın",

@@ -1514,6 +1514,8 @@
   "sidebar.icon.label.wrench": "レンチ",
   "sidebar.new-chat": "{label} で新しいチャット",
   "sidebar.no-topic": "トピックなし",
+  "sidebar.empty.group": "まだチャットがありません。ここへ移動してください。",
+  "sidebar.empty.workspace": "ワークスペースは空です。チャットかグループをここへ移動してください。",
   "sidebar.options": "{label} のオプション",
   "sidebar.organize.label": "整理",
   "sidebar.organize.tip": "チャットをフォルダーまたはトピックでグループ化します",
