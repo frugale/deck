@@ -3153,5 +3153,7 @@
   "settings.summaries.summarizing": "Сводка",
   "projects.management": "Управление",
   "projects.more": "Другие параметры",
-  "settings.accounts.order.primary-tip": "Получает делегированную работу, только если «Никогда не делегировать аккаунту чата» выключено. Своё место сохраняет в любом случае."
+  "settings.accounts.order.primary-tip": "Получает делегированную работу, только если «Никогда не делегировать аккаунту чата» выключено. Своё место сохраняет в любом случае.",
+  "settings.privacy.access": "Доступ",
+  "settings.debug.log": "Журнал"
 }

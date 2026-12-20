@@ -3153,5 +3153,7 @@
   "settings.summaries.summarizing": "Streszczanie",
   "projects.management": "Zarządzanie",
   "projects.more": "Więcej opcji",
-  "settings.accounts.order.primary-tip": "Przyjmuje delegowaną pracę tylko, gdy „Nigdy nie deleguj do konta, na którym działa czat” jest wyłączone. Zawsze zachowuje swoje miejsce."
+  "settings.accounts.order.primary-tip": "Przyjmuje delegowaną pracę tylko, gdy „Nigdy nie deleguj do konta, na którym działa czat” jest wyłączone. Zawsze zachowuje swoje miejsce.",
+  "settings.privacy.access": "Dostęp",
+  "settings.debug.log": "Dziennik"
 }

@@ -3013,5 +3013,7 @@
   "settings.summaries.summarizing": "Riepilogo",
   "projects.management": "Gestione",
   "projects.more": "Altre opzioni",
-  "settings.accounts.order.primary-tip": "Riceve lavoro delegato solo se «Non delegare mai all’account della chat» è disattivato. Mantiene comunque la sua posizione."
+  "settings.accounts.order.primary-tip": "Riceve lavoro delegato solo se «Non delegare mai all’account della chat» è disattivato. Mantiene comunque la sua posizione.",
+  "settings.privacy.access": "Accesso",
+  "settings.debug.log": "Log"
 }

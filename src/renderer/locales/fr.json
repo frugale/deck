@@ -3013,5 +3013,7 @@
   "settings.summaries.summarizing": "Résumé",
   "projects.management": "Gestion",
   "projects.more": "Plus d’options",
-  "settings.accounts.order.primary-tip": "Ne reçoit du travail délégué que si « Ne jamais déléguer au compte du chat » est désactivé. Garde sa place dans tous les cas."
+  "settings.accounts.order.primary-tip": "Ne reçoit du travail délégué que si « Ne jamais déléguer au compte du chat » est désactivé. Garde sa place dans tous les cas.",
+  "settings.privacy.access": "Accès",
+  "settings.debug.log": "Journal"
 }

@@ -3011,5 +3011,7 @@
   "settings.summaries.summarizing": "Özetleme",
   "projects.management": "Yönetim",
   "projects.more": "Diğer seçenekler",
-  "settings.accounts.order.primary-tip": "Yalnızca \"Sohbetin çalıştığı hesaba asla devretme\" kapalıyken devredilen iş alır. Yerini her durumda korur."
+  "settings.accounts.order.primary-tip": "Yalnızca \"Sohbetin çalıştığı hesaba asla devretme\" kapalıyken devredilen iş alır. Yerini her durumda korur.",
+  "settings.privacy.access": "Erişim",
+  "settings.debug.log": "Günlük"
 }

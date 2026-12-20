@@ -3013,5 +3013,7 @@
   "settings.summaries.summarizing": "Resumir",
   "projects.management": "Gerenciamento",
   "projects.more": "Mais opções",
-  "settings.accounts.order.primary-tip": "Recebe trabalho delegado só com \"Nunca delegar para a conta do chat\" desligado. Mantém sua posição de qualquer forma."
+  "settings.accounts.order.primary-tip": "Recebe trabalho delegado só com \"Nunca delegar para a conta do chat\" desligado. Mantém sua posição de qualquer forma.",
+  "settings.privacy.access": "Acesso",
+  "settings.debug.log": "Log"
 }

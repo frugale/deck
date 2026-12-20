@@ -79,6 +79,8 @@
   <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
   <symbol id="i-hard-drive" viewBox="0 0 24 24"><line x1="22" x2="2" y1="12" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" x2="6.01" y1="16" y2="16"/><line x1="10" x2="10.01" y1="16" y2="16"/></symbol>
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></symbol>
+  <symbol id="i-refresh-cw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+  <symbol id="i-scroll-text" viewBox="0 0 24 24"><path d="M15 12h-5"/><path d="M15 8h-5"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/></symbol>
   <symbol id="i-bell" viewBox="0 0 16 16"><path d="M3.5 11.5h9l-1.25-1.9V7a3.25 3.25 0 0 0-6.5 0v2.6zM6.5 13.5a1.5 1.5 0 0 0 3 0"/></symbol>
   <symbol id="i-chat" viewBox="0 0 16 16"><path d="M3.75 2.5h8.5a2 2 0 0 1 2 2V9a2 2 0 0 1-2 2H7.5l-3.25 2.5V11h-.5a2 2 0 0 1-2-2V4.5a2 2 0 0 1 2-2z"/></symbol>
   <symbol id="i-cpu" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1.5"/><path d="M6.5 2.5V4m3-1.5V4m-3 8v1.5m3-1.5v1.5M2.5 6.5H4m-1.5 3H4m8-3h1.5M12 9.5h1.5"/></symbol>
@@ -678,11 +680,11 @@
         <div class="tree__kids">
           <button class="navrow" type="button" data-section="system" data-sub="privacy"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><span class="navrow__t" data-i18n="settings.privacy.title">Privacy</span></button>
           <button class="navrow" type="button" data-section="system" data-sub="performance"><svg class="icon" aria-hidden="true"><use href="#i-gauge"/></svg><span class="navrow__t" data-i18n="settings.performance.title">Performance</span></button>
-          <button class="navrow" type="button" data-section="system" data-sub="updates"><svg class="icon" aria-hidden="true"><use href="#i-update"/></svg><span class="navrow__t" data-i18n="settings.updates.title">Updates</span></button>
+          <button class="navrow" type="button" data-section="system" data-sub="updates"><svg class="icon" aria-hidden="true"><use href="#i-refresh-cw"/></svg><span class="navrow__t" data-i18n="settings.updates.title">Updates</span></button>
         </div></details>
         <details class="tree tree--path" data-sec="debug"><summary class="navrow" data-section="debug"><svg class="icon" aria-hidden="true"><use href="#i-bug"/></svg><span class="navrow__t" data-i18n="settings.debug.title">Debug</span><svg class="icon icon--sm tree__chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
         <div class="tree__kids">
-          <button class="navrow" type="button" data-section="debug" data-sub="log"><svg class="icon" aria-hidden="true"><use href="#i-log"/></svg><span class="navrow__t" data-i18n="settings.debug.console.label">Debug log</span></button>
+          <button class="navrow" type="button" data-section="debug" data-sub="log"><svg class="icon" aria-hidden="true"><use href="#i-scroll-text"/></svg><span class="navrow__t" data-i18n="settings.debug.log">Log</span></button>
           <button class="navrow" type="button" data-section="debug" data-sub="activity"><svg class="icon" aria-hidden="true"><use href="#i-pulse"/></svg><span class="navrow__t" data-i18n="settings.activity.title">Activity</span></button>
         </div></details>
       </div>
@@ -1100,12 +1102,12 @@
       <section class="section" data-section="system" aria-label="System" data-i18n-aria-label="settings.system.title" hidden>
         <h2><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-cpu"/></svg></span><span data-i18n="settings.system.title">System</span></h2>
         <div class="pv-panel" data-subp="privacy">
-          <div class="group" data-group="privacy"><h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-shield"/></svg></span><span data-i18n="settings.privacy.title">Privacy</span></h3><div class="group__rows"><div class="row" data-tip="Matching message text helps the model pick the right chat" data-i18n-tip="settings.privacy.ai-excerpts.tip"><div class="row__text"><label class="row__label" for="settings-ai-excerpts" data-i18n="settings.privacy.ai-excerpts.label">Send message excerpts with Ask AI</label><p class="row__hint" data-i18n="settings.privacy.ai-excerpts.hint">Ask AI (Ctrl+Shift+K) also sends Anthropic up to 200 characters of a matching message from each of up to 40 chats.</p></div><div class="row__ctl"><input id="settings-ai-excerpts" class="switch" type="checkbox" role="switch"></div><p class="row__warn"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-alert"/></svg><span data-i18n="settings.privacy.ai-excerpts.warn">Parts of your conversations leave this computer.</span></p></div>
+          <div class="group group--multi" data-group="privacy"><h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-shield"/></svg></span><span data-i18n="settings.privacy.title">Privacy</span></h3><div class="group"><h4 class="group__title group__title--sec"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg><span data-i18n="settings.privacy.access">Access</span></h4><div class="group__rows"><div class="row" data-tip="Matching message text helps the model pick the right chat" data-i18n-tip="settings.privacy.ai-excerpts.tip"><div class="row__text"><label class="row__label" for="settings-ai-excerpts" data-i18n="settings.privacy.ai-excerpts.label">Send message excerpts with Ask AI</label><p class="row__hint" data-i18n="settings.privacy.ai-excerpts.hint">Ask AI (Ctrl+Shift+K) also sends Anthropic up to 200 characters of a matching message from each of up to 40 chats.</p></div><div class="row__ctl"><input id="settings-ai-excerpts" class="switch" type="checkbox" role="switch"></div><p class="row__warn"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-alert"/></svg><span data-i18n="settings.privacy.ai-excerpts.warn">Parts of your conversations leave this computer.</span></p></div>
         <div class="row" data-tip="Blocks recording when you never dictate" data-i18n-tip="settings.privacy.mic.tip"><div class="row__text"><label class="row__label" for="settings-mic" data-i18n="settings.privacy.mic.label">Allow the microphone</label><p class="row__hint" data-i18n="settings.privacy.mic.hint">Local dictation records with it. Off, it stays blocked.</p></div><div class="row__ctl"><input id="settings-mic" class="switch" type="checkbox" role="switch"></div></div>
         <div class="row" data-tip="Blocks the Deck from reading copied text you did not paste" data-i18n-tip="settings.privacy.clipboard.tip"><div class="row__text"><label class="row__label" for="settings-clipboard" data-i18n="settings.privacy.clipboard.label">Allow reading the clipboard</label><p class="row__hint" data-i18n="settings.privacy.clipboard.hint">Ctrl+V in a chat reads it. Off, Ctrl+V pastes only images.</p></div><div class="row__ctl"><input id="settings-clipboard" class="switch" type="checkbox" role="switch"></div></div></div></div>
-          <div class="group" data-group="storage"><h3 class="group__title" data-i18n="settings.storage.title">Stored sessions</h3><div class="group__rows"><div class="row"><div class="row__text"><label class="row__label" for="settings-retention" data-i18n="settings.storage.retention.label">Keep sessions</label><p class="row__hint" data-i18n="settings.storage.retention.hint">How long the Deck keeps its own copy of a session after its last activity. Claude Code's own files are never deleted.</p></div><div class="row__ctl"><span id="settings-archive-size" class="row__size" role="status">Calculating…</span><button id="settings-archive-size-retry" class="btn btn--xs" type="button" hidden data-i18n="common.retry">Retry</button><label id="settings-retention-days-field" class="field" hidden><input id="settings-retention-days" type="number" min="1" max="36500" step="1" aria-label="Days to keep sessions" data-i18n-aria-label="settings.storage.retention.days-label"><span class="unit" data-i18n="settings.storage.retention.unit">days</span><span class="step"><button type="button" tabindex="-1" data-step="-1" aria-label="Decrease" data-i18n-aria-label="settings.field.decrease"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-minus"/></svg></button><button type="button" tabindex="-1" data-step="1" aria-label="Increase" data-i18n-aria-label="settings.field.increase"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-plus"/></svg></button></span></label><select id="settings-retention"><button><selectedcontent></selectedcontent></button><option value="30"><span data-i18n="settings.storage.retention.d30">30 days</span></option><option value="90"><span data-i18n="settings.storage.retention.d90">90 days</span></option><option value="365"><span data-i18n="settings.storage.retention.y1">1 year</span></option><option value="custom"><span data-i18n="settings.storage.retention.custom">Custom</span></option><option value="forever"><span data-i18n="settings.storage.retention.forever">Forever</span></option></select></div><p id="settings-retention-note" class="row__warn" hidden><svg class="icon icon--sm" aria-hidden="true"><use href="#i-alert"/></svg><span></span></p></div><p id="retention-status" class="sort__status" role="status" hidden></p></div></div>
+          <div class="group" data-group="storage"><h4 class="group__title group__title--sec"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span data-i18n="settings.storage.title">Stored sessions</span></h4><div class="group__rows"><div class="row"><div class="row__text"><label class="row__label" for="settings-retention" data-i18n="settings.storage.retention.label">Keep sessions</label><p class="row__hint" data-i18n="settings.storage.retention.hint">How long the Deck keeps its own copy of a session after its last activity. Claude Code's own files are never deleted.</p></div><div class="row__ctl"><span id="settings-archive-size" class="row__size" role="status">Calculating…</span><button id="settings-archive-size-retry" class="btn btn--xs" type="button" hidden data-i18n="common.retry">Retry</button><label id="settings-retention-days-field" class="field" hidden><input id="settings-retention-days" type="number" min="1" max="36500" step="1" aria-label="Days to keep sessions" data-i18n-aria-label="settings.storage.retention.days-label"><span class="unit" data-i18n="settings.storage.retention.unit">days</span><span class="step"><button type="button" tabindex="-1" data-step="-1" aria-label="Decrease" data-i18n-aria-label="settings.field.decrease"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-minus"/></svg></button><button type="button" tabindex="-1" data-step="1" aria-label="Increase" data-i18n-aria-label="settings.field.increase"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-plus"/></svg></button></span></label><select id="settings-retention"><button><selectedcontent></selectedcontent></button><option value="30"><span data-i18n="settings.storage.retention.d30">30 days</span></option><option value="90"><span data-i18n="settings.storage.retention.d90">90 days</span></option><option value="365"><span data-i18n="settings.storage.retention.y1">1 year</span></option><option value="custom"><span data-i18n="settings.storage.retention.custom">Custom</span></option><option value="forever"><span data-i18n="settings.storage.retention.forever">Forever</span></option></select></div><p id="settings-retention-note" class="row__warn" hidden><svg class="icon icon--sm" aria-hidden="true"><use href="#i-alert"/></svg><span></span></p></div><p id="retention-status" class="sort__status" role="status" hidden></p></div></div>
           <div class="group" data-group="configuration">
-          <h3 class="group__title" data-i18n="config.title">Configuration</h3>
+          <h4 class="group__title group__title--sec"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg><span data-i18n="config.title">Configuration</span></h4>
           <div class="group__rows">
             <div class="row config-row">
               <div class="row__text"><p class="row__hint" data-i18n="config.hint">Plugins, MCP servers, scopes, accounts and preferences. Unencrypted exports never include sign-ins or keys.</p></div>
@@ -1121,6 +1123,7 @@
           </div>
         </div>
         </div>
+        </div>
         <div class="pv-panel" data-subp="performance">
           <div class="group" data-group="performance">
           <h3 class="group__title group__title--act group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-gauge"/></svg></span><span data-i18n="settings.performance.title">Performance</span><span class="perf-tools"><span id="perf-scope" class="seg" role="radiogroup" aria-label="Limits count for" data-i18n-aria-label="settings.performance.scope.label" hidden><label><input type="radio" name="perf-scope" value="all" checked><span data-i18n="settings.performance.scope.all">All of Deck</span></label><label><input type="radio" name="perf-scope" value="chat"><span data-i18n="settings.performance.scope.chat">Per chat</span></label></span><button id="perf-suggest" class="btn btn--ghost" type="button" hidden data-i18n="settings.performance.suggest.label">Suggest for this PC…</button></span></h3>
@@ -1128,13 +1131,12 @@
           <div class="group__rows">
           <p id="perf-machine" class="spec" hidden></p>
           <div id="perf-body" class="perf" hidden>
-            <span id="perf-mode-label" class="row__label"></span>
+            <div class="perf__head"><span id="perf-mode-label" class="row__label"></span><p id="perf-about" class="perf__about"></p></div>
             <div id="perf-dial" class="dial" role="radiogroup" aria-label="Mode" data-i18n-aria-label="settings.performance.mode.label" data-i18n-tip="settings.performance.hint">
               <label><input type="radio" name="perf-mode" value="light"><span data-i18n="settings.performance.light">Light</span></label>
               <label><input type="radio" name="perf-mode" value="balanced"><span data-i18n="settings.performance.balanced">Balanced</span></label>
               <label><input type="radio" name="perf-mode" value="performance"><span data-i18n="settings.performance.performance">Performance</span></label>
             </div>
-            <p id="perf-about" class="perf__about"></p>
             <div class="read">
               <label><input type="number" data-field="cpu" min="5" max="100" step="1" readonly aria-label="CPU" data-i18n-aria-label="settings.performance.cpu"><span>%</span><span data-i18n="settings.performance.cpu">CPU</span></label>
               <label><input type="number" data-field="ram" min="5" max="100" step="1" readonly aria-label="RAM" data-i18n-aria-label="settings.performance.ram"><span>%</span><span data-i18n="settings.performance.ram">RAM</span></label>
@@ -1148,12 +1150,12 @@
             <p id="perf-suggest-status" class="sort__status" role="status" hidden></p>
             <div id="perf-suggestion" hidden></div>
           </div>
-          <div id="perf-idle-row" class="row" hidden><div class="row__text"><label class="row__label" for="perf-idle" data-i18n="settings.performance.idle.label">End idle background processes after</label><p class="row__hint" data-i18n="settings.performance.idle.hint">Ends shell commands and what they started once they use under 0.5% CPU for this long. Never Claude, MCP servers or delegated work.</p></div><div class="row__ctl"><select id="perf-idle"><button><selectedcontent></selectedcontent></button><option value="0" data-i18n="settings.performance.idle.off">Off</option><option value="30" data-i18n="settings.performance.idle.30">30 minutes</option><option value="60" data-i18n="settings.performance.idle.60">1 hour</option><option value="240" data-i18n="settings.performance.idle.240">4 hours</option></select></div><p id="perf-idle-status" class="sort__status" role="status" hidden></p></div>
+          <div id="perf-idle-row" class="row" hidden><div class="row__text"><span class="row__label" id="perf-idle-label" data-i18n="settings.performance.idle.label">End idle background processes after</span><p class="row__hint" data-i18n="settings.performance.idle.hint">Ends shell commands and what they started once they use under 0.5% CPU for this long. Never Claude, MCP servers or delegated work.</p></div><div class="row__ctl"><div class="seg" id="perf-idle" role="radiogroup" aria-labelledby="perf-idle-label"><label><input type="radio" name="perf-idle" value="0"><span data-i18n="settings.performance.idle.off">Off</span></label><label><input type="radio" name="perf-idle" value="30"><span data-i18n="settings.performance.idle.30">30 minutes</span></label><label><input type="radio" name="perf-idle" value="60"><span data-i18n="settings.performance.idle.60">1 hour</span></label><label><input type="radio" name="perf-idle" value="240"><span data-i18n="settings.performance.idle.240">4 hours</span></label></div></div><p id="perf-idle-status" class="sort__status" role="status" hidden></p></div>
         </div></div>
         </div>
         <div class="pv-panel" data-subp="updates">
           <div class="group" data-group="updates" id="settings-updates">
-          <h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-update"/></svg></span><span data-i18n="settings.updates.title">Updates</span></h3>
+          <h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-refresh-cw"/></svg></span><span data-i18n="settings.updates.title">Updates</span></h3>
           <div class="group__rows"><div>
             <div id="update-deck-list" class="update__list"></div>
             <p id="update-status" class="row__hint row__meta" role="status"></p>
@@ -1161,11 +1163,7 @@
             <div id="update-plugin-list" class="update__list"></div>
             <div id="update-plugin-restart" class="update__list"></div>
             <p id="update-plugin-status" class="row__hint row__meta" role="status"></p>
-          </div></div>
-        </div>
-          <div class="group" data-group="claude-code" id="settings-claude-code">
-          <h3 class="group__title" data-i18n="update.claude.label">Claude Code</h3>
-          <div class="group__rows">
+          </div><div id="settings-claude-code">
             <div class="row">
               <div class="row__text">
                 <span class="row__label" data-i18n="update.claude.label">Claude Code</span>
@@ -1179,7 +1177,7 @@
                 <button id="update-claude-now" class="btn" type="button" data-i18n="update.claude.now">Update now</button>
               </div>
             </div>
-          </div>
+          </div></div>
         </div>
         <div class="seal"><button id="seal" class="seal__btn" type="button" aria-label="Powered by InkaNode" data-i18n-aria-label="settings.updates.seal"><img id="seal-img" class="seal__img" src="brand/powered-by-dark.svg" width="184" height="40" alt=""></button></div>
         </div>
@@ -1188,15 +1186,15 @@
         <h2><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-bug"/></svg></span><span data-i18n="settings.debug.title">Debug</span></h2>
         <div class="pv-panel" data-subp="log">
           <div class="group" data-group="debug">
-          <h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-log"/></svg></span><span data-i18n="settings.debug.console.label">Debug log</span></h3><div class="group__rows">
+          <h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-bug"/></svg></span><span data-i18n="settings.debug.console.label">Debug log</span></h3><div class="group__rows">
           <div class="row" data-tip="Shows what the Deck did when something fails, like a handoff that never started" data-i18n-tip="settings.debug.record.tip"><div class="row__text"><label class="row__label" for="settings-debug" data-i18n="settings.debug.record.label">Record a debug log</label><p class="row__hint" data-i18n="settings.debug.record.hint">Records chat starts and exits, handoffs, calls between the window and the Deck, events, clicks and errors. Also saved to ~/.frugale/deck/debug.log, so it survives a restart. Times are UTC.</p></div><div class="row__ctl"><input id="settings-debug" class="switch" type="checkbox" role="switch"></div><p class="row__warn"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-alert"/></svg><span data-i18n="settings.debug.record.warn">Uses some extra CPU and disk while on. The log holds folder paths and the start of prompts; it stays on this computer.</span></p></div>
           <div class="area">
             <pre id="debug-console" class="console" role="log" tabindex="0" aria-label="Debug log" data-i18n-aria-label="settings.debug.console.label"></pre>
             <div class="area__foot">
               <span id="debug-count" class="row__hint"></span>
-              <button id="debug-clear" class="btn btn--ghost" type="button"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-trash"/></svg><span data-i18n="common.clear">Clear</span></button>
-              <button id="debug-reveal" class="btn btn--ghost" type="button"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-folder"/></svg><span data-i18n="settings.debug.reveal.label">Show file</span></button>
-              <button id="debug-copy" class="btn" type="button"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-copy"/></svg><span data-i18n="common.copy">Copy</span></button>
+              <button id="debug-clear" class="btn btn--ghost" type="button"><span data-i18n="common.clear">Clear</span></button>
+              <button id="debug-reveal" class="btn btn--ghost" type="button"><span data-i18n="settings.debug.reveal.label">Show file</span></button>
+              <button id="debug-copy" class="btn" type="button"><span data-i18n="common.copy">Copy</span></button>
             </div>
             <p id="debug-status" class="sort__status" role="status" hidden></p>
           </div>
@@ -1206,14 +1204,14 @@
           <div class="group" data-group="activity">
           <h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-pulse"/></svg></span><span data-i18n="settings.activity.title">Activity</span></h3>
           <div class="group__rows">
-            <div id="activity-state" class="empty">
+            <div id="activity-state" class="empty empty--center"><span class="tile"><svg class="icon" aria-hidden="true"><use href="#i-pulse"/></svg></span>
               <p id="activity-status" class="sort__status" role="status">Loading activity…</p>
               <button id="activity-retry" class="btn" type="button" hidden data-i18n="common.retry">Retry</button>
             </div>
             <ul id="activity-log" class="feed" aria-label="Activity" data-i18n-aria-label="settings.activity.title" hidden></ul>
         </div></div>
           <div class="group" data-group="tasks">
-          <h3 class="group__title" data-i18n="dialog.tasks.title">Delegate tasks</h3>
+          <h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-list-checks"/></svg></span><span data-i18n="dialog.tasks.title">Delegate tasks</span></h3>
           <p id="tasks-summary" class="organize__text" role="status"></p>
           <div id="tasks-list" class="tasks__list"></div>
           <div class="mdl__foot"><button id="tasks-retry" class="btn" type="button" hidden data-i18n="common.retry">Retry</button></div>

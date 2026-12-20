@@ -12950,7 +12950,7 @@ function showPerf() {
   for (const radio of perfRadios) radio.checked = radio.value === perf.mode;
   const spec = machineText(perfMachine).split(' · ');
   $('perf-machine').replaceChildren(...spec.flatMap((part, index) => index ? [node('i'), part] : [part]));
-  $('perf-idle').value = perf.idle_minutes;
+  checkSeg($('perf-idle'), perf.idle_minutes);
   showPerfScope();
   drawPerf();
 }
@@ -13066,7 +13066,7 @@ $('perf-idle').onchange = async ({ target }) => {
     showStatus('perf-idle-status', t('common.saved'));
   } catch (error) {
     showStatus('perf-idle-status', String(error), true);
-    target.value = perf.idle_minutes;
+    checkSeg($('perf-idle'), perf.idle_minutes);
   }
 };
 function busyPerf(button, busy) {
