@@ -410,6 +410,7 @@ fn main() {
             tasks::chat_subagents,
             tasks::chat_commands,
             tasks::tasks_all,
+            handoff::handoff_waiting,
             mcp::mcp_list,
             mcp::mcp_add,
             mcp::mcp_restore,

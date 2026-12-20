@@ -17,7 +17,7 @@
       return '?';
     }
   };
-  const quietCalls = new Set(['chat:input', 'chat:resize', 'perf:suggest', 'ui:save', 'files:thumbnail', 'window:attention', 'debug:set', 'debug:lines', 'debug:clear', 'debug:reveal', 'recorder:state', 'account:set-key', 'higgsfield:set-key']);
+  const quietCalls = new Set(['chat:input', 'handoff:waiting', 'chat:resize', 'perf:suggest', 'ui:save', 'files:thumbnail', 'window:attention', 'debug:set', 'debug:lines', 'debug:clear', 'debug:reveal', 'recorder:state', 'account:set-key', 'higgsfield:set-key']);
   const quietEvents = new Set(['chat:meters', 'debug:line', 'voice:progress', 'topics:progress', 'recorder:transcribe', 'local:pull']);
   // frugal: a call logs when it settles, so one that never returns leaves no line; log the start too if hangs need finding.
   const invoke = (channel, args) => {
@@ -156,6 +156,7 @@
     perfProfile: () => invoke('perf:profile'),
     perfSuggest: (profile) => invoke('perf:suggest', { profile }),
     allTasks: () => invoke('tasks:all'),
+    handoffWaiting: () => invoke('handoff:waiting'),
     recordedSessions: () => invoke('chat:recorded-sessions'),
     input: (id, data) => send('chat:input', { id, data }),
     resize: (id, cols, rows) => send('chat:resize', { id, cols, rows }),
