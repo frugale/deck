@@ -3152,5 +3152,6 @@
   "settings.notifications.toasts": "Сповіщення",
   "settings.summaries.summarizing": "Підсумовування",
   "projects.management": "Керування",
-  "projects.more": "Інші параметри"
+  "projects.more": "Інші параметри",
+  "settings.accounts.order.primary-tip": "Отримує делеговану роботу, лише коли «Ніколи не делегувати акаунту чату» вимкнено. Своє місце зберігає в будь-якому разі."
 }

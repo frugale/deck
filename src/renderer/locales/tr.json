@@ -3010,5 +3010,6 @@
   "settings.notifications.toasts": "Bildirimler",
   "settings.summaries.summarizing": "Özetleme",
   "projects.management": "Yönetim",
-  "projects.more": "Diğer seçenekler"
+  "projects.more": "Diğer seçenekler",
+  "settings.accounts.order.primary-tip": "Yalnızca \"Sohbetin çalıştığı hesaba asla devretme\" kapalıyken devredilen iş alır. Yerini her durumda korur."
 }

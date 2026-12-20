@@ -3152,5 +3152,6 @@
   "settings.notifications.toasts": "Уведомления",
   "settings.summaries.summarizing": "Сводка",
   "projects.management": "Управление",
-  "projects.more": "Другие параметры"
+  "projects.more": "Другие параметры",
+  "settings.accounts.order.primary-tip": "Получает делегированную работу, только если «Никогда не делегировать аккаунту чата» выключено. Своё место сохраняет в любом случае."
 }

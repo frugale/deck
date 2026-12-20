@@ -3010,5 +3010,6 @@
   "settings.notifications.toasts": "Toasts",
   "settings.summaries.summarizing": "Summarizing",
   "projects.management": "Management",
-  "projects.more": "More options"
+  "projects.more": "More options",
+  "settings.accounts.order.primary-tip": "Takes delegated work only when Never delegate to the account a chat runs on is off. It keeps its place either way."
 }

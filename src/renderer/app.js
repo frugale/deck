@@ -1640,6 +1640,7 @@ function limitLine(label, limit) {
   const line = node('div', 'lim2');
   line.classList.toggle('is-high', pct >= WARN_PCT);
   line.style.setProperty('--v', `${pct}%`);
+  line.style.setProperty('--f', pct / 100);
   line.dataset.tip = limitTip(label, limit ?? {});
   line.append(node('span', '', label), limit?.resetsAt ? resetNode('small', '', limit) : node('small', '', t('usage.resets-when-used')), node('b', '', t('common.percent', { percent: pct })), node('i'));
   return line;
@@ -1654,6 +1655,7 @@ function spendLine(account) {
   const line = node('div', 'lim2');
   line.classList.toggle('is-high', pct >= WARN_PCT);
   line.style.setProperty('--v', `${pct}%`);
+  line.style.setProperty('--f', pct / 100);
   line.dataset.tip = capped
     ? t(`account.spend.of.${period}`, { spent: usd.format(spent), limit: usd.format(account.spendLimit) })
     : t(`account.spend.this.${period}`, { spent: usd.format(spent) });
@@ -1661,10 +1663,10 @@ function spendLine(account) {
   return line;
 }
 
-// Settings shows one card per account: its kind mark, name, plan and state, its actions, then its limits. Every card is the same size.
+// Settings shows one card per account: its kind mark, name, kind, plan and state, its limits, then its actions.
 // A Claude or Codex account always shows its 5-hour and weekly limits, 0% when unused; other kinds show the limits they report.
 function accountRow(account, claude) {
-  const card = node('article', 'acct');
+  const card = node('article', 'box acct');
   const primary = account.id === accountState.primary;
   const kind = claude ? 'claude' : account.kind;
   const supported = claude || ACCOUNT_KINDS.has(account.kind);
@@ -1679,79 +1681,90 @@ function accountRow(account, claude) {
   const title = node('span', '', account.name);
   const tip = [account.email, claude ? account.configDir : account.kind === 'opencode' ? '' : account.model, age].filter(Boolean).join('\n');
   if (tip) title.dataset.tip = tip;
-  const name = node('span', 'ent__name');
+  const name = node('span', 'acct__name');
   name.append(title);
-  if (primary) name.append(node('span', 'badge', t('account.primary')));
-  const sub = account.sameLogin?.length
-    ? node('span', 'ent__sub is-warn', t('account.same-sign-in', { names: account.sameLogin.join(', ') }))
-    : node('span', 'ent__sub', claude ? account.plan ?? account.email ?? '' : [kindName(kind), account.plan ?? (account.kind === 'opencode' ? '' : account.model)].filter(Boolean).join(' · '));
-  if (account.plan && account.planSource === 'google-429') sub.dataset.tip = t('account.plan.google-429');
-  const text = node('div', 'ent__text');
-  text.append(name, sub);
+  if (primary) name.append(node('span', 'chip chip--accent', t('account.primary')));
   const [tone, label, stateTip] = accountStatus(account, supported, defaultGone);
-  const dot = node('span', `dot dot--${tone}`, label);
-  if (stateTip) dot.dataset.tip = stateTip;
-  const corner = node('div', 'acct__corner');
-  corner.append(dot);
-  if (claude && account.signedIn && !primary) {
-    const use = useButton(account, t('account.use-primary'));
-    use.classList.add('acct__act');
-    corner.append(use);
-  }
-  corner.append(withMenu(card, account));
+  const state = node('span', 'acct__state');
+  state.append(node('span', `dot dot--${tone}`), label);
+  if (stateTip) state.dataset.tip = stateTip;
+  const plan = [kindName(kind), account.plan ?? (claude ? account.email : account.kind === 'opencode' ? '' : account.model)].filter(Boolean).join(' · ');
+  const meta = node('span', 'meta acct__meta', plan ? `${plan} · ` : '');
+  if (account.plan && account.planSource === 'google-429') meta.dataset.tip = t('account.plan.google-429');
+  meta.append(state);
+  const id = node('div', 'acct__id');
+  id.append(name, meta);
+  if (account.sameLogin?.length) id.append(node('span', 'meta is-warn', t('account.same-sign-in', { names: account.sameLogin.join(', ') })));
   const head = node('header', 'acct__head');
-  head.append(tile, text, corner);
-  card.append(head);
-  // Only a provider that trains on its traffic turns the dot red on a supported account; the note says where to allow it.
-  const blocked = supported && tone === 'bad' && !invalid;
-  if (blocked) card.append(node('p', 'acct__note', t('account.training-note')));
+  head.append(tile, id);
   const always = account.signedIn && (kind === 'claude' || kind === 'codex');
   const lines = node('div', 'acct__lims');
   lines.append(...accountLimits(account).filter(([, limit]) => always || limit).map(([limitLabel, limit]) => limitLine(limitLabel, limit)));
   if (keyKind(account.kind) && !invalid) lines.append(spendLine(account));
-  if (lines.childElementCount) card.append(lines);
+  // Only a provider that trains on its traffic turns the dot red on a supported account; the note says where to allow it.
+  const blocked = supported && tone === 'bad' && !invalid;
   const signable = claude || (ACCOUNT_KINDS.has(account.kind) && delegateSignsIn(account));
-  if (invalid) {
-    const foot = node('footer', 'acct__foot acct__foot--note');
-    const change = node('button', 'btn btn--accent', t('account.key.change'));
-    change.type = 'button';
-    change.onclick = () => changeKey(account, change);
-    foot.append(node('p', 'acct__note', t('account.key.invalid-note')), change);
-    card.append(foot);
-  } else if (!account.signedIn && supported) {
-    const foot = node('footer', 'acct__foot acct__foot--note');
-    foot.append(node('p', 'acct__note', signable ? t('account.sign-in-note') : t('account.signed-out')));
-    if (signable) {
-      const signInButton = node('button', 'btn btn--accent', t('account.steps.sign-in'));
-      signInButton.type = 'button';
-      signInButton.onclick = () => signInAccount(account, signInButton);
-      foot.append(signInButton);
-    }
-    card.append(foot);
-  } else if (!blocked && !lines.childElementCount && !accountsLoading && !accountsError) {
-    card.append(node('p', 'acct__note', !supported ? t('account.unsupported') : claude ? t(account.signedIn ? 'account.no-reading.signed-in' : 'account.no-reading.signed-out') : delegateState(account)));
+  const note = (text) => lines.append(node('p', 'acct__note', text));
+  if (blocked) note(t('account.training-note'));
+  if (invalid) note(t('account.key.invalid-note'));
+  else if (!account.signedIn && supported) note(signable ? t('account.sign-in-note') : t('account.signed-out'));
+  else if (!blocked && !lines.childElementCount && !accountsLoading && !accountsError) {
+    note(!supported ? t('account.unsupported') : claude ? t(account.signedIn ? 'account.no-reading.signed-in' : 'account.no-reading.signed-out') : delegateState(account));
   }
+  const acts = node('div', 'acct__acts');
+  const act = (label, mark, kinds, run) => {
+    const button = node('button', `btn btn--xs ${kinds}`);
+    button.type = 'button';
+    button.append(icon(mark), label);
+    button.querySelector('.icon').classList.add('icon--sm');
+    button.onclick = () => run(button);
+    acts.append(button);
+    return button;
+  };
+  if (claude && account.signedIn && !primary) {
+    const use = useButton(account, t('account.use-primary'));
+    use.classList.add('btn--xs');
+    use.prepend(icon('check'));
+    use.firstChild.classList.add('icon--sm');
+    acts.append(use);
+  }
+  if (account.kind === 'opencode') act(t('account.models.view'), 'box', '', (button) => askModels(account, button));
+  if (invalid) act(t('account.key.change'), 'key-round', 'btn--accent', (button) => changeKey(account, button));
+  else if (!account.signedIn && supported && signable) act(t('account.steps.sign-in'), 'log-in', 'btn--accent', (button) => signInAccount(account, button));
+  else if (claude && account.signedIn) act(t('account.sign-out.action'), 'log-out', 'btn--ghost', () => confirmAccountAction(
+    t('account.sign-out.title', { name: account.name }),
+    t(account.id === 'main' ? 'account.sign-out.main' : 'account.sign-out.text'),
+    t('account.sign-out.action'),
+    () => deck.logout(account.id),
+  ));
+  acts.append(withMenu(card, account));
+  card.append(head, lines, acts);
   return card;
 }
 
 // Higgsfield is not a delegate: its key lives in a Deck-only file, never in frugal's account list, so its card has no spend line and always reads Unused.
 function higgsfieldCard(state) {
   const account = { id: HIGGSFIELD, name: HIGGSFIELD, kind: HIGGSFIELD };
-  const card = node('article', 'acct');
+  const card = node('article', 'box acct');
   const tile = node('span', `ent__tile k-${HIGGSFIELD}`);
   tile.setAttribute('aria-label', 'Higgsfield');
   tile.append(icon('kind-api'));
-  const name = node('span', 'ent__name');
+  const name = node('span', 'acct__name');
   name.append(node('span', '', account.name), node('span', 'chip chip--neutral', t('account.higgsfield.badge')));
-  const sub = node('span', 'ent__sub', 'Higgsfield');
-  if (state.tail) sub.append(node('span', 'path', `…${state.tail}`));
-  const text = node('div', 'ent__text');
-  text.append(name, sub);
-  const corner = node('div', 'acct__corner');
-  corner.append(node('span', 'dot dot--off', t('account.status.unused')), withMenu(card, account));
+  const status = node('span', 'acct__state');
+  status.append(node('span', 'dot dot--off'), t('account.status.unused'));
+  const meta = node('span', 'meta acct__meta', 'Higgsfield · ');
+  if (state.tail) meta.append(node('span', 'path', `…${state.tail}`), ' · ');
+  meta.append(status);
+  const id = node('div', 'acct__id');
+  id.append(name, meta);
   const head = node('header', 'acct__head');
-  head.append(tile, text, corner);
-  card.append(head, node('p', 'acct__note', t('account.higgsfield.note')));
+  head.append(tile, id);
+  const lines = node('div', 'acct__lims');
+  lines.append(node('p', 'acct__note', t('account.higgsfield.note')));
+  const acts = node('div', 'acct__acts');
+  acts.append(withMenu(card, account));
+  card.append(head, lines, acts);
   return card;
 }
 
@@ -1847,11 +1860,9 @@ async function setOrder(mode, ids) {
   loadOrder();
 }
 
-// The primary account is not a delegate: the list hides it, and saves append it last so the stored order stays complete.
+// The list shows every account, the primary too, each in its saved place: changing the primary never reorders it.
 function delegateOrder() {
-  const list = delegationOrder.list ?? [];
-  const primary = list.filter((entry) => entry.id === accountState.primary);
-  return [list.filter((entry) => entry.id !== accountState.primary), primary];
+  return [delegationOrder.list ?? [], []];
 }
 
 function moveOrder(index, step) {
@@ -1992,6 +2003,12 @@ function orderRow(entry, index, count, custom) {
     models.hidden = !open;
     label.append(toggle);
   } else label.append(mark, name);
+  // The primary keeps its place; it takes delegated work only when chats may delegate to their own account.
+  if (entry.id === accountState.primary) {
+    const chip = node('span', 'chip chip--accent', t('account.primary'));
+    chip.dataset.tip = t('settings.accounts.order.primary-tip');
+    label.append(chip);
+  }
   const stats = entry.tries
     ? t('settings.accounts.order.stats', { ok: entry.ok, tries: entry.tries, rate: Math.round((entry.rate ?? 0) * 100) })
     : t('settings.accounts.order.no-tasks');
@@ -6740,7 +6757,6 @@ accountDialog.onclose = () => {
 };
 $('account-cancel').onclick = () => accountDialog.dispatchEvent(new Event('cancel', { cancelable: true }));
 $('account-add').onclick = addAccount;
-$('account-add-other').onclick = addAccount;
 // Add key… opens the same dialog on its API key form.
 $('key-add').onclick = () => {
   addAccount();
@@ -10284,9 +10300,7 @@ function showSettingsNav(name, sub) {
   markSettingsNav();
   if (settingsOnePanel(name)) for (const panel of settingsBody.querySelectorAll(`section[data-section="${name}"] [data-subp]`)) panel.hidden = panel.dataset.subp !== sub;
   $('settings-head-icon').setAttribute('href', top.querySelector('use').getAttribute('href'));
-  const selected = settingsTab(name, sub);
-  $('settings-head-title').textContent = selected && settingsPaged(name)
-    ? `${settingsLabel(top)} › ${settingsLabel(selected)}` : settingsLabel(top);
+  $('settings-head-title').textContent = settingsLabel(top);
   $('settings-info').dataset.tip = t(`settings.about.${name}`);
   $('settings-info').setAttribute('aria-label', t('settings.info.label', { section: settingsLabel(top) }));
   // Every Providers subsection is Frugale's: one tag by the title, not one per row.

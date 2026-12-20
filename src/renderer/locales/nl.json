@@ -3010,5 +3010,6 @@
   "settings.notifications.toasts": "Meldingen",
   "settings.summaries.summarizing": "Samenvatten",
   "projects.management": "Beheer",
-  "projects.more": "Meer opties"
+  "projects.more": "Meer opties",
+  "settings.accounts.order.primary-tip": "Krijgt alleen gedelegeerd werk als ‘Nooit delegeren naar het account waarop een chat draait’ uit staat. Houdt hoe dan ook zijn plek."
 }

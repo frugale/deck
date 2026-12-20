@@ -3012,5 +3012,6 @@
   "settings.notifications.toasts": "Avisos",
   "settings.summaries.summarizing": "Resumir",
   "projects.management": "Gestão",
-  "projects.more": "Mais opções"
+  "projects.more": "Mais opções",
+  "settings.accounts.order.primary-tip": "Recebe trabalho delegado só com \"Nunca delegar para a conta do chat\" desligado. Mantém a sua posição em qualquer caso."
 }
