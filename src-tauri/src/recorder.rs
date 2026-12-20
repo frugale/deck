@@ -1,4 +1,4 @@
-// Screen recording into Videos\Frugal Deck (or the folder chosen in settings): an MP4, the microphone as a WAV, and key frames a chat can read.
+// Screen recording into Videos\Frugale Deck (or the folder chosen in settings): an MP4, the microphone as a WAV, and key frames a chat can read.
 use base64::Engine;
 use nnnoiseless::DenoiseState;
 use serde_json::{json, Value};
@@ -582,8 +582,8 @@ fn free_bytes(folder: &Path) -> Result<u64> {
     Err(t("error.no-user-folder"))
 }
 
-// A settings file of the Deck's own, in ~/.frugal-deck.
-pub(crate) fn deck_file(name: &str) -> Option<PathBuf> { Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join(".frugal-deck").join(name)) }
+// A settings file of the Deck's own, in ~/.frugale-deck.
+pub(crate) fn deck_file(name: &str) -> Option<PathBuf> { Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join(".frugale-deck").join(name)) }
 
 fn config_file() -> Option<PathBuf> { deck_file("recorder.json") }
 
@@ -621,7 +621,7 @@ pub(crate) fn known_folder(id: &windows::core::GUID) -> Result<PathBuf> {
 
 fn root() -> Result<PathBuf> {
     if let Some(folder) = config_file().and_then(|file| saved_folder(&file)) { return Ok(folder); }
-    Ok(known_folder(&windows::Win32::UI::Shell::FOLDERID_Videos)?.join("Frugal Deck"))
+    Ok(known_folder(&windows::Win32::UI::Shell::FOLDERID_Videos)?.join("Frugale Deck"))
 }
 
 // Ids come from the renderer: only a folder directly under the root.

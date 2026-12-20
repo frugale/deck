@@ -66,7 +66,7 @@ fn valid_name(name: &str) -> bool {
     name.len() <= 64 && name.starts_with(|c: char| c.is_ascii_alphanumeric()) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-fn backup_file(home: &Path) -> PathBuf { home.join(".frugal-deck/mcp-backup.json") }
+fn backup_file(home: &Path) -> PathBuf { home.join(".frugale-deck/mcp-backup.json") }
 
 // A .claude.json's servers by place: "user" for the top level, and each project folder for its local ones.
 fn places(config: &Value) -> serde_json::Map<String, Value> {
@@ -104,7 +104,7 @@ fn sources(a: &Accounts) -> Vec<(String, Value, Option<serde_json::Map<String, V
     sources
 }
 
-// Every Claude account's user and local servers and the Deck's own go into ~/.frugal-deck/mcp-backup.json, full config included,
+// Every Claude account's user and local servers and the Deck's own go into ~/.frugale-deck/mcp-backup.json, full config included,
 // added or updated and never removed, so a server gone from its file can be put back. An unreadable file is skipped, so it never looks emptied.
 fn backup(home: &Path, sources: Vec<(String, Value, Option<serde_json::Map<String, Value>>)>) -> Vec<Value> {
     let file = backup_file(home);
@@ -310,7 +310,7 @@ const REGISTRY: &str = "https://registry.modelcontextprotocol.io/v0.1/servers";
 
 fn registry_search(word: &str) -> std::result::Result<Value, String> {
     let url = format!("{REGISTRY}?search={word}&version=latest&limit=30");
-    let output = crate::update::curl().args(["-fsSL", "--max-time", "15", "-A", "frugal-deck", &url]).output().map_err(|error| error.to_string())?;
+    let output = crate::update::curl().args(["-fsSL", "--max-time", "15", "-A", "frugale-deck", &url]).output().map_err(|error| error.to_string())?;
     if !output.status.success() { return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned()); }
     serde_json::from_slice(&output.stdout).map_err(|error| error.to_string())
 }
@@ -343,7 +343,7 @@ pub async fn mcp_list(app: AppHandle, scope: Value) -> std::result::Result<Value
     Ok(tauri::async_runtime::spawn_blocking(move || list(&app.state::<Mutex<Accounts>>(), &scope)).await.unwrap_or_else(|e| json!({ "error": e.to_string() })))
 }
 
-// Chats need Frugal's server's exact command to allow it, and only a listing shows it. It changes when the plugin moves or updates, so every start lists again.
+// Chats need Frugale's server's exact command to allow it, and only a listing shows it. It changes when the plugin moves or updates, so every start lists again.
 pub fn learn_frugal(app: AppHandle) {
     thread::spawn(move || {
         let accounts = app.state::<Mutex<Accounts>>();

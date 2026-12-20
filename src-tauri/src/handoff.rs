@@ -1,4 +1,4 @@
-// Frugal handoff blocks join sessions into chats; no model call is involved.
+// Frugale handoff blocks join sessions into chats; no model call is involved.
 // The parsing itself lives beside the index that stores it: handoff_block, next_block,
 // context_tokens, pick_origin and the handoff.check.js tests are in index.rs.
 

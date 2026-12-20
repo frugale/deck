@@ -139,8 +139,7 @@ fn handoff_block(body: &Value) -> Option<HandoffBlock> {
 
 fn next_block(body: &Value) -> Option<String> {
     let lines: Vec<_> = body.as_str()?.split('\n').collect();
-    let from = lines.iter().rposition(|s| s.trim_start_matches(whitespace).strip_prefix("/frugal")
-        .is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')))?;
+    let from = lines.iter().rposition(|s| crate::compat::strip_command(s.trim_start_matches(whitespace)).is_some())?;
     let taken = &lines[from..];
     let taken = &taken[..taken.iter().position(|s| starts(s, "```")).unwrap_or(taken.len())];
     if !taken.iter().any(|s| starts(s, "Goal:")) || !taken.iter().any(|s| starts(s, "Next step:")) { return None; }
@@ -164,17 +163,17 @@ fn pick_origin(id: &str, hash: &Value, goal: &Value, at: &str, emissions: &[Valu
     else { PickOrigin { parent: None, candidates: top } }
 }
 
-// Older Frugal handoffs can use dated section labels, and do not carry a session ID.
+// Older Frugale handoffs can use dated section labels, and do not carry a session ID.
 fn handoff_quote<'a>(body: &'a str, first_prompt: bool) -> Option<String> {
     let body = trim(body);
     let body = body.strip_prefix("<pasted_content>").map(trim).unwrap_or(body);
-    // The plugin skill resolves "/frugal" to "frugal:frugal".
-    let strip = |body: &'a str, wrap: &dyn Fn(&str) -> String| ["frugal:frugal", "frugal"].iter()
+    // The plugin skill resolves "/frugale" to "frugale:frugale" ("/frugal" to "frugal:frugal" for the old plugin); both are read.
+    let strip = |body: &'a str, wrap: &dyn Fn(&str) -> String| crate::compat::MODE_NAMES.iter()
         .find_map(|name| body.strip_prefix(wrap(name).as_str())).map(trim).unwrap_or(body);
     let body = strip(body, &|name| format!("<command-message>{name}</command-message>"));
     let body = strip(body, &|name| format!("<command-name>/{name}</command-name>"));
     let body = body.strip_prefix("<command-args>").map(trim).unwrap_or(body);
-    let body = ["/frugal:frugal", "/frugal"].iter().find_map(|command| body.strip_prefix(command).filter(|rest| rest.starts_with(line_end)))
+    let body = body.strip_prefix('/').and_then(|body| crate::compat::MODE_NAMES.iter().find_map(|name| body.strip_prefix(name).filter(|rest| rest.starts_with(line_end))))
         .map(trim).unwrap_or(body);
     if first_prompt && !body.starts_with("Goal:") { return None; }
     let end = ["</pasted_content", "</command-args"].iter().filter_map(|tag| body.find(tag)).min().unwrap_or(body.len());
@@ -361,7 +360,7 @@ pub fn mark_deck_session(id: &str) -> Result<()> {
 
 pub fn mark_deck_sessions(ids: &[String]) -> Result<()> {
     let home = PathBuf::from(std::env::var_os("USERPROFILE").ok_or_else(|| crate::i18n::t("error.no-user-folder", &[]))?);
-    let db = open_index(&home.join(".frugal-deck").join("deck.db").to_string_lossy())?;
+    let db = open_index(&home.join(".frugale-deck").join("deck.db").to_string_lossy())?;
     save_deck_sessions(&db, ids)
 }
 
@@ -907,12 +906,12 @@ fn single_line(text: &str, max: usize) -> String {
 
 pub fn open_read() -> Result<Connection> {
     let home = PathBuf::from(std::env::var_os("USERPROFILE").ok_or_else(|| crate::i18n::t("error.no-user-folder", &[]))?);
-    Ok(Connection::open_with_flags(home.join(".frugal-deck").join("deck.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?)
+    Ok(Connection::open_with_flags(home.join(".frugale-deck").join("deck.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?)
 }
 
 pub(crate) fn launch_paths(index: &Index, cwd: &Path, resume: Option<&str>) -> Result<(PathBuf, Option<PathBuf>)> {
     let home = std::env::var_os("USERPROFILE").map(PathBuf::from).ok_or_else(|| crate::i18n::t("error.no-user-folder", &[]))?;
-    let data = home.join(".frugal-deck");
+    let data = home.join(".frugale-deck");
     let db = open_read()?;
     let journal = data.join("moves.jsonl");
     if let Some(meta) = present(&journal)? {
@@ -2385,7 +2384,7 @@ fn index_loop(app: &AppHandle, jobs: mpsc::Sender<Msg>, inbox: mpsc::Receiver<Ms
     let home = PathBuf::from(std::env::var_os("USERPROFILE").ok_or_else(|| crate::i18n::t("error.no-user-folder", &[]))?);
     let roots: Vec<PathBuf> = crate::accounts::Accounts::new(home.clone(), home.join(".codex")).claude_accounts()
         .iter().map(|a| Path::new(a["configDir"].as_str().unwrap()).join("projects")).collect();
-    let data = home.join(".frugal-deck");
+    let data = home.join(".frugale-deck");
     fs::create_dir_all(&data)?;
     let file = data.join("deck.db").to_string_lossy().into_owned();
     let journal = data.join("moves.jsonl");
@@ -3429,6 +3428,12 @@ mod tests {
         assert_eq!(handoff_quote(&format!("/frugal\n{block}"), true), quote);
         assert_eq!(handoff_quote(&prompt.replace("frugal:frugal", "frugal"), true), quote);
         assert_eq!(handoff_quote(&prompt.replace("frugal:frugal", "other"), true), None);
+        // The renamed plugin's command reads the same.
+        let renamed = prompt.replace("frugal:frugal", "frugale:frugale");
+        assert_eq!(handoff_quote(&renamed, true), quote);
+        assert_eq!(handoff_quote(&prompt.replace("frugal:frugal", "frugale"), true), quote);
+        assert_eq!(handoff_quote(&format!("/frugale:frugale\n{block}"), true), quote);
+        assert_eq!(handoff_quote(&format!("/frugale\n{block}"), true), quote);
         let mut f = Fixture::new();
         let reply = line(json!({"type": "assistant", "timestamp": "2026-11-05T00:01:00Z", "message": {"content": emitted}}));
         f.write(1, &(f.user("start", "2026-11-05T00:00:00Z") + &reply));
@@ -4176,6 +4181,8 @@ mod tests {
     fn unfenced_last_frugal_wins_and_context_tokens() {
         let _dir = TempDir::new();
         assert_eq!(next_block(&json!("Run /frugal first.\n/frugal\nGoal: g\nNext step: n")).as_deref(), Some("/frugal\nGoal: g\nNext step: n"));
+        assert_eq!(next_block(&json!("Run /frugale first.\n/frugale\nGoal: g\nNext step: n")).as_deref(), Some("/frugale\nGoal: g\nNext step: n"));
+        assert_eq!(next_block(&json!("/frugale code\nGoal: g\nNext step: n")).as_deref(), Some("/frugale code\nGoal: g\nNext step: n"));
         assert_eq!(context_tokens(&json!({"input_tokens": 3, "cache_creation_input_tokens": 100, "cache_read_input_tokens": 150000, "output_tokens": 900})), 150103);
         assert_eq!(context_tokens(&Value::Null), 0);
     }

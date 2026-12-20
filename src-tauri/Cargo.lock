@@ -1185,7 +1185,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "frugal-deck"
+name = "frugale-deck"
 version = "0.1.0"
 dependencies = [
  "aes-gcm",

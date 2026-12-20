@@ -112,7 +112,7 @@ pub fn files_save_pasted(bytes: Vec<u8>, kind: String) -> Option<PathBuf> {
     let mut id = [0u8; 16];
     getrandom::fill(&mut id).ok()?;
     let hex: String = id.iter().map(|byte| format!("{byte:02x}")).collect();
-    let dir = std::env::temp_dir().join("frugal-deck");
+    let dir = std::env::temp_dir().join("frugale-deck");
     std::fs::create_dir_all(&dir).ok()?;
     let file = dir.join(format!("pasted-{}-{}-{}-{}-{}.{extension}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]));
     std::fs::write(&file, bytes).ok()?;

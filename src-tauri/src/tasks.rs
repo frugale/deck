@@ -20,7 +20,7 @@ const STALE_S: f64 = 5400.0;
 struct Cache {
     // A transcript is parsed again only after it changes.
     agents: HashMap<PathBuf, Value>,
-    jobs: (f64, Vec<Value>),
+    jobs: (PathBuf, f64, Vec<Value>),
     saved: Option<HashSet<String>>,
 }
 
@@ -79,8 +79,8 @@ pub async fn chat_subagents(app: AppHandle, id: String, cwd: String) -> Vec<Valu
                 }
             }
         }
-        let jobs = home.join(".frugal").join("jobs.jsonl");
-        let history = home.join(".frugal-deck").join("tasks.jsonl");
+        let jobs = crate::compat::data_dir(&home).join("jobs.jsonl");
+        let history = home.join(".frugale-deck").join("tasks.jsonl");
         collect(&mut CACHE.lock().unwrap(), &id, &cwd, &folders, &jobs, &history)
     })
     .await
@@ -194,8 +194,8 @@ fn read_call(cache: &mut Commands, call: &Value, at: &Value) {
         }));
     } else if name == "TaskStop" {
         cache.pending.insert(id.to_owned(), json!({ "stop": input["task_id"] }));
-    } else if name == "Agent" || (name.starts_with("mcp__") && !(name.contains("frugal") && name.ends_with("__delegate"))) {
-        // frugal's delegate calls are left out: the Tasks section lists them from jobs.jsonl, under ids the transcript never sees.
+    } else if name == "Agent" || (name.starts_with("mcp__") && !(crate::compat::is_accounts_tool(name) && name.ends_with("__delegate"))) {
+        // The Tasks section lists Frugale delegates from jobs.jsonl under ids the transcript never sees.
         cache.pending.insert(id.to_owned(), json!({ "shell": name, "description": description, "at": at }));
     }
 }
@@ -424,7 +424,7 @@ pub async fn tasks_all(app: AppHandle) -> Vec<Value> {
         let home = app.state::<Mutex<crate::accounts::Accounts>>().lock().unwrap().home.clone();
         let now = ms(SystemTime::now());
         let mut cache = CACHE.lock().unwrap();
-        let mut tasks: Vec<Value> = delegate_jobs(&mut cache.jobs, &home.join(".frugal").join("jobs.jsonl")).iter().map(|job| {
+        let mut tasks: Vec<Value> = delegate_jobs(&mut cache.jobs, &crate::compat::data_dir(&home).join("jobs.jsonl")).iter().map(|job| {
             let mut task = job_task(job, now);
             task["chat"] = job["session"].clone();
             task["cwd"] = job["cwd"].clone();
@@ -467,9 +467,10 @@ fn job_task(job: &Value, now: f64) -> Value {
 }
 
 // Written by frugal's delegate tool: a line when each brief starts and one when it ends.
-fn delegate_jobs<'a>(jobs: &'a mut (f64, Vec<Value>), file: &Path) -> &'a [Value] {
-    let mtime = fs::metadata(file).and_then(|meta| meta.modified()).ok().map(ms);
-    if let (Some(mtime), Ok(bytes)) = (mtime.filter(|mtime| *mtime != jobs.0), fs::read(file)) {
+fn delegate_jobs<'a>(jobs: &'a mut (PathBuf, f64, Vec<Value>), file: &Path) -> &'a [Value] {
+    if jobs.0 != file { *jobs = (file.to_owned(), 0.0, Vec::new()); }
+    let changed = fs::metadata(file).and_then(|meta| meta.modified()).ok().map(ms).filter(|mtime| *mtime != jobs.1);
+    if let Some((mtime, bytes)) = changed.and_then(|mtime| fs::read(file).ok().map(|bytes| (mtime, bytes))) {
         let mut by_id = Map::new();
         for line in String::from_utf8_lossy(&bytes).split('\n') {
             // A crash can leave NUL bytes before the next appended line.
@@ -478,9 +479,10 @@ fn delegate_jobs<'a>(jobs: &'a mut (f64, Vec<Value>), file: &Path) -> &'a [Value
                 by_id.insert(id, job);
             }
         }
-        *jobs = (mtime, by_id.into_iter().map(|(_, job)| job).collect());
+        jobs.1 = mtime;
+        jobs.2 = by_id.into_iter().map(|(_, job)| job).collect();
     }
-    &jobs.1
+    &jobs.2
 }
 
 // Finished tasks of every chat, one JSON line each, to look back on what ran, where and what it cost.
@@ -663,8 +665,8 @@ ok"}), 0.0);
             r#"{"type":"attachment","attachment":{"type":"queued_command","commandMode":"task-notification","prompt":"<task-notification>\n<task-id>bbb</task-id>\n<status>failed</status>\n<summary>exit code 1</summary>\n</task-notification>"}}"#,
             r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a1","name":"Agent","input":{"description":"scout"}}]}}"#,
             r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a1","content":"launched"}]},"toolUseResult":{"isAsync":true,"agentId":"ag1","outputFile":"C:\\t\\tasks\\ag1.output"}}"#,
-            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"c1","name":"mcp__x__build","input":{}},{"type":"tool_use","id":"d1","name":"mcp__plugin_frugal_accounts__delegate","input":{}}]}}"#,
-            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"c1","content":[{"type":"text","text":"MCP tool \"x/build\" is still running. It was moved to the background as task kkk and keeps running."}]},{"type":"tool_result","tool_use_id":"d1","content":"MCP tool \"d\" was moved to the background as task ddd."}]}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"c1","name":"mcp__x__build","input":{}},{"type":"tool_use","id":"d1","name":"mcp__plugin_frugal_accounts__delegate","input":{}},{"type":"tool_use","id":"d2","name":"mcp__plugin_frugale_accounts__delegate","input":{}}]}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"c1","content":[{"type":"text","text":"MCP tool \"x/build\" is still running. It was moved to the background as task kkk and keeps running."}]},{"type":"tool_result","tool_use_id":"d1","content":"MCP tool \"d\" was moved to the background as task ddd."},{"type":"tool_result","tool_use_id":"d2","content":"MCP tool \"d\" was moved to the background as task ddd2."}]}}"#,
             r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"f1","name":"Bash","input":{"command":"cat notes"}}]}}"#,
             r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"f1","content":"Command running in background with ID: fake"}]},"toolUseResult":{"stdout":""}}"#,
             // Typed text has no notification origin, so the MCP task stays running.

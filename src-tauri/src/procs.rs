@@ -125,7 +125,7 @@ fn validate(mode: &str, custom: Option<Budget>, saved: Option<Budget>) -> Result
 }
 
 fn config_path() -> Result<PathBuf, String> {
-    std::env::home_dir().map(|home| home.join(".frugal").join("performance.json"))
+    std::env::home_dir().map(|home| crate::compat::data_dir(&home).join("performance.json"))
         .ok_or_else(|| crate::i18n::t("error.no-user-folder", &[]))
 }
 
@@ -162,7 +162,7 @@ pub(crate) fn limits() -> Limits {
 }
 
 // The CPU rate of (the parent job, each chat job). Only one level is capped: a nested job's rate is a share of its parent's.
-// Priority and GPU class are per process, and the Frugal plugin counts RAM and parallel commands per chat.
+// Priority and GPU class are per process, and the Frugale plugin counts RAM and parallel commands per chat.
 #[cfg(any(windows, test))]
 fn cpu_caps(limits: Limits) -> (Option<u32>, Option<u32>) {
     if limits.per_chat { (None, Some(limits.cpu_rate)) } else { (Some(limits.cpu_rate), None) }

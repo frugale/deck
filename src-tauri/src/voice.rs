@@ -30,7 +30,7 @@ fn model_info(name: &str) -> Result<(u64, &'static str)> {
 
 fn voice_dir(data: &Path) -> PathBuf {
     // Electron uses package.json's name, not Tauri's bundle identifier.
-    data.join("frugal-deck").join("voice")
+    data.join("frugale-deck").join("voice")
 }
 
 fn cli(dir: &Path) -> PathBuf { dir.join("bin").join("Release").join("whisper-cli.exe") }
@@ -118,9 +118,9 @@ fn download(url: &str, file: &Path, expected: (u64, &str), on_bytes: &mut impl F
 $response = $null; $inputStream = $null; $out = $null; $hash = $null
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $response = [Net.WebRequest]::Create($env:FRUGAL_VOICE_URL).GetResponse()
+    $response = [Net.WebRequest]::Create($(if (Test-Path Env:FRUGALE_VOICE_URL) { $env:FRUGALE_VOICE_URL } else { $env:FRUGAL_VOICE_URL })).GetResponse()
     $inputStream = $response.GetResponseStream()
-    $out = [IO.File]::Create($env:FRUGAL_VOICE_PART)
+    $out = [IO.File]::Create($(if (Test-Path Env:FRUGALE_VOICE_PART) { $env:FRUGALE_VOICE_PART } else { $env:FRUGAL_VOICE_PART }))
     $hash = [Security.Cryptography.SHA256]::Create()
     $buffer = New-Object byte[] 65536
     while (($n = $inputStream.Read($buffer, 0, $buffer.Length)) -gt 0) {
@@ -138,8 +138,12 @@ try {
         let mut pending = Vec::new();
         let mut hash = String::new();
         let mut received = 0;
-        run(command("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", script])
-            .env("FRUGAL_VOICE_URL", url).env("FRUGAL_VOICE_PART", &part), None, |chunk| {
+        let mut powershell = command("powershell.exe");
+        powershell.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+        // Both spellings are set (frugale: the old names go once the plugin and Deck are both renamed); the script reads the new one.
+        for key in crate::compat::env_names("VOICE_URL") { powershell.env(key, url); }
+        for key in crate::compat::env_names("VOICE_PART") { powershell.env(key, &part); }
+        run(&mut powershell, None, |chunk| {
                 pending.extend_from_slice(chunk);
                 while let Some(end) = pending.iter().position(|&b| b == b'\n') {
                     let line = String::from_utf8_lossy(&pending[..end]).trim().to_owned();
@@ -195,7 +199,7 @@ fn transcribe(dir: &Path, options: &Value) -> Result<String> {
     if !cli(dir).exists() || !model_file(dir, model).exists() { return Err(crate::i18n::t("error.voice-model-not-downloaded", &[])); }
     // create_new reserves the recording; never overwrite an existing temporary file.
     let (file, mut out) = (0..).find_map(|n| {
-        let file = std::env::temp_dir().join(format!("frugal-deck-{}-{}-{n}.wav", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let file = std::env::temp_dir().join(format!("frugale-deck-{}-{}-{n}.wav", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         match fs::OpenOptions::new().write(true).create_new(true).open(&file) {
             Ok(out) => Some(Ok((file, out))),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => None,
@@ -310,7 +314,7 @@ mod tests {
     fn paths_models_and_status() {
         let dir = std::env::temp_dir().join(format!("frugal-voice-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         fs::create_dir(&dir).unwrap();
-        assert_eq!(voice_dir(&dir), dir.join("frugal-deck/voice"));
+        assert_eq!(voice_dir(&dir), dir.join("frugale-deck/voice"));
         assert_eq!(cli(&dir), dir.join("bin/Release/whisper-cli.exe"));
         assert_eq!(model_file(&dir, "small"), dir.join("ggml-small.bin"));
         assert_eq!(model_url("medium"), "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.bin");

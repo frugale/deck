@@ -9,10 +9,19 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 use crate::accounts::{array, is_frugal, object, read_json, read_strict, run, string, Accounts};
 use crate::chat::{claude_env, find_claude, no_claude};
+use crate::compat::{is_plugin_id as is_frugal_id, plugin_cache, resolve_plugin, PLUGIN_IDS};
 use crate::suggest::{self, Entry};
 
 type Result<T> = std::result::Result<T, String>;
-const FRUGAL: &str = "frugal@frugal";
+
+pub(crate) fn frugale_install(config: &Path) -> Option<(&'static str, Value, PathBuf)> {
+    let registry = read_json(&config.join("plugins/installed_plugins.json"), json!({}));
+    resolve_plugin(config, &registry).map(|(id, entry, path)| (id, entry.clone(), path))
+}
+
+fn frugale_enabled(settings: &Value) -> bool {
+    PLUGIN_IDS.into_iter().find_map(|id| settings["enabledPlugins"][id].as_bool()).unwrap_or(false)
+}
 
 fn expired_orphan(marker: &str, now: u128) -> bool {
     marker.trim().parse::<u64>().is_ok_and(|at| now.saturating_sub(u128::from(at)) > 24 * 60 * 60 * 1000)
@@ -24,13 +33,14 @@ pub fn clean_orphaned_versions(store: &Path) {
     let Some(plugins) = registry["plugins"].as_object() else { return };
     let path_key = |path: &Path| path.components().collect::<PathBuf>().to_string_lossy().to_lowercase();
     let mut installed = BTreeSet::new();
-    for entries in plugins.values() {
+    for (id, entries) in plugins {
         let Some(entries) = entries.as_array() else { return };
         for entry in entries {
             let Some(path) = entry["installPath"].as_str().filter(|path| !path.is_empty()) else { return };
-            let path = store.join(path);
-            installed.insert(path_key(&path));
-            if let Ok(real) = path.canonicalize() { installed.insert(path_key(&real)); }
+            for path in std::iter::once(store.join(path)).chain(plugin_cache(store, id, entry)) {
+                installed.insert(path_key(&path));
+                if let Ok(real) = path.canonicalize() { installed.insert(path_key(&real)); }
+            }
         }
     }
     let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else { return };
@@ -65,7 +75,7 @@ pub fn clean_orphaned_versions(store: &Path) {
 }
 
 fn filter_states(states: &Value) -> Value {
-    json!(states.as_object().into_iter().flatten().filter(|(id, state)| id.as_str() != FRUGAL && matches!(state.as_str(), Some("off" | "auto"))).map(|(id, state)| (id.clone(), state.clone())).collect::<serde_json::Map<_, _>>())
+    json!(states.as_object().into_iter().flatten().filter(|(id, state)| !is_frugal_id(id) && matches!(state.as_str(), Some("off" | "auto"))).map(|(id, state)| (id.clone(), state.clone())).collect::<serde_json::Map<_, _>>())
 }
 
 pub fn enabled_plugins(states: &Value, picked: Option<&[String]>) -> Value {
@@ -77,7 +87,7 @@ pub fn chat_enabled_plugins(states: &Value, picked: Option<&[String]>, store_set
     let mut enabled = enabled_plugins(states, picked);
     let map = enabled.as_object_mut().unwrap();
     for id in account_settings["enabledPlugins"].as_object().into_iter().flat_map(|plugins| plugins.keys()) {
-        if id != FRUGAL && !map.contains_key(id) { map.insert(id.clone(), json!(store_settings["enabledPlugins"][id] == true)); }
+        if !is_frugal_id(id) && !map.contains_key(id) { map.insert(id.clone(), json!(store_settings["enabledPlugins"][id] == true)); }
     }
     enabled
 }
@@ -86,7 +96,7 @@ pub fn shared_plugin_dirs(installed: &Value, store_settings: &Value, states: &Va
     let enabled = enabled_plugins(states, picked);
     let mut dirs = Vec::new();
     for (id, entries) in installed["plugins"].as_object().into_iter().flatten() {
-        if id == FRUGAL || enabled.get(id).unwrap_or(&store_settings["enabledPlugins"][id]) != true { continue; }
+        if is_frugal_id(id) || enabled.get(id).unwrap_or(&store_settings["enabledPlugins"][id]) != true { continue; }
         if let Some(dir) = array(entries).iter().filter_map(|entry| entry["installPath"].as_str().map(PathBuf::from)).find(|dir| dir.is_dir()) {
             if !dirs.contains(&dir) { dirs.push(dir); }
         }
@@ -170,9 +180,13 @@ fn list(accounts: &Accounts) -> Value {
         let version = array(entries).iter().find_map(|entry| entry["version"].as_str()).unwrap_or_default();
         json!({ "id": id, "description": description, "version": version, "enabled": settings["enabledPlugins"][id] == true })
     };
-    let plugins: Vec<_> = installed["plugins"].as_object().into_iter().flatten().filter(|(id, _)| id.as_str() != FRUGAL).map(|(id, entries)| describe(id, entries)).collect();
-    // Frugal is listed apart: it is always on and has no state to set.
-    let frugal = installed["plugins"].get(FRUGAL).map(|entries| describe(FRUGAL, entries));
+    let plugins: Vec<_> = installed["plugins"].as_object().into_iter().flatten().filter(|(id, _)| !is_frugal_id(id)).map(|(id, entries)| describe(id, entries)).collect();
+    // Frugale is listed apart: it is always on and has no state to set.
+    let frugal = resolve_plugin(&dir, &installed).map(|(id, entry, path)| {
+        let manifest = read_json(&path.join(".claude-plugin/plugin.json"), json!({}));
+        json!({ "id": id, "description": string(&manifest["description"]), "version": string(&entry["version"]),
+                "enabled": frugale_enabled(&settings) })
+    });
     json!({ "plugins": plugins, "frugal": frugal, "states": filter_states(&accounts.load()["pluginStates"]) })
 }
 
@@ -207,7 +221,7 @@ pub fn plugins_scope_list(accounts: State<'_, Mutex<Accounts>>, scope: Value) ->
 #[tauri::command]
 pub fn plugins_scope_set(accounts: State<'_, Mutex<Accounts>>, scope: Value, off: Value, on: Value) -> Result<()> {
     let key = scope_key(&scope)?;
-    let valid = |ids: &Value| ids.as_array().is_some_and(|ids| ids.len() <= 200 && ids.iter().all(|id| id.as_str().is_some_and(|id| id != FRUGAL && valid_id(id))));
+    let valid = |ids: &Value| ids.as_array().is_some_and(|ids| ids.len() <= 200 && ids.iter().all(|id| id.as_str().is_some_and(|id| !is_frugal_id(id) && valid_id(id))));
     if !valid(&off) || !valid(&on) { return Err(crate::i18n::t("error.invalid-list", &[]).into()); }
     let accounts = accounts.lock().unwrap();
     let mut settings = accounts.load();
@@ -250,7 +264,7 @@ fn catalog_entries(accounts: &Accounts) -> Result<Vec<Entry>> {
         let name = string(&marketplace["name"]);
         for plugin in array(&marketplace["plugins"]) {
             let id = format!("{}@{name}", string(&plugin["name"]));
-            if id == FRUGAL || !valid_id(&id) { continue; }
+            if is_frugal_id(&id) || !valid_id(&id) { continue; }
             let tags = ["tags", "keywords"].iter().flat_map(|key| array(&plugin[*key])).filter_map(Value::as_str).chain(plugin["category"].as_str()).map(str::to_owned).collect();
             catalog.push(Entry { id, name: string(&plugin["name"]).to_owned(), tags, description: string(&plugin["description"]).to_owned() });
         }
@@ -267,7 +281,7 @@ fn catalog(accounts: &Accounts) -> Result<Value> { Ok(catalog_json(&catalog_entr
 // The Auto candidates as catalog entries: a plugin keeps its tags and description, an MCP server brings the names of its tools.
 fn auto_entries(accounts: &Accounts, candidates: &[String]) -> Vec<Entry> {
     let known = catalog_entries(accounts).unwrap_or_default();
-    let tools = read_json(&accounts.home.join(".frugal/mcp-tools.json"), json!({}));
+    let tools = read_json(&crate::compat::data_dir(&accounts.home).join("mcp-tools.json"), json!({}));
     candidates.iter().map(|id| {
         let found = known.iter().find(|entry| entry.id == *id);
         let tool_names: Vec<_> = array(&tools[id.as_str()]).iter().filter_map(|tool| tool["name"].as_str()).collect();
@@ -290,7 +304,7 @@ fn validate_find(reply: Value, catalog: &Value) -> Result<Value> {
     let fields = reply.as_object().ok_or_else(|| crate::i18n::t("error.invalid-plugin-suggestion", &[]))?;
     if fields.len() == 1 && reply["none"].as_str().is_some_and(|s| !s.trim().is_empty()) { return Ok(reply); }
     let id = reply["id"].as_str().ok_or_else(|| crate::i18n::t("error.invalid-plugin-suggestion", &[]))?;
-    if fields.len() != 2 || id == FRUGAL || !valid_id(id) || catalog.get(id).is_none() || !reply["why"].as_str().is_some_and(|s| !s.trim().is_empty()) { return Err(crate::i18n::t("error.invalid-plugin-suggestion", &[]).into()); }
+    if fields.len() != 2 || is_frugal_id(id) || !valid_id(id) || catalog.get(id).is_none() || !reply["why"].as_str().is_some_and(|s| !s.trim().is_empty()) { return Err(crate::i18n::t("error.invalid-plugin-suggestion", &[]).into()); }
     Ok(reply)
 }
 
@@ -319,7 +333,7 @@ pub async fn plugin_install(app: AppHandle, id: String) -> Result<String> {
         let mut command = {
             let state = app.state::<Mutex<Accounts>>();
             let accounts = state.lock().unwrap();
-            if id == FRUGAL || !valid_id(&id) || catalog(&accounts)?.get(&id).is_none() { return Err(crate::i18n::t("error.unknown-plugin", &[]).into()); }
+            if is_frugal_id(&id) || !valid_id(&id) || catalog(&accounts)?.get(&id).is_none() { return Err(crate::i18n::t("error.unknown-plugin", &[]).into()); }
             command(&accounts, claude_env(&accounts, Some(&accounts.store_dir())))?
         };
         command.args(["plugin", "install", &id]);
@@ -350,7 +364,7 @@ pub(crate) async fn refresh_plugins(app: AppHandle, names: Vec<String>, reinstal
             })
         };
         for (index, name) in names.iter().enumerate() {
-            let Some((_, market)) = name.rsplit_once('@').filter(|_| valid_id(name) && (reinstall || name != FRUGAL)) else { continue };
+            let Some((_, market)) = name.rsplit_once('@').filter(|_| valid_id(name) && (reinstall || !is_frugal_id(name))) else { continue };
             let event = if reinstall { "config:plugin-progress" } else { "consolidate:progress" };
             let _ = app.emit(event, [json!({ "done": index, "total": names.len(), "step": format!("update {name}") })]);
             let market_ready = *markets.entry(market).or_insert_with(|| {
@@ -392,7 +406,7 @@ fn validate_recommend(reply: Value, mcp: &Value, plugins: &Value) -> Result<Valu
     for (field, known, states) in [("mcp", mcp, &["on", "auto", "delegates", "off"][..]), ("plugins", plugins, &["on", "auto", "off"][..])] {
         let items = reply[field].as_object().ok_or_else(|| crate::i18n::t("error.invalid-recommendation", &[]))?;
         for (name, item) in items {
-            if is_frugal(name) || name == FRUGAL || known.get(name).is_none() || item.as_object().is_none_or(|fields| fields.len() != 2)
+            if is_frugal(name) || is_frugal_id(name) || known.get(name).is_none() || item.as_object().is_none_or(|fields| fields.len() != 2)
                 || !item["state"].as_str().is_some_and(|state| states.contains(&state)) || !item["why"].as_str().is_some_and(|why| !why.trim().is_empty()) { return Err(crate::i18n::t("error.invalid-recommendation", &[]).into()); }
         }
     }
@@ -407,7 +421,7 @@ pub async fn recommend(app: AppHandle, task: String) -> Result<Value> {
             let state = app.state::<Mutex<Accounts>>();
             let accounts = state.lock().unwrap();
             let settings = accounts.load();
-            let tools = read_json(&accounts.home.join(".frugal/mcp-tools.json"), json!({}));
+            let tools = read_json(&crate::compat::data_dir(&accounts.home).join("mcp-tools.json"), json!({}));
             let mut mcp = json!({});
             for (name, _) in settings["mcpTargets"].as_object().into_iter().flatten().chain(accounts.deck_servers().as_object().into_iter().flatten()) {
                 if !is_frugal(name) { object(&mut mcp).insert(name.clone(), json!({ "tools": array(&tools[name]).iter().filter_map(|tool| tool["name"].as_str()).collect::<Vec<_>>() })); }
@@ -439,6 +453,27 @@ fn recommend_reply(task: &str, mcp: &Value, plugins: &Value, catalog: &[Entry]) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn store_prefers_the_renamed_cache_and_falls_back_to_the_legacy_cache() {
+        let temp = crate::accounts::tests::TempDir::new();
+        let store = &temp.0;
+        let new = store.join("plugins/cache/frugale/frugale/2.0.0");
+        let old = store.join("plugins/cache/frugal/frugal/1.0.0");
+        std::fs::create_dir_all(&old).unwrap();
+        crate::accounts::write_json(&store.join("plugins/installed_plugins.json"), &json!({"plugins": {
+            "frugale@frugale": [{"version": "2.0.0", "installPath": store.join("missing")}],
+            "frugal@frugal": [{"version": "1.0.0", "installPath": old}]
+        }})).unwrap();
+        assert_eq!(frugale_install(store).map(|(id, _, path)| (id, path)), Some(("frugal@frugal", old)));
+        std::fs::create_dir_all(&new).unwrap();
+        assert_eq!(frugale_install(store).map(|(id, _, path)| (id, path)), Some(("frugale@frugale", new)));
+
+        let mut settings = json!({"enabledPlugins": {"frugal@frugal": true}});
+        assert!(frugale_enabled(&settings));
+        settings["enabledPlugins"]["frugale@frugale"] = json!(false);
+        assert!(!frugale_enabled(&settings));
+    }
     use crate::accounts::tests::TempDir;
 
     #[test]

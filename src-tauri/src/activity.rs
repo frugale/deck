@@ -1,4 +1,4 @@
-// ~/.frugal-deck/activity.jsonl: account logins, MCP sign-ins and plugin changes, one JSON line each, shown live in Settings > Activity.
+// ~/.frugale-deck/activity.jsonl: account logins, MCP sign-ins and plugin changes, one JSON line each, shown live in Settings > Activity.
 // What changes outside the Deck (a delegate's login, Claude Code asking for an MCP sign-in, a plugin update) is found by comparing snapshots.
 // frugal: changes made while the Deck is closed are not logged; persist the last snapshot to catch them.
 
@@ -85,7 +85,7 @@ pub fn check_plugins(store: &Path) {
     for name in old.keys().filter(|name| !now.contains_key(*name)) { log("plugin", &format!("{name} removed from the store")); }
     if version_changed(&old, now) {
         if let Some(app) = APP.get() {
-            if old.get("frugal@frugal").zip(now.get("frugal@frugal")).is_some_and(|(was, current)| was != current) {
+            if crate::compat::PLUGIN_IDS.into_iter().any(|id| old.get(id) != now.get(id)) {
                 crate::mcp::list(&app.state::<Mutex<crate::accounts::Accounts>>(), &json!({ "global": true }));
             }
             let _ = app.emit("plugins:changed", [(); 0]);
@@ -95,10 +95,10 @@ pub fn check_plugins(store: &Path) {
 
 fn read(file: &Path) -> Option<Value> { serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok() }
 
-// Frugal's accounts.json lists every account, the main one included; a Claude account is logged in while its .credentials.json holds a claude.ai token.
+// Frugale's accounts.json lists every account, the main one included; a Claude account is logged in while its .credentials.json holds a claude.ai token.
 fn snapshot(home: &Path) -> Snapshot {
     let mut s = Snapshot::default();
-    for account in read(&home.join(".frugal/accounts.json")).unwrap_or_default()["accounts"].as_array().into_iter().flatten() {
+    for account in read(&crate::compat::data_dir(home).join("accounts.json")).unwrap_or_default()["accounts"].as_array().into_iter().flatten() {
         let Some(id) = account["id"].as_str() else { continue };
         let dir = account["config_dir"].as_str().map(PathBuf::from);
         let claude_token = || dir.as_ref().is_some_and(|dir| crate::accounts::has_claude_token(dir));
@@ -130,7 +130,7 @@ fn changes(old: &Snapshot, new: &Snapshot) -> Vec<(&'static str, String)> {
 }
 
 pub fn init(app: AppHandle, home: PathBuf, store: PathBuf) {
-    let _ = FILE.set(home.join(".frugal-deck/activity.jsonl"));
+    let _ = FILE.set(home.join(".frugale-deck/activity.jsonl"));
     let _ = APP.set(app);
     check_plugins(&store);
     std::thread::spawn(move || {

@@ -1,5 +1,5 @@
 // Settings > Chats > Summaries: the model chosen in Settings > Providers > Usage shortens long titles and details on the primary account, through the same isolated
-// `claude -p` call as the organizer. Summaries are cached in ~/.frugal-deck/summaries.json; the renderer runs the queue.
+// `claude -p` call as the organizer. Summaries are cached in ~/.frugale-deck/summaries.json; the renderer runs the queue.
 
 use crate::accounts::{read_json, write_json, Accounts};
 use crate::chat::{account_env, find_claude, no_claude};
@@ -128,7 +128,7 @@ fn clean(reply: &str, text: &str, mode: &str) -> Option<String> {
     Some(if about(mode) || summary.chars().count() < text.trim().chars().count() { summary } else { text.trim().to_owned() })
 }
 
-fn file(app: &AppHandle) -> PathBuf { app.state::<Mutex<Accounts>>().lock().unwrap().home.join(".frugal-deck").join("summaries.json") }
+fn file(app: &AppHandle) -> PathBuf { app.state::<Mutex<Accounts>>().lock().unwrap().home.join(".frugale-deck").join("summaries.json") }
 
 // frugal: one JSON file with no size cap, read per batch; prune the oldest entries if it grows large.
 fn cached(app: &AppHandle) -> Value {
@@ -413,7 +413,7 @@ mod tests {
 
     #[test]
     fn concurrent_inserts_are_all_kept() {
-        let folder = std::env::temp_dir().join(format!("frugal-deck-summaries-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("frugale-deck-summaries-{}", std::process::id()));
         let file = folder.join("summaries.json");
         std::thread::scope(|scope| {
             for thread in 0..8 {

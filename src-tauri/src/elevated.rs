@@ -105,7 +105,9 @@ pub(crate) fn iso(ms: u64) -> String {
 // without UAC; Task Scheduler puts the address and secret into $(Arg0) and $(Arg1).
 // Only for an exe in Program Files: in a user-writable folder any program could replace the exe the task starts as administrator.
 // frugal: any process of this user can still run the task with its own address and secret.
-const TASK_FOLDER: &str = "\\Frugal Deck";
+const TASK_FOLDER: &str = "\\Frugale Deck";
+// The task folder before the rename; its task started the old exe, so the first helper run here removes it.
+const OLD_TASK_FOLDER: &str = "\\Frugal Deck";
 const TASK_NAME: &str = "Administrator helper";
 const TASK_ARGUMENTS: &str = "--elevated-helper $(Arg0) $(Arg1)";
 
@@ -136,7 +138,7 @@ fn powershell(script: &str) -> Command {
 pub(crate) fn log(text: &str) {
     let Some(home) = std::env::var_os("USERPROFILE") else { return };
     let ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64);
-    let file = PathBuf::from(home).join(".frugal-deck").join("elevated.log");
+    let file = PathBuf::from(home).join(".frugale-deck").join("elevated.log");
     let _ = std::fs::OpenOptions::new().create(true).append(true).open(file).and_then(|mut file| file.write_all(format!("{} {text}\n", iso(ms)).as_bytes()));
 }
 
@@ -164,8 +166,8 @@ fn register_task() {
     if !protected(&exe) { return; }
     let exe = exe.to_string_lossy();
     let script = format!(
-        "{}\nif ($current) {{ exit 0 }}\n$action = New-ScheduledTaskAction -Execute {} -Argument {}\n$principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Highest\n$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances Parallel -Priority 4\nRegister-ScheduledTask -TaskPath {} -TaskName {} -Action $action -Principal $principal -Settings $settings -Force | Out-Null",
-        find_task(&exe), quote(&exe), quote(TASK_ARGUMENTS), quote(&format!("{TASK_FOLDER}\\")), quote(TASK_NAME)
+        "{}\ntry {{ $old = New-Object -ComObject Schedule.Service; $old.Connect(); $parent = $old.GetFolder('\\'); $parent.GetFolder({}).DeleteTask({}, 0); $parent.DeleteFolder({}, 0) }} catch {{}}\nif ($current) {{ exit 0 }}\n$action = New-ScheduledTaskAction -Execute {} -Argument {}\n$principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Highest\n$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances Parallel -Priority 4\nRegister-ScheduledTask -TaskPath {} -TaskName {} -Action $action -Principal $principal -Settings $settings -Force | Out-Null",
+        find_task(&exe), quote(OLD_TASK_FOLDER), quote(TASK_NAME), quote(OLD_TASK_FOLDER.trim_start_matches('\\')), quote(&exe), quote(TASK_ARGUMENTS), quote(&format!("{TASK_FOLDER}\\")), quote(TASK_NAME)
     );
     // Not waited on: PowerShell outlives a helper that quits first.
     let _ = powershell(&script).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();

@@ -74,13 +74,13 @@ pub struct Accounts {
 
 impl Accounts {
     pub fn new(home: PathBuf, codex_home: PathBuf) -> Self { Self { home, codex_home, emails: HashMap::new() } }
-    fn deck_dir(&self) -> PathBuf { self.home.join(".frugal-deck") }
+    fn deck_dir(&self) -> PathBuf { self.home.join(".frugale-deck") }
     fn settings_file(&self) -> PathBuf { self.deck_dir().join("settings.json") }
     pub(crate) fn store_dir(&self) -> PathBuf { self.deck_dir().join("store") }
     pub(crate) fn chat_frugal_dir(&self, account: &Value) -> Option<PathBuf> {
         frugal_dir(&self.store_dir()).or_else(|| frugal_dir(Path::new(string(&account["configDir"]))))
     }
-    fn frugal_file(&self) -> PathBuf { self.home.join(".frugal/accounts.json") }
+    fn frugal_file(&self) -> PathBuf { crate::compat::data_dir(&self.home).join("accounts.json") }
     pub(crate) fn load(&self) -> Value { read_json(&self.settings_file(), json!({})) }
     pub(crate) fn save(&self, settings: &Value) -> Result<()> { write_json(&self.settings_file(), settings) }
 
@@ -245,7 +245,7 @@ impl Accounts {
             if !on.contains(&json!(name)) { on.push(json!(name)); }
         }
         on.retain(|name| !off.contains(name) && !delegate_only.contains(name));
-        // Frugal's own servers are always on: the Deck relies on them to delegate.
+        // Frugale's own servers are always on: the Deck relies on them to delegate.
         for name in s["mcpTargets"].as_object().into_iter().flat_map(|map| map.keys()).filter(|name| is_frugal(name)) {
             if !on.contains(&json!(name)) { on.push(json!(name)); }
         }
@@ -400,6 +400,10 @@ impl Accounts {
             a["capsApply"] = json!(self.caps_apply(&id));
             a["usedToday"] = frugal.iter().find(|e| e["id"] == id.as_str())
                 .filter(|e| e["day"] == local_day(at) && e["used"].is_number()).map_or(json!(0), |e| e["used"].clone());
+            // A Claude account frugal benched (limit hit while delegating) read Ready, since only the other kinds carried the bench.
+            let bench = frugal.iter().find(|e| e["id"] == id.as_str()).filter(|e| number(&e["exhausted_until"]) > at / 1000.0);
+            a["exhaustedUntil"] = bench.map_or(Value::Null, |e| e["exhausted_until"].clone());
+            a["benchReason"] = bench.map_or(Value::Null, |e| e["bench_reason"].clone());
         }
         for i in 0..list.len() {
             let email = string(&list[i]["email"]).to_lowercase();
@@ -591,7 +595,7 @@ impl Accounts {
 
 // Claude Code checks remote servers only against serverUrl entries once there is one, and stdio servers only against serverCommand
 // entries, and those are the only ones that match claude.ai connectors and plugin servers (tested 2026-11-15). A name never listed falls back to serverName.
-pub fn is_frugal(name: &str) -> bool { name.starts_with("plugin:frugal:") }
+pub fn is_frugal(name: &str) -> bool { crate::compat::is_server(name) }
 fn mcp_entries(s: &Value, name: &Value, config: Option<&Value>) -> Vec<Value> {
     let mut entries = array(&s["mcpTargets"][string(name)]).to_vec();
     if let Some(entry) = config.and_then(|config| {
@@ -651,13 +655,10 @@ pub fn cap_exhausted_until(reading: &Value, caps: &Value, previous: &Value, at: 
     until.filter(|n| *n > previous.as_f64().unwrap_or(0.0)).map_or(Value::Null, |n| json!(n))
 }
 
-// frugal's installPath and version in a Claude config directory, or null.
-pub fn frugal_install(config_dir: &Path) -> Value {
-    read_json(&config_dir.join("plugins/installed_plugins.json"), json!({}))["plugins"]["frugal@frugal"][0].clone()
-}
 pub fn frugal_dir(config_dir: &Path) -> Option<PathBuf> {
-    Some(PathBuf::from(frugal_install(config_dir)["installPath"].as_str()?)).filter(|dir| dir.is_dir())
+    crate::plugins::frugale_install(config_dir).map(|(_, _, path)| path)
 }
+
 // Logging out leaves .credentials.json with an empty accessToken.
 pub(crate) fn has_claude_token(dir: &Path) -> bool { read_json(&dir.join(".credentials.json"), json!({}))["claudeAiOauth"]["accessToken"].as_str().is_some_and(|token| !token.is_empty()) }
 fn is_signed_in(a: &Value) -> bool { has_claude_token(Path::new(string(&a["configDir"]))) }
@@ -694,7 +695,7 @@ fn grok_plan(home: &Path) -> Value {
 }
 
 // Plans the frugal plugin found for accounts whose sign-in names none, by account id; empty when missing or malformed.
-fn shared_plans(home: &Path) -> Value { read_json(&home.join(".frugal/plans.json"), json!({})) }
+fn shared_plans(home: &Path) -> Value { read_json(&crate::compat::data_dir(home).join("plans.json"), json!({})) }
 
 pub fn ensure_onboarded(dir: &Path) -> Result<()> {
     let file = dir.join(".claude.json");
@@ -897,7 +898,7 @@ fn unify_tree(here: &Path, there: &Path, backup: &Path) -> Result<()> {
 pub fn unify_account_dirs(account_dir: &Path, main_dir: &Path) -> Result<()> {
     if !account_dir.is_dir() || fs::canonicalize(account_dir)? == fs::canonicalize(main_dir).unwrap_or_default() || has_live_session(account_dir) { return Ok(()); }
     let home = main_dir.parent().ok_or("no home folder")?;
-    let backup = home.join(".frugal-deck/backups/unify").join(account_dir.file_name().ok_or("no account folder name")?);
+    let backup = home.join(".frugale-deck/backups/unify").join(account_dir.file_name().ok_or("no account folder name")?);
     for name in SHARED_DIRS {
         let (here, there) = (account_dir.join(name), main_dir.join(name));
         fs::create_dir_all(&there)?;
@@ -1254,7 +1255,7 @@ fn frugal_script(app: &AppHandle) -> Result<PathBuf> {
     Ok(frugal_plugin_root(app)?.join("accounts/server.py"))
 }
 
-// Frugal plugin settings: `hooks/settings.py list --json` and `set <key> <value>`.
+// Frugale plugin settings: `hooks/settings.py list --json` and `set <key> <value>`.
 // A per-project setting (protect_tests) is read and written in that project's folder, which must be an existing absolute folder.
 fn settings_folder(folder: Option<String>) -> Result<Option<PathBuf>> {
     let Some(folder) = folder else { return Ok(None) };
@@ -1370,7 +1371,8 @@ pub async fn account_cli(app: AppHandle, args: Vec<String>, stdin: Option<String
         }
         let mut command = Command::new("python");
         // frugal opens no login window of its own: the account dialog signs in through a hidden terminal.
-        command.arg("-u").arg(script).args(args).env("FRUGAL_DECK_LOGIN", "1");
+        crate::compat::set_env("DECK_LOGIN", "1", |key, value| { command.env(key, value); });
+        command.arg("-u").arg(script).args(args);
         cli_lines(&app, &mut command, stdin, timeout)
     })().map_err(|e| e.to_string()) }).await.map_err(|e| e.to_string())?
 }
@@ -1379,7 +1381,7 @@ pub async fn account_cli(app: AppHandle, args: Vec<String>, stdin: Option<String
 // computer with a code; the code is exchanged for an API key that never leaves Rust until frugal reads it from stdin.
 const OPENROUTER_AUTH: &str = "https://openrouter.ai/auth";
 const OPENROUTER_KEYS: &str = "https://openrouter.ai/api/v1/auth/keys";
-const OPENROUTER_DONE: &str = "<!doctype html><meta charset=\"utf-8\"><title>Frugal Deck</title><p>You can close this tab and return to Frugal Deck.</p>";
+const OPENROUTER_DONE: &str = "<!doctype html><meta charset=\"utf-8\"><title>Frugale Deck</title><p>You can close this tab and return to Frugale Deck.</p>";
 // The sign-in being waited on, so the renderer can cancel it.
 static OPENROUTER_CANCEL: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 
@@ -1403,7 +1405,7 @@ fn pkce_challenge(verifier: &str) -> String {
 
 fn openrouter_auth_url(callback: &str, challenge: &str, state: &str) -> String {
     format!("{OPENROUTER_AUTH}?callback_url={}&code_challenge={challenge}&code_challenge_method=S256&state={state}&key_label={}",
-        percent_encode(callback), percent_encode("Frugal Deck"))
+        percent_encode(callback), percent_encode("Frugale Deck"))
 }
 
 // The code of `/callback?code=..&state=..`; None for any other path, a missing code or a state that is not ours.
@@ -1426,7 +1428,7 @@ fn answer_callback(mut stream: TcpStream, state: &str) -> Option<String> {
     stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
     let mut head = Vec::new();
     let mut chunk = [0u8; 1024];
-    while head.len() < 8192 && !head.windows(2).any(|w| w == b"\r\n") {
+    while head.len() < 8192 && !head.windows(4).any(|w| w == b"\r\n\r\n") {
         match stream.read(&mut chunk) { Ok(0) | Err(_) => break, Ok(n) => head.extend_from_slice(&chunk[..n]) }
     }
     let code = request_target(&String::from_utf8_lossy(&head)).and_then(|target| callback_code(target, state));
@@ -1453,7 +1455,7 @@ fn wait_for_code(listener: &TcpListener, state: &str, cancel: &AtomicBool, timeo
 // No HTTP client is compiled in (see update.rs): Windows ships curl.exe, and the body goes through stdin.
 fn openrouter_exchange(code: &str, verifier: &str) -> Result<String> {
     let mut command = Command::new(crate::elevated::system32().join("curl.exe"));
-    command.args(["-sS", "--max-time", "30", "-A", "frugal-deck", "-X", "POST", "-H", "Content-Type: application/json", "--data-binary", "@-", OPENROUTER_KEYS]);
+    command.args(["-sS", "--max-time", "30", "-A", "frugale-deck", "-X", "POST", "-H", "Content-Type: application/json", "--data-binary", "@-", OPENROUTER_KEYS]);
     #[cfg(windows)]
     { use std::os::windows::process::CommandExt; command.creation_flags(0x08000000); }
     let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
@@ -1494,7 +1496,8 @@ pub async fn account_openrouter_sign_in(app: AppHandle, id: String, model: Strin
         if !valid_key(Some(&key)) { return Err(crate::i18n::t("error.openrouter-no-key", &[]).into()); }
         let mut command = Command::new("python");
         // frugal opens no login window of its own: the account dialog signs in through a hidden terminal.
-        command.arg("-u").arg(script).args(args).env("FRUGAL_DECK_LOGIN", "1");
+        crate::compat::set_env("DECK_LOGIN", "1", |key, value| { command.env(key, value); });
+        command.arg("-u").arg(script).args(args);
         cli_lines(&app, &mut command, Some(key), Duration::from_secs(600))
     })().map_err(|e| e.to_string()) }).await.map_err(|e| e.to_string())?;
     let mut pending = OPENROUTER_CANCEL.lock().unwrap();
@@ -1510,7 +1513,7 @@ pub fn account_openrouter_cancel() {
 // A Claude session id, as frugal's `notice dismiss --session` accepts it.
 fn valid_session(s: &str) -> bool { !s.is_empty() && s.len() <= 100 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') }
 
-// Frugal's login notices. `list` (for the chat `session`, if any) returns the rows, or an empty list when python, the plugin or its notice command is missing.
+// Frugale's login notices. `list` (for the chat `session`, if any) returns the rows, or an empty list when python, the plugin or its notice command is missing.
 // `dismiss` hides one account everywhere, or only in `session`. Cheap: no model calls.
 #[tauri::command]
 pub async fn account_notices(app: AppHandle, action: String, id: Option<String>, session: Option<String>) -> std::result::Result<Value, String> {
@@ -1628,16 +1631,17 @@ fn write_key_file(file: &Path, key: &str) -> Result<()> {
 
 // Replaces the key of the api account `id` and nothing else, except frugal's logged-out mark that a 401 left, so the card reads Ready again. False when there is no such account.
 fn replace_api_key(home: &Path, id: &str, key: &str) -> Result<bool> {
-    let file = home.join(".frugal/accounts.json");
+    let folder = crate::compat::data_dir(home);
+    let file = folder.join("accounts.json");
     let mut data = read_strict(&file, json!({}))?;
     let Some(entry) = data["accounts"].as_array_mut().and_then(|list| list.iter_mut().find(|e| e["id"] == id && e["kind"] == "api")) else { return Ok(false); };
-    write_key_file(&home.join(".frugal").join(format!("api-{id}")).join("key"), key)?;
+    write_key_file(&folder.join(format!("api-{id}")).join("key"), key)?;
     if entry.as_object_mut().is_some_and(|o| o.remove("needs_login").is_some()) { write_json(&file, &data)?; }
     Ok(true)
 }
 
 // Higgsfield never joins frugal's accounts.json, which is its delegation list: its key lives in a Deck-only file.
-fn higgsfield_file(home: &Path) -> PathBuf { home.join(".frugal-deck/higgsfield/key") }
+fn higgsfield_file(home: &Path) -> PathBuf { home.join(".frugale-deck/higgsfield/key") }
 
 // null without a key; otherwise the last four characters of its id, never the secret.
 fn higgsfield_state(home: &Path) -> Value {
@@ -2074,7 +2078,7 @@ pub(crate) mod tests {
         assert_eq!(fs::read_to_string(main.join("projects/slug/shared.jsonl")).unwrap(), "x");
         assert_eq!(fs::read_to_string(main.join("projects/slug/MEMORY.md")).unwrap(), "- one\n- two\n- three\n");
         assert_eq!(fs::read_to_string(main.join("projects/slug/diff.jsonl")).unwrap(), "main");
-        assert_eq!(fs::read_to_string(dir.0.join(".frugal-deck/backups/unify/.claude-side/projects/slug/diff.jsonl")).unwrap(), "side");
+        assert_eq!(fs::read_to_string(dir.0.join(".frugale-deck/backups/unify/.claude-side/projects/slug/diff.jsonl")).unwrap(), "side");
         assert_eq!(fs::read_to_string(main.join("file-history/sid/v1")).unwrap(), "h");
         for name in ["projects", "file-history"] {
             assert!(fs::symlink_metadata(side.join(name)).unwrap().is_symlink(), "{name} is a junction");
@@ -2426,7 +2430,7 @@ pub(crate) mod tests {
         a.set_mcp_off(&json!({"folder": folder}), &json!(["off"])).unwrap();
         assert!(a.chat_mcp(side_id, &folder, None, &[], (&[], &[])).unwrap().2.is_none());
         for name in names { a.add_deck_server(name, stored.clone()).unwrap(); }
-        let file = dir.0.join(".frugal-deck/store/.claude.json");
+        let file = dir.0.join(".frugale-deck/store/.claude.json");
         assert_eq!(read_strict(&file, Value::Null).unwrap()["mcpServers"], a.deck_servers());
         assert_eq!(a.load()["mcpServers"], Value::Null);
         for id in [side_id, MAIN] {
@@ -2610,7 +2614,7 @@ openrouter/meta/llama:free
         assert_ne!(random_token().unwrap(), random_token().unwrap());
         assert_eq!(percent_encode("http://localhost:5/callback a"), "http%3A%2F%2Flocalhost%3A5%2Fcallback%20a");
         let url = openrouter_auth_url("http://localhost:5/callback", "abc", "st");
-        assert_eq!(url, "https://openrouter.ai/auth?callback_url=http%3A%2F%2Flocalhost%3A5%2Fcallback&code_challenge=abc&code_challenge_method=S256&state=st&key_label=Frugal%20Deck");
+        assert_eq!(url, "https://openrouter.ai/auth?callback_url=http%3A%2F%2Flocalhost%3A5%2Fcallback&code_challenge=abc&code_challenge_method=S256&state=st&key_label=Frugale%20Deck");
         assert_eq!(request_target("GET /callback?code=a HTTP/1.1\r\nHost: x\r\n\r\n"), Some("/callback?code=a"));
         assert_eq!(request_target("POST /callback HTTP/1.1\r\n"), None);
         assert_eq!(callback_code("/callback?code=a%2Bb&state=st", "st"), Some("a+b".into()));
@@ -2644,7 +2648,7 @@ openrouter/meta/llama:free
         assert!(code.is_none() && reply.starts_with("HTTP/1.1 404"));
         let (code, reply) = answer("/callback?code=c&state=st");
         assert_eq!(code, Some("c".into()));
-        assert!(reply.contains("You can close this tab and return to Frugal Deck."));
+        assert!(reply.contains("You can close this tab and return to Frugale Deck."));
         let cancel = AtomicBool::new(true);
         assert_eq!(wait_for_code(&listener, "st", &cancel, Duration::from_secs(10)).unwrap(), None);
     }

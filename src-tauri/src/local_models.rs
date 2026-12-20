@@ -1,6 +1,6 @@
 // Settings > Providers > Local models: Ollama, LM Studio and llama.cpp on this PC, and machines on the network the person added. Deck finds
 // them, lists their models and offers those models to the Deck AI features (ai_models.rs); `ask` is the call a feature makes.
-// Machines live in ~/.frugal-deck/settings.json as {"localModels": {"machines": [{"addr", "kind", "added"}], "off": [id, ...]}}.
+// Machines live in ~/.frugale-deck/settings.json as {"localModels": {"machines": [{"addr", "kind", "added"}], "off": [id, ...]}}.
 // No HTTP client is compiled in (see update.rs): curl.exe does the requests: never through a proxy for servers on this PC and the network, through the person's proxy settings for huggingface.co.
 
 use crate::accounts::{object, Accounts};
@@ -162,7 +162,7 @@ fn http(url: &str, body: Option<&Value>, wait: (u64, u64), stopped: Option<&Atom
 fn request(url: &str, body: Option<&Value>, wait: (u64, u64), stopped: Option<&AtomicBool>, direct: bool) -> Result<String, Fail> {
     let mut command = crate::update::curl();
     if direct { command.args(["--noproxy", "*"]); }
-    command.args(["-sS", "--connect-timeout", &wait.0.to_string(), "--max-time", &wait.1.to_string(), "-A", "frugal-deck", "-w", "\n%{http_code}"]);
+    command.args(["-sS", "--connect-timeout", &wait.0.to_string(), "--max-time", &wait.1.to_string(), "-A", "frugale-deck", "-w", "\n%{http_code}"]);
     if body.is_some() { command.args(["-X", "POST", "-H", "Content-Type: application/json", "--data-binary", "@-"]); }
     let mut child = command.arg(url).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|error| fail("failed", error.to_string()))?;
     let mut stdin = child.stdin.take();
@@ -715,7 +715,7 @@ static PULLS: Mutex<Vec<(String, Arc<AtomicBool>)>> = Mutex::new(Vec::new());
 fn pull(app: &AppHandle, model: &str, key: &str, stopped: &AtomicBool) -> Result<(), Fail> {
     let mut command = crate::update::curl();
     // Ends when the stream stalls for two minutes, not when it takes long: a model is several GB.
-    command.args(["-sS", "-N", "--noproxy", "*", "--connect-timeout", "2", "-y", "120", "-Y", "1", "-A", "frugal-deck", "-X", "POST", "-H", "Content-Type: application/json", "--data-binary", "@-"]);
+    command.args(["-sS", "-N", "--noproxy", "*", "--connect-timeout", "2", "-y", "120", "-Y", "1", "-A", "frugale-deck", "-X", "POST", "-H", "Content-Type: application/json", "--data-binary", "@-"]);
     let mut child = command.arg(format!("http://{PC_HOST}:{OLLAMA_PORT}/api/pull")).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|error| fail("failed", error.to_string()))?;
     if let Some(mut stdin) = child.stdin.take() { let _ = stdin.write_all(json!({"model": model, "stream": true}).to_string().as_bytes()); }
     let (stdout, stderr) = (child.stdout.take(), child.stderr.take());

@@ -1,4 +1,4 @@
-// Folder moves are the Frugal plugin's job (hooks/projects.py); Deck only runs it and hands back its JSON.
+// Folder moves are the Frugale plugin's job (hooks/projects.py); Deck only runs it and hands back its JSON.
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -24,7 +24,7 @@ pub(crate) fn absolute(path: &str, home: &Path) -> Option<PathBuf> {
     path.is_absolute().then_some(path)
 }
 
-fn move_args(from: &Path, to: &Path, dry_run: bool, close_apps: &[u32], reopen: bool) -> Vec<String> {
+pub(crate) fn move_args(from: &Path, to: &Path, dry_run: bool, close_apps: &[u32], reopen: bool) -> Vec<String> {
     let mut args: Vec<String> = vec!["move".into(), from.to_string_lossy().into_owned(), "--to".into(), to.to_string_lossy().into_owned()];
     if dry_run {
         args.push("--dry-run".into());
@@ -52,6 +52,22 @@ fn answer(stdout: &[u8], stderr: &[u8], status: &str) -> Result<Value, String> {
     Err(text.lines().last().filter(|line| !line.is_empty()).unwrap_or(status).to_owned())
 }
 
+// Also used by the one-time move of the Deck's own folder (migrate.rs).
+pub(crate) fn run_script(script: &Path, home: &Path, args: &[String]) -> Result<Value, String> {
+    let mut command = Command::new("python");
+    command.arg("-u").arg(script).args(args);
+    // Never inside the folder being moved: Windows locks a process's current directory.
+    command.current_dir(home).env("NoDefaultCurrentDirectoryInExePath", "1").env("PYTHONUTF8", "1").stdin(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    // No timeout: killing the script halfway through a move would skip its rollback.
+    let out = command.output().map_err(|error| error.to_string())?;
+    answer(&out.stdout, &out.stderr, &out.status.to_string())
+}
+
 #[tauri::command]
 pub async fn projects_move(app: AppHandle, from: String, to: String, dry_run: bool, close_apps: Vec<u32>, reopen: bool) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -61,18 +77,7 @@ pub async fn projects_move(app: AppHandle, from: String, to: String, dry_run: bo
         if !script.is_file() {
             return Err(crate::i18n::t("error.update-frugal-for-move", &[]));
         }
-        let mut command = Command::new("python");
-        command.arg("-u").arg(script).args(move_args(&from, &to, dry_run, &close_apps, reopen));
-        // Never inside the folder being moved: Windows locks a process's current directory.
-        command.current_dir(&home).env("NoDefaultCurrentDirectoryInExePath", "1").env("PYTHONUTF8", "1").stdin(Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x08000000); // CREATE_NO_WINDOW
-        }
-        // No timeout: killing the script halfway through a move would skip its rollback.
-        let out = command.output().map_err(|error| error.to_string())?;
-        answer(&out.stdout, &out.stderr, &out.status.to_string())
+        run_script(&script, &home, &move_args(&from, &to, dry_run, &close_apps, reopen))
     })
     .await
     .map_err(|error| error.to_string())?

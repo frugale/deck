@@ -225,10 +225,10 @@ pub fn clean_env() -> HashMap<String, String> {
     std::env::vars_os().filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?))).filter(|(key, _)| !dropped(key)).collect()
 }
 
-// FRUGAL_ROLES is read by frugal's accounts server, so the setting applies to chats started after it changes.
+// FRUGALE_ROLES (and FRUGAL_ROLES for the old plugin) is read by frugal's accounts server, so the setting applies to chats started after it changes.
 pub(crate) fn claude_env(accounts: &Accounts, config_dir: Option<&Path>) -> HashMap<String, String> {
     let mut env = clean_env();
-    env.insert("FRUGAL_ROLES".into(), if accounts.roles() { "on" } else { "off" }.into());
+    crate::compat::set_env("ROLES", if accounts.roles() { "on" } else { "off" }, |key, value| { env.insert(key, value); });
     if let Some(dir) = config_dir {
         env.insert("CLAUDE_CONFIG_DIR".into(), dir.to_string_lossy().into_owned());
     }
@@ -277,7 +277,7 @@ pub fn folder_default(chats: tauri::State<Chats>) -> Result<PathBuf, String> {
 }
 
 fn sessions_folder() -> Result<PathBuf, String> {
-    let folder = std::env::var_os("USERPROFILE").map(PathBuf::from).ok_or_else(|| crate::i18n::t("error.no-user-folder", &[]))?.join("Frugal Deck").join("Sessions");
+    let folder = std::env::var_os("USERPROFILE").map(PathBuf::from).ok_or_else(|| crate::i18n::t("error.no-user-folder", &[]))?.join("Frugale Deck").join("Sessions");
     std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
     Ok(folder)
 }
@@ -386,14 +386,14 @@ fn spawn(app: &AppHandle, id: &str, command: CommandBuilder, (cols, rows): (u16,
 fn record_session(id: &str) {
     use std::io::Write;
     let Some(home) = std::env::var_os("USERPROFILE") else { return };
-    let file = PathBuf::from(home).join(".frugal-deck").join("sessions.txt");
+    let file = PathBuf::from(home).join(".frugale-deck").join("sessions.txt");
     let _ = std::fs::OpenOptions::new().create(true).append(true).open(file).and_then(|mut f| writeln!(f, "{id}"));
 }
 
 #[tauri::command]
 pub fn chat_recorded_sessions() -> Vec<String> {
     let Some(home) = std::env::var_os("USERPROFILE") else { return vec![] };
-    let file = PathBuf::from(home).join(".frugal-deck").join("sessions.txt");
+    let file = PathBuf::from(home).join(".frugale-deck").join("sessions.txt");
     std::fs::read_to_string(file).unwrap_or_default().lines().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
 }
 
@@ -473,13 +473,13 @@ fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u
     env.insert("DECK_EDIT_URL".into(), status["editUrl"].as_str().unwrap_or_default().into());
     env.insert("DECK_OPEN_URL".into(), status["openUrl"].as_str().unwrap_or_default().into());
     // Read by frugal's commits skill to offer a per-group or per-workspace choice.
-    env.insert("FRUGAL_DECK".into(), "1".into());
+    crate::compat::set_env("DECK", "1", |key, value| { env.insert(key, value); });
     // Delegates also get delegate-only Deck configs, while the chat's --mcp-config stays limited to its own servers.
     let mut deck_servers = deck_mcp.as_ref().map_or(json!({}), |config| config["mcpServers"].clone());
     for (name, config) in accounts.lock().unwrap().deck_servers().as_object().into_iter().flatten() {
         if delegate_only.contains(&json!(name)) { deck_servers[name] = config.clone(); }
     }
-    env.insert("FRUGAL_DECK_MCP".into(), json!({ "mcpServers": deck_servers, "allowed": allowed, "denied": denied, "delegateOnly": delegate_only }).to_string());
+    crate::compat::set_env("DECK_MCP", &json!({ "mcpServers": deck_servers, "allowed": allowed, "denied": denied, "delegateOnly": delegate_only }).to_string(), |key, value| { env.insert(key, value); });
     if let Some(group) = deck_group {
         env.insert("DECK_GROUP".into(), group);
     }
@@ -602,7 +602,7 @@ fn start(app: &AppHandle, options: StartOptions, output: Channel<Value>) -> Valu
         let frugal = !resume && options.frugal == true && accounts.chat_frugal_dir(&account).is_some();
         (account, frugal)
     };
-    let prompt = frugal.then_some("/frugal:frugal");
+    let prompt = frugal.then_some(crate::compat::MODE_COMMAND);
     // Reopening an archived session brings its whole chat back to the sidebar.
     if let Some(chat) = index.session(&options.id).filter(|s| resume && s["archived"] == true).map(|s| s["chatId"].clone()) {
         let ids: Vec<Value> = index.get("sessions").as_array().into_iter().flatten().filter(|s| s["chatId"] == chat).map(|s| s["id"].clone()).collect();
@@ -622,6 +622,15 @@ pub async fn chat_continue(app: AppHandle, options: ContinueOptions, output: Cha
     tauri::async_runtime::spawn_blocking(move || continue_chat(&app, options, output)).await.unwrap_or_else(|error| json!({ "error": error.to_string() }))
 }
 
+fn handoff_prompt(text: &str) -> std::borrow::Cow<'_, str> {
+    let first = text.split_whitespace().next().unwrap_or_default();
+    if crate::compat::MODE_NAMES.contains(&first.strip_prefix('/').unwrap_or_default()) && first != crate::compat::MODE_COMMAND {
+        format!("{}{}", crate::compat::MODE_COMMAND, &text[first.len()..]).into()
+    } else {
+        text.into()
+    }
+}
+
 fn continue_chat(app: &AppHandle, o: ContinueOptions, output: Channel<Value>) -> Value {
     let (chats, index, accounts) = (app.state::<Chats>(), app.state::<Index>(), app.state::<Mutex<Accounts>>());
     let running = chats.live.lock().unwrap().get(&o.from).and_then(|chat| Some(chat.info.as_ref()?.folder.clone()));
@@ -633,7 +642,8 @@ fn continue_chat(app: &AppHandle, o: ContinueOptions, output: Channel<Value>) ->
         (folder, account, is_uuid(&o.id), chats.is_live(&o.id), text.is_empty(), text.starts_with('-'), is_size(o.cols), is_size(o.rows)) else {
         return invalid();
     };
-    launch(app, &o.id, &o.from, folder, (o.cols, o.rows), false, &Value::Null, &Value::Null, &account, Some(text), o.bypass == true, o.admin == true, o.rules != Some(false), output)
+    let prompt = handoff_prompt(text);
+    launch(app, &o.id, &o.from, folder, (o.cols, o.rows), false, &Value::Null, &Value::Null, &account, Some(&prompt), o.bypass == true, o.admin == true, o.rules != Some(false), output)
 }
 
 // Waits for the old claude.exe to exit, so it runs off the main thread.
@@ -911,12 +921,31 @@ mod tests {
         std::fs::write(side_dir.join(".credentials.json"), r#"{"claudeAiOauth":{"accessToken":"t"}}"#).unwrap();
         assert!(accounts.finish_account(&side).unwrap());
         accounts.set_primary(string(&side["id"])).unwrap();
-        let store = temp.0.join(".frugal-deck/store");
+        let store = temp.0.join(".frugale-deck/store");
         install(&store, &[("frugal@frugal", "deck-frugal"), ("other@m", "deck-other"), ("disabled@m", "disabled")]);
         let expected = [store.join("plugins/cache/deck-frugal"), store.join("plugins/cache/deck-other")];
         assert_eq!(accounts.primary()["id"], side["id"]);
         assert_eq!(dirs(&accounts.primary()), expected);
         assert_eq!(dirs(&main), expected);
+    }
+
+    #[test]
+    fn sends_the_renamed_handoff_command_and_preserves_its_arguments() {
+        for command in crate::compat::MODE_NAMES {
+            assert_eq!(handoff_prompt(&format!("/{command} code\r\nGoal: g")), "/frugale:frugale code\r\nGoal: g");
+        }
+        assert_eq!(handoff_prompt("/frugal:settings"), "/frugal:settings");
+        assert_eq!(handoff_prompt("Goal: g"), "Goal: g");
+    }
+
+    #[test]
+    fn claude_receives_both_spellings_of_the_roles_env() {
+        let temp = TempDir::new();
+        let accounts = Accounts::new(temp.0.clone(), temp.0.join(".codex"));
+        let expected = if accounts.roles() { "on" } else { "off" };
+        let env = claude_env(&accounts, None);
+        assert_eq!(env["FRUGALE_ROLES"], expected);
+        assert_eq!(env["FRUGAL_ROLES"], expected);
     }
 
     #[test]

@@ -10,14 +10,15 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager, WebviewWindow};
 use crate::accounts::{self, Accounts};
+use crate::compat::{marketplace, plugin_id, GITHUB_MARKETPLACE, MARKETPLACES, PLUGIN_IDS};
 use tauri_plugin_dialog::DialogExt;
 
-const RELEASES: &str = "https://api.github.com/repos/frugal-hq/deck/releases/latest";
-const DOWNLOADS: &str = "https://github.com/frugal-hq/deck/releases/download/";
+// GitHub reports asset URLs under the repository's current name, so these must name Frugale/deck: the old frugal-hq/deck only redirects.
+const RELEASES: &str = "https://api.github.com/repos/Frugale/deck/releases/latest";
+const DOWNLOADS: &str = "https://github.com/Frugale/deck/releases/download/";
 // The NSIS installer cargo tauri build makes; the styled setup around it has another name.
 const SUFFIX: &str = "_x64-setup.exe";
 const NO_WINDOW: u32 = 0x0800_0000;
-const FRUGAL_REPO: &str = "frugal-hq/frugal";
 // GitHub allows 60 unauthenticated requests an hour and the badge checks each minute, so its answers are reused for 10 minutes.
 const REMOTE_TTL: Duration = Duration::from_secs(600);
 type Remote = (Result<Option<Value>, String>, Value);
@@ -135,8 +136,13 @@ fn local_build() -> Option<Value> {
     newer.then(|| json!({ "path": path, "built": built }))
 }
 
+// What follows the release downloads prefix; GitHub spells the owner in lower case, whatever case the repository was created with.
+fn after_downloads(url: &str) -> Option<&str> {
+    url.get(..DOWNLOADS.len()).filter(|prefix| prefix.eq_ignore_ascii_case(DOWNLOADS)).map(|_| &url[DOWNLOADS.len()..])
+}
+
 fn latest_release() -> Result<Option<Value>, String> {
-    let output = curl().args(["-fsSL", "--max-time", "15", "-A", "frugal-deck", "-H", "Accept: application/vnd.github+json", RELEASES]).output().map_err(|error| error.to_string())?;
+    let output = curl().args(["-fsSL", "--max-time", "15", "-A", "frugale-deck", "-H", "Accept: application/vnd.github+json", RELEASES]).output().map_err(|error| error.to_string())?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
     }
@@ -145,7 +151,7 @@ fn latest_release() -> Result<Option<Value>, String> {
     if !newer(tag, env!("CARGO_PKG_VERSION")) {
         return Ok(None);
     }
-    let url = release["assets"].as_array().into_iter().flatten().filter_map(|asset| asset["browser_download_url"].as_str()).find(|url| url.starts_with(DOWNLOADS) && url.ends_with(SUFFIX));
+    let url = release["assets"].as_array().into_iter().flatten().filter_map(|asset| asset["browser_download_url"].as_str()).find(|url| after_downloads(url).is_some() && url.ends_with(SUFFIX));
     Ok(Some(json!({ "version": tag.trim_start_matches('v'), "url": url, "page": release["html_url"] })))
 }
 
@@ -155,9 +161,31 @@ fn relearn(app: &AppHandle) {
     crate::mcp::list(&app.state::<Mutex<Accounts>>(), &json!({ "global": true }));
 }
 
+// The marketplace frugal is installed from in the registry of known marketplaces (the renamed one first), with its source.
+fn frugal_market_in(known: &Value) -> Option<(&'static str, Value)> {
+    let name = marketplace(known)?;
+    Some((name, known[name]["source"].clone()))
+}
+fn frugal_market(config_dir: &Path) -> Option<(&'static str, Value)> {
+    let mut known = accounts::read_json(&config_dir.join("plugins/known_marketplaces.json"), json!({}));
+    let settings = accounts::read_json(&config_dir.join("settings.json"), json!({}));
+    for key in ["extraKnownMarketplaces", "marketplaces"] {
+        for (name, entry) in settings[key].as_object().into_iter().flatten() {
+            accounts::object(&mut known).entry(name).or_insert_with(|| entry.clone());
+        }
+    }
+    frugal_market_in(&known)
+}
+
 // Where the Deck installs frugal from, as Claude Code records it: { source: "github", repo } or { source: "directory", path }.
 fn frugal_source(config_dir: &Path) -> Value {
-    std::fs::read(config_dir.join("plugins/known_marketplaces.json")).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()).map_or(Value::Null, |known| known["frugal"]["source"].clone())
+    frugal_market(config_dir).map_or(Value::Null, |(_, source)| source)
+}
+// The installed plugin's id and its marketplace: what `claude plugin update` and `marketplace update` are given.
+fn frugal_target(config_dir: &Path) -> (&'static str, &'static str) {
+    let id = crate::plugins::frugale_install(config_dir).map(|(id, _, _)| id)
+        .or_else(|| frugal_market(config_dir).and_then(|(market, _)| plugin_id(market))).unwrap_or(PLUGIN_IDS[0]);
+    (id, id.split_once('@').unwrap().1)
 }
 
 // A folder with uncommitted changes would install work in progress to every chat. No git, or not a repository: allowed.
@@ -174,7 +202,7 @@ fn frugal_latest(source: &Value, installed: &str) -> Value {
         Some("github") => source["repo"].as_str().filter(|repo| repo.split('/').count() == 2 && repo.chars().all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c))).and_then(|repo| {
             // The API, not raw.githubusercontent.com: raw files stay cached for 5 minutes after a push.
             let url = format!("https://api.github.com/repos/{repo}/contents/.claude-plugin/plugin.json");
-            let output = curl().args(["-fsSL", "--max-time", "15", "-A", "frugal-deck", "-H", "Accept: application/vnd.github.raw", &url]).output().ok()?;
+            let output = curl().args(["-fsSL", "--max-time", "15", "-A", "frugale-deck", "-H", "Accept: application/vnd.github.raw", &url]).output().ok()?;
             output.status.success().then_some(output.stdout)
         }),
         _ => None,
@@ -204,7 +232,7 @@ fn claude_plugin(app: &AppHandle) -> Result<(PathBuf, impl Fn(&[&str]) -> Result
 pub async fn update_check(app: AppHandle, force: Option<bool>) -> Value {
     tauri::async_runtime::spawn_blocking(move || {
         let store = app.state::<Mutex<Accounts>>().lock().unwrap().store_dir();
-        let frugal = accounts::frugal_install(&store)["version"].clone();
+        let frugal = crate::plugins::frugale_install(&store).map_or(Value::Null, |(_, entry, _)| entry["version"].clone());
         let source = frugal_source(&store);
         let check = || frugal.as_str().map_or(Value::Null, |installed| frugal_latest(&source, installed));
         // A folder source is read locally each time, so its uncommitted changes show at once; a new frugal or source refetches.
@@ -248,8 +276,9 @@ pub async fn update_frugal(app: AppHandle) -> Result<String, String> {
             return Err(error);
         }
         crate::activity::check_plugins(&store);
-        let output = step(&["plugin", "marketplace", "update", "frugal"])
-            .and_then(|_| step(&["plugin", "update", "frugal@frugal"]));
+        let (id, market) = frugal_target(&store);
+        let output = step(&["plugin", "marketplace", "update", market])
+            .and_then(|_| step(&["plugin", "update", id]));
         crate::activity::check_plugins(&store);
         let output = output?;
         let output = String::from_utf8_lossy(&output);
@@ -271,9 +300,10 @@ pub async fn update_frugal_reinstall(app: AppHandle) -> Result<(), String> {
             return Err(error);
         }
         crate::activity::check_plugins(&store);
-        let output = step(&["plugin", "marketplace", "update", "frugal"])
-            .and_then(|_| step(&["plugin", "uninstall", "frugal@frugal"]))
-            .and_then(|_| step(&["plugin", "install", "frugal@frugal"]));
+        let (id, market) = frugal_target(&store);
+        let output = step(&["plugin", "marketplace", "update", market])
+            .and_then(|_| step(&["plugin", "uninstall", id]))
+            .and_then(|_| step(&["plugin", "install", id]));
         crate::activity::check_plugins(&store);
         output?;
         relearn(&app);
@@ -300,7 +330,7 @@ pub async fn update_frugal_source(app: AppHandle, window: WebviewWindow, github:
         let target = match &folder {
             Some(folder) => {
                 let manifest: Value = std::fs::read(folder.join(".claude-plugin/marketplace.json")).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
-                if manifest["name"] != "frugal" {
+                if !manifest["name"].as_str().is_some_and(|name| MARKETPLACES.contains(&name)) {
                     return Err(crate::i18n::t("error.frugal-marketplace-missing", &[]));
                 }
                 let path = folder.to_string_lossy().into_owned();
@@ -309,21 +339,24 @@ pub async fn update_frugal_source(app: AppHandle, window: WebviewWindow, github:
                 }
                 path
             }
-            None => FRUGAL_REPO.to_owned(),
+            None => GITHUB_MARKETPLACE.to_owned(),
         };
         let (store, step) = claude_plugin(&app)?;
-        let old = frugal_source(&store);
-        if !old.is_null() { step(&["plugin", "marketplace", "remove", "frugal"])?; }
-        let old = ["repo", "path", "url"].iter().find_map(|key| old[*key].as_str()).map(str::to_owned);
+        let known = frugal_market(&store);
+        if let Some((market, _)) = &known { step(&["plugin", "marketplace", "remove", market])?; }
+        let old = known.as_ref().and_then(|(_, old)| ["repo", "path", "url"].iter().find_map(|key| old[*key].as_str())).map(str::to_owned);
         if let Err(error) = step(&["plugin", "marketplace", "add", &target]) {
-            if let Some(old) = old {
+            if let (Some(old), Some((market, _))) = (old, known) {
                 if step(&["plugin", "marketplace", "add", &old]).is_ok() {
-                    let _ = step(&["plugin", "install", "frugal@frugal"]);
+                    let _ = step(&["plugin", "install", plugin_id(market).unwrap_or(PLUGIN_IDS[0])]);
                 }
             }
             return Err(error);
         }
-        step(&["plugin", "install", "frugal@frugal"])?;
+        // The id follows the marketplace the source just registered, so a renamed or an old repository both install.
+        let id = frugal_market(&store).and_then(|(market, _)| plugin_id(market))
+            .ok_or_else(|| crate::i18n::t("error.frugal-marketplace-missing", &[]))?;
+        step(&["plugin", "install", id])?;
         relearn(&app);
         Ok(target)
     })
@@ -339,11 +372,11 @@ pub async fn update_pick(window: WebviewWindow) -> Option<PathBuf> {
 
 // A release download, or an installer file on this computer.
 fn installer(source: &str) -> Result<PathBuf, String> {
-    if let Some(name) = source.strip_prefix(DOWNLOADS).and_then(|rest| rest.rsplit('/').next()).filter(|name| name.ends_with(SUFFIX) && !name.contains(['\\', '/', '?'])) {
-        let folder = std::env::temp_dir().join("frugal-deck-update");
+    if let Some(name) = after_downloads(source).and_then(|rest| rest.rsplit('/').next()).filter(|name| name.ends_with(SUFFIX) && !name.contains(['\\', '/', '?'])) {
+        let folder = std::env::temp_dir().join("frugale-deck-update");
         std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
         let file = folder.join(name);
-        let output = curl().args(["-fsSL", "--max-time", "600", "-A", "frugal-deck", "-o"]).arg(&file).arg(source).output().map_err(|error| error.to_string())?;
+        let output = curl().args(["-fsSL", "--max-time", "600", "-A", "frugale-deck", "-o"]).arg(&file).arg(source).output().map_err(|error| error.to_string())?;
         return if output.status.success() { Ok(file) } else { Err(String::from_utf8_lossy(&output.stderr).trim().to_owned()) };
     }
     let file = PathBuf::from(source);
@@ -395,9 +428,43 @@ mod tests {
     }
 
     #[test]
+    fn marketplace_and_plugin_id_follow_the_renamed_plugin_first() {
+        let both = json!({"frugal": {"source": {"repo": "old"}}, "frugale": {"source": {"repo": "new"}}});
+        assert_eq!(frugal_market_in(&both), Some(("frugale", json!({"repo": "new"}))));
+        assert_eq!(frugal_market_in(&json!({"frugal": {"source": {"repo": "old"}}})), Some(("frugal", json!({"repo": "old"}))));
+        assert_eq!(frugal_market_in(&json!({"frugal-hq": {"source": 1}})), None);
+        assert_eq!(frugal_market_in(&json!({"other": {}})), None);
+        assert_eq!(["frugale", "frugal", "frugal-hq", "other"].map(plugin_id),
+            [Some("frugale@frugale"), Some("frugal@frugal"), None, None]);
+    }
+
+    #[test]
+    fn reads_renamed_marketplace_from_account_settings_before_the_legacy_marketplace() {
+        let temp = crate::accounts::tests::TempDir::new();
+        let config = &temp.0;
+        accounts::write_json(&config.join("settings.json"), &json!({"extraKnownMarketplaces": {
+            "frugal": {"source": {"repo": "old"}}
+        }})).unwrap();
+        assert_eq!(frugal_market(config), Some(("frugal", json!({"repo": "old"}))));
+        accounts::write_json(&config.join("settings.json"), &json!({"extraKnownMarketplaces": {
+            "frugal": {"source": {"repo": "old"}}, "frugale": {"source": {"repo": "new"}}
+        }})).unwrap();
+        assert_eq!(frugal_market(config), Some(("frugale", json!({"repo": "new"}))));
+    }
+
+    #[test]
     fn takes_only_release_installers() {
-        assert!(installer("https://example.com/Frugal Deck_0.2.0_x64-setup.exe").is_err());
+        assert!(installer("https://example.com/Frugale Deck_0.2.0_x64-setup.exe").is_err());
         assert!(installer("relative.exe").is_err());
         assert!(installer(&format!("{DOWNLOADS}v0.2.0/notes.txt")).is_err());
+    }
+
+    #[test]
+    fn release_urls_match_the_repository_in_any_case() {
+        assert_eq!(after_downloads("https://github.com/frugale/deck/releases/download/v0.2.0/a_x64-setup.exe"), Some("v0.2.0/a_x64-setup.exe"));
+        assert_eq!(after_downloads("https://github.com/Frugale/deck/releases/download/v0.2.0/a"), Some("v0.2.0/a"));
+        assert_eq!(after_downloads("https://github.com/frugal-hq/deck/releases/download/v0.2.0/a"), None);
+        assert_eq!(after_downloads("https://github.com/frugale/deck"), None);
+        assert_eq!(after_downloads(&format!("a{}", "\u{e9}".repeat(40))), None, "a cut inside a character is no match");
     }
 }

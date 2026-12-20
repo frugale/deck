@@ -9,7 +9,6 @@ use crate::index::Index;
 
 type Result<T> = std::result::Result<T, String>;
 const FIELDS: [&str; 4] = ["mcpOn", "mcpOff", "pluginsOn", "pluginsOff"];
-const FRUGAL: &str = "frugal@frugal";
 
 fn names(diff: &Value, field: &str) -> Vec<String> {
     array(&diff[field]).iter().filter_map(Value::as_str).map(str::to_owned).collect()
@@ -73,7 +72,7 @@ pub fn apply_mcp(settings: &Value, store: &Value, own: &Value, account_id: &str,
 pub fn apply_plugins(mut states: Value, diff: &Value) -> Value {
     if let Some(map) = states.as_object_mut() {
         for id in names(diff, "pluginsOn") { map.remove(&id); }
-        for id in names(diff, "pluginsOff").into_iter().filter(|id| id != FRUGAL) { map.insert(id, json!("off")); }
+        for id in names(diff, "pluginsOff").into_iter().filter(|id| !crate::compat::is_plugin_id(id)) { map.insert(id, json!("off")); }
     }
     states
 }
@@ -86,7 +85,7 @@ fn valid_root(root: &str) -> bool {
 pub fn chain_rules_set(accounts: State<'_, Mutex<Accounts>>, root: String, diff: Value) -> Result<()> {
     let list = |field: &str| -> Option<Vec<Value>> {
         let ids = diff[field].as_array().filter(|ids| ids.len() <= 200)?;
-        let ok = ids.iter().all(|id| id.as_str().is_some_and(|id| !id.is_empty() && id.encode_utf16().count() <= 200 && (field.starts_with("mcp") || (id != FRUGAL && crate::plugins::valid_id(id)))));
+        let ok = ids.iter().all(|id| id.as_str().is_some_and(|id| !id.is_empty() && id.encode_utf16().count() <= 200 && (field.starts_with("mcp") || (!crate::compat::is_plugin_id(id) && crate::plugins::valid_id(id)))));
         ok.then(|| ids.clone())
     };
     let lists: Option<Vec<_>> = FIELDS.iter().map(|field| list(field).map(|ids| (*field, ids))).collect();
@@ -191,7 +190,7 @@ mod tests {
     #[test]
     fn plugin_diff_clears_or_sets_the_off_state() {
         let states = json!({"a@m": "off", "b@m": "auto"});
-        let diff = json!({"pluginsOn": ["a@m"], "pluginsOff": ["c@m", "b@m", FRUGAL]});
+        let diff = json!({"pluginsOn": ["a@m"], "pluginsOff": ["c@m", "b@m", "frugale@frugale", "frugal@frugal"]});
         assert_eq!(apply_plugins(states, &diff), json!({"b@m": "off", "c@m": "off"}));
     }
 

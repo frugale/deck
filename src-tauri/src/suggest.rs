@@ -707,7 +707,7 @@ mod tests {
 
     #[test]
     fn real_prompt_skips_commands_and_boilerplate() {
-        for text in ["/frugal:frugal fix the login", "<command-name>/clear</command-name>", "Caveat: The messages below were generated", "[Request interrupted by user]",
+        for text in ["/frugal:frugal fix the login", "/frugale:frugale fix the login", "<command-name>/clear</command-name>", "Caveat: The messages below were generated", "[Request interrupted by user]",
             "<local-command-stdout>ok</local-command-stdout>", "This session is being continued from a previous conversation", "   ",
             "<pasted_content id=\"1\">lots of text</pasted_content>", "Goal: ship it\nDone: the parser\nPending: tests", "```\ncode only\n```"] {
             assert_eq!(real_prompt(text), None, "{text}");

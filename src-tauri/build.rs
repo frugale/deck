@@ -61,7 +61,7 @@ fn record_build_folder() {
     println!("cargo:rerun-if-changed=build.rs");
     let (Some(home), Some(manifest)) = (std::env::var_os("USERPROFILE"), std::env::var_os("CARGO_MANIFEST_DIR")) else { return };
     let folder = Path::new(&manifest).join("target/release/bundle/nsis");
-    let dir = Path::new(&home).join(".frugal-deck");
+    let dir = Path::new(&home).join(".frugale-deck");
     if fs::create_dir_all(&dir).is_ok() {
         let _ = fs::write(dir.join("build-folder.txt"), folder.to_string_lossy().as_bytes());
     }
