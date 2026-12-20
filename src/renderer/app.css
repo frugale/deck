@@ -825,6 +825,12 @@ meter::-webkit-meter-even-less-good-value { background: var(--color-bad); border
 .access__choice small { display: block; color: var(--color-muted); font-size: var(--text-xs); }
 .update__list { display: grid; gap: var(--space-xs); min-width: 0; }
 .update__list:empty { display: none; }
+/* The InkaNode seal keeps its own colours and never takes the accent. Its clear space is half its height (20px) on every side. */
+.seal { display: flex; justify-content: center; padding: 20px; }
+.seal__btn { padding: 0; border: 0; border-radius: var(--radius-sm); background: none; line-height: 0; cursor: pointer; }
+.seal__btn:hover { filter: brightness(1.14); }
+.seal__btn:focus-visible { outline-color: var(--color-ink-2); outline-offset: 4px; }
+.seal__img { display: block; width: 184px; height: 40px; }
 #settings-updates .row { padding-inline: 0; }
 #update-status:empty { display: none; }
 .tasks__list { max-height: 60vh; overflow-y: auto; scrollbar-width: thin; }

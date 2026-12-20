@@ -1125,6 +1125,7 @@
   "settings.updates.reinstall-error": "frugal 未重新安装：{error}",
   "settings.updates.reinstalled": "已重新安装 frugal。",
   "settings.updates.reinstalling": "正在重新安装 frugal…",
+  "settings.updates.seal": "Powered by InkaNode",
   "settings.updates.title": "更新",
   "settings.voice.input.anthropic": "Anthropic（/voice in Claude Code）",
   "settings.voice.input.anthropic.hint": "在 Claude Code 聊天中使用语音输入。",

@@ -1152,6 +1152,7 @@
   "settings.updates.reinstall-error": "frugal yeniden kurulmadı: {error}",
   "settings.updates.reinstalled": "frugal yeniden kuruldu.",
   "settings.updates.reinstalling": "frugal yeniden kuruluyor…",
+  "settings.updates.seal": "Powered by InkaNode",
   "settings.updates.title": "Güncellemeler",
   "settings.voice.input.anthropic": "Anthropic (/voice Claude Code içinde)",
   "settings.voice.input.anthropic.hint": "Claude Code sohbetinde dikte et.",

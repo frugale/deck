@@ -1206,6 +1206,7 @@
   "settings.updates.reinstall-error": "frugal не перевстановлено: {error}",
   "settings.updates.reinstalled": "frugal перевстановлено.",
   "settings.updates.reinstalling": "Перевстановлення frugal…",
+  "settings.updates.seal": "Powered by InkaNode",
   "settings.updates.title": "Оновлення",
   "settings.voice.input.anthropic": "Anthropic (/voice у Claude Code)",
   "settings.voice.input.anthropic.hint": "Диктуйте в чаті Claude Code.",

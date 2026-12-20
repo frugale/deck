@@ -1154,6 +1154,7 @@
   "settings.updates.reinstall-error": "No se reinstaló frugal: {error}",
   "settings.updates.reinstalled": "Se reinstaló frugal.",
   "settings.updates.reinstalling": "Reinstalando frugal…",
+  "settings.updates.seal": "Powered by InkaNode",
   "settings.updates.title": "Actualizaciones",
   "settings.voice.input.anthropic": "Anthropic (/voice en Claude Code)",
   "settings.voice.input.anthropic.hint": "Dicta en un chat de Claude Code.",

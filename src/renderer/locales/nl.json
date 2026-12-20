@@ -1152,6 +1152,7 @@
   "settings.updates.reinstall-error": "frugal is niet opnieuw geïnstalleerd: {error}",
   "settings.updates.reinstalled": "frugal is opnieuw geïnstalleerd.",
   "settings.updates.reinstalling": "frugal wordt opnieuw geïnstalleerd…",
+  "settings.updates.seal": "Powered by InkaNode",
   "settings.updates.title": "Updates",
   "settings.voice.input.anthropic": "Anthropic (/voice in Claude Code)",
   "settings.voice.input.anthropic.hint": "Dicteer in een Claude Code-chat.",

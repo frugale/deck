@@ -16130,6 +16130,10 @@ function showUpdateRow(list, row) {
   if (settling) row.classList.add('fade-in');
 }
 
+// The "Powered by InkaNode" seal comes in a light and a dark file. The Deck is dark; a light colour scheme would take the light one.
+if (getComputedStyle(document.documentElement).colorScheme === 'light') $('seal-img').src = 'brand/powered-by-light.svg';
+$('seal').onclick = () => deck.openLink('https://inkanode.com');
+
 // The Deck checks GitHub releases and this exe's build folder. Frugal checks the source Claude Code records.
 let updatesRevision = 0;
 async function loadUpdates(force = false, button = null) {

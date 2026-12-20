@@ -1125,6 +1125,7 @@
   "settings.updates.reinstall-error": "frugal이 다시 설치되지 않았습니다: {error}",
   "settings.updates.reinstalled": "frugal을 다시 설치했습니다.",
   "settings.updates.reinstalling": "frugal 재설치 중…",
+  "settings.updates.seal": "Powered by InkaNode",
   "settings.updates.title": "업데이트",
   "settings.voice.input.anthropic": "Anthropic(Claude Code의 /voice)",
   "settings.voice.input.anthropic.hint": "Claude Code 채팅에서 음성으로 입력합니다.",

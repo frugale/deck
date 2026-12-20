@@ -16,6 +16,7 @@
   "settings.debug.record.warn": "Usa algo de CPU y disco extra mientras está activo. El registro contiene rutas de carpetas y el inicio de los prompts; se queda en este ordenador.",
   "settings.handoff.note.label": "Añadir un cuadro de nota a los handoffs",
   "settings.privacy.ai-excerpts.warn": "Partes de tus conversaciones salen de este ordenador.",
+  "settings.updates.seal": "Powered by InkaNode",
   "setup.about.privacy-title": "Todo se queda en este ordenador",
   "setup.opencode.failed": "No se pudo configurar OpenCode. Puedes añadirlo más tarde en Configuración.\n{error}",
   "usage.add-account.label": "Añadir cuenta…",
