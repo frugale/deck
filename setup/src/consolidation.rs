@@ -54,7 +54,7 @@ fn dir_size(dir: &Path) -> u64 {
 }
 
 // Every session on disk by id: its transcript in an account's projects/<project>/, the <id>/ folder beside it
-// (subagents, tool results) and the Deck's archive copy, ~/.frugale-deck/archive/<path relative to home>.gz.
+// (subagents, tool results) and the Deck's archive copy, ~/.frugale/deck/archive/<path relative to home>.gz.
 pub(crate) fn sessions(home: &Path) -> HashMap<String, Vec<PathBuf>> {
     let mut found: HashMap<String, Vec<PathBuf>> = HashMap::new();
     for dir in claude_dirs(home) {
@@ -1084,7 +1084,7 @@ mod tests {
         let temp = TempDir::new();
         let home = &temp.0;
         let store = store_dir(home);
-        assert_eq!(store, home.join(".frugale-deck").join("store"));
+        assert_eq!(store, home.join(".frugale").join("deck").join("store"));
         let installed = store.join(INSTALLED_PLUGINS);
         let known = store.join(KNOWN_MARKETPLACES);
         let cache = plugin_cache(&store).join("market").join("example").join("1.0");

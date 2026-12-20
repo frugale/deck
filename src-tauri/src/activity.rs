@@ -1,4 +1,4 @@
-// ~/.frugale-deck/activity.jsonl: account logins, MCP sign-ins and plugin changes, one JSON line each, shown live in Settings > Activity.
+// ~/.frugale/deck/activity.jsonl: account logins, MCP sign-ins and plugin changes, one JSON line each, shown live in Settings > Activity.
 // What changes outside the Deck (a delegate's login, Claude Code asking for an MCP sign-in, a plugin update) is found by comparing snapshots.
 // frugal: changes made while the Deck is closed are not logged; persist the last snapshot to catch them.
 
@@ -130,7 +130,7 @@ fn changes(old: &Snapshot, new: &Snapshot) -> Vec<(&'static str, String)> {
 }
 
 pub fn init(app: AppHandle, home: PathBuf, store: PathBuf) {
-    let _ = FILE.set(home.join(".frugale-deck/activity.jsonl"));
+    let _ = FILE.set(home.join(".frugale/deck/activity.jsonl"));
     let _ = APP.set(app);
     check_plugins(&store);
     std::thread::spawn(move || {

@@ -74,7 +74,7 @@ pub struct Accounts {
 
 impl Accounts {
     pub fn new(home: PathBuf, codex_home: PathBuf) -> Self { Self { home, codex_home, emails: HashMap::new() } }
-    fn deck_dir(&self) -> PathBuf { self.home.join(".frugale-deck") }
+    fn deck_dir(&self) -> PathBuf { self.home.join(".frugale").join("deck") }
     fn settings_file(&self) -> PathBuf { self.deck_dir().join("settings.json") }
     pub(crate) fn store_dir(&self) -> PathBuf { self.deck_dir().join("store") }
     pub(crate) fn chat_frugal_dir(&self, account: &Value) -> Option<PathBuf> {
@@ -898,7 +898,7 @@ fn unify_tree(here: &Path, there: &Path, backup: &Path) -> Result<()> {
 pub fn unify_account_dirs(account_dir: &Path, main_dir: &Path) -> Result<()> {
     if !account_dir.is_dir() || fs::canonicalize(account_dir)? == fs::canonicalize(main_dir).unwrap_or_default() || has_live_session(account_dir) { return Ok(()); }
     let home = main_dir.parent().ok_or("no home folder")?;
-    let backup = home.join(".frugale-deck/backups/unify").join(account_dir.file_name().ok_or("no account folder name")?);
+    let backup = home.join(".frugale/deck/backups/unify").join(account_dir.file_name().ok_or("no account folder name")?);
     for name in SHARED_DIRS {
         let (here, there) = (account_dir.join(name), main_dir.join(name));
         fs::create_dir_all(&there)?;
@@ -1641,7 +1641,7 @@ fn replace_api_key(home: &Path, id: &str, key: &str) -> Result<bool> {
 }
 
 // Higgsfield never joins frugal's accounts.json, which is its delegation list: its key lives in a Deck-only file.
-fn higgsfield_file(home: &Path) -> PathBuf { home.join(".frugale-deck/higgsfield/key") }
+fn higgsfield_file(home: &Path) -> PathBuf { home.join(".frugale/deck/higgsfield/key") }
 
 // null without a key; otherwise the last four characters of its id, never the secret.
 fn higgsfield_state(home: &Path) -> Value {
@@ -2078,7 +2078,7 @@ pub(crate) mod tests {
         assert_eq!(fs::read_to_string(main.join("projects/slug/shared.jsonl")).unwrap(), "x");
         assert_eq!(fs::read_to_string(main.join("projects/slug/MEMORY.md")).unwrap(), "- one\n- two\n- three\n");
         assert_eq!(fs::read_to_string(main.join("projects/slug/diff.jsonl")).unwrap(), "main");
-        assert_eq!(fs::read_to_string(dir.0.join(".frugale-deck/backups/unify/.claude-side/projects/slug/diff.jsonl")).unwrap(), "side");
+        assert_eq!(fs::read_to_string(dir.0.join(".frugale/deck/backups/unify/.claude-side/projects/slug/diff.jsonl")).unwrap(), "side");
         assert_eq!(fs::read_to_string(main.join("file-history/sid/v1")).unwrap(), "h");
         for name in ["projects", "file-history"] {
             assert!(fs::symlink_metadata(side.join(name)).unwrap().is_symlink(), "{name} is a junction");
@@ -2430,7 +2430,7 @@ pub(crate) mod tests {
         a.set_mcp_off(&json!({"folder": folder}), &json!(["off"])).unwrap();
         assert!(a.chat_mcp(side_id, &folder, None, &[], (&[], &[])).unwrap().2.is_none());
         for name in names { a.add_deck_server(name, stored.clone()).unwrap(); }
-        let file = dir.0.join(".frugale-deck/store/.claude.json");
+        let file = dir.0.join(".frugale/deck/store/.claude.json");
         assert_eq!(read_strict(&file, Value::Null).unwrap()["mcpServers"], a.deck_servers());
         assert_eq!(a.load()["mcpServers"], Value::Null);
         for id in [side_id, MAIN] {
@@ -2675,14 +2675,14 @@ openrouter/meta/llama:free
             {"id": "oc", "kind": "opencode", "model": "opencode/big-pickle"}
         ]});
         write_json(&accounts.frugal_file(), &stored).unwrap();
-        let key = temp.0.join(".frugal/api-ds/key");
+        let key = temp.0.join(".frugale/plugin/api-ds/key");
         assert!(replace_api_key(&temp.0, "ds", "sk-new").unwrap());
         assert_eq!(fs::read_to_string(&key).unwrap(), "sk-new\n");
         let mut expected = stored.clone();
         expected["accounts"][0].as_object_mut().unwrap().remove("needs_login");
         assert_eq!(read_json(&accounts.frugal_file(), json!({})), expected, "the 401 mark clears and nothing else in frugal's file changes");
         assert!(!replace_api_key(&temp.0, "oc", "sk-new").unwrap() && !replace_api_key(&temp.0, "nope", "sk-new").unwrap(), "only an api account has a key to change");
-        assert!(!temp.0.join(".frugal/api-oc").exists());
+        assert!(!temp.0.join(".frugale/plugin/api-oc").exists());
     }
 
     #[test]
@@ -2772,7 +2772,7 @@ openrouter/meta/llama:free
     fn shared_plans_reach_antigravity_and_api_accounts() {
         let temp = TempDir::new();
         let mut accounts = temp.accounts();
-        let file = temp.0.join(".frugal/plans.json");
+        let file = temp.0.join(".frugale/plugin/plans.json");
         write_json(&accounts.frugal_file(), &json!({"accounts": [{"id": "gem", "kind": "api"}, {"id": "agy", "kind": "antigravity"}]})).unwrap();
         assert_eq!(shared_plans(&temp.0), json!({}));
         assert_eq!(accounts.snapshot(0.0)["others"][0]["plan"], Value::Null);

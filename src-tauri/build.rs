@@ -61,7 +61,9 @@ fn record_build_folder() {
     println!("cargo:rerun-if-changed=build.rs");
     let (Some(home), Some(manifest)) = (std::env::var_os("USERPROFILE"), std::env::var_os("CARGO_MANIFEST_DIR")) else { return };
     let folder = Path::new(&manifest).join("target/release/bundle/nsis");
-    let dir = Path::new(&home).join(".frugale-deck");
+    // The folder the Deck uses today (compat::deck_dir): a new one made beside an old one would stop the Deck's first run from moving the old one.
+    let new = Path::new(&home).join(".frugale").join("deck");
+    let dir = [new.clone(), Path::new(&home).join(".frugal-deck"), Path::new(&home).join(".frugale-deck")].into_iter().find(|dir| dir.is_dir()).unwrap_or(new);
     if fs::create_dir_all(&dir).is_ok() {
         let _ = fs::write(dir.join("build-folder.txt"), folder.to_string_lossy().as_bytes());
     }

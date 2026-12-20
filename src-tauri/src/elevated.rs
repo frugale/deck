@@ -138,7 +138,7 @@ fn powershell(script: &str) -> Command {
 pub(crate) fn log(text: &str) {
     let Some(home) = std::env::var_os("USERPROFILE") else { return };
     let ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64);
-    let file = PathBuf::from(home).join(".frugale-deck").join("elevated.log");
+    let file = PathBuf::from(home).join(".frugale").join("deck").join("elevated.log");
     let _ = std::fs::OpenOptions::new().create(true).append(true).open(file).and_then(|mut file| file.write_all(format!("{} {text}\n", iso(ms)).as_bytes()));
 }
 

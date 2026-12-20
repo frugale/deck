@@ -29,7 +29,7 @@
     return call;
   };
 
-  // localStorage is mirrored to ~/.frugale-deck/ui.json (window.__deckUi, from main.rs): keys missing here come back from
+  // localStorage is mirrored to ~/.frugale/deck/ui.json (window.__deckUi, from main.rs): keys missing here come back from
   // it, so a reinstall or a cleared WebView2 folder keeps the settings, and the installer can preset the language.
   try {
     for (const [key, value] of Object.entries(sessionStorage.getItem('deckUiImported') ? {} : window.__deckUi ?? {})) {

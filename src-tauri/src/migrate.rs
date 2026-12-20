@@ -4,14 +4,17 @@
 // overwritten: when both names exist both stay, it is logged, and the new one is used. A step that could not finish is logged
 // and tried again at the next start; the marker file in the new data folder is written only when no step is waiting for a retry.
 use crate::accounts::{read_strict, write_json, Accounts};
+use crate::compat::{deck_dir, under};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const OLD_DECK: &str = ".frugal-deck";
-const NEW_DECK: &str = ".frugale-deck";
+// The Deck's data and the plugin's data move under one root, ~/.frugale. The Deck's folder was ~/.frugal-deck, and for a while
+// during the rename ~/.frugale-deck; the first one found wins.
+const OLD_DECKS: [&str; 2] = [".frugal-deck", ".frugale-deck"];
+const NEW_DECK: &str = ".frugale/deck";
 const OLD_PLUGIN_DATA: &str = ".frugal";
-const NEW_PLUGIN_DATA: &str = ".frugale";
+const NEW_PLUGIN_DATA: &str = ".frugale/plugin";
 const OLD_FOLDER: &str = "Frugal Deck";
 const NEW_FOLDER: &str = "Frugale Deck";
 // The WebView2 profile and Tauri's app folders carry the bundle identifier; the voice models live in a folder of the package name.
@@ -80,12 +83,6 @@ fn rename_once(old: &Path, new: &Path) -> Step {
     }
 }
 
-// The Deck's data folder as it is right now: the new one once it exists.
-fn deck_dir(home: &Path) -> PathBuf {
-    let new = home.join(NEW_DECK);
-    if new.is_dir() { new } else { home.join(OLD_DECK) }
-}
-
 // A stored absolute path with the renamed folders swapped in: the data folder and the plugin's cache and marketplace folders.
 fn renamed_path(path: &str) -> String {
     let parts: Vec<&str> = path.split(['\\', '/']).collect();
@@ -93,7 +90,7 @@ fn renamed_path(path: &str) -> String {
     let mut out: Vec<String> = parts.iter().map(|part| (*part).to_owned()).collect();
     let market = |name: &str| MARKETS.iter().find(|(old, _)| *old == name).map(|(_, new)| *new);
     for i in 0..parts.len() {
-        if parts[i] == OLD_DECK { out[i] = NEW_DECK.into(); }
+        if OLD_DECKS.contains(&parts[i]) { out[i] = format!(".frugale{}deck", if i > 0 { separators[i - 1] } else { '\\' }); }
         if i >= 2 && parts[i - 2] == "plugins" {
             if parts[i - 1] == "marketplaces" { if let Some(new) = market(parts[i]) { out[i] = new.into(); } }
             if parts[i - 1] == "cache" {
@@ -303,14 +300,15 @@ fn plugin_engines(settings: &mut Value) -> Vec<String> {
 
 pub fn run_with(places: &Places, mover: Mover) -> bool {
     let home = &places.home;
-    let marker = home.join(NEW_DECK).join(MARKER);
+    let marker = under(home, NEW_DECK).join(MARKER);
     if marker.is_file() { return true; }
     let mut report = Report::default();
     // The folder first: the plugin's script and deck.db are still where the plugin expects them.
     report.add("~\\Frugal Deck", projects_folder(places, mover));
-    report.add("~\\.frugal-deck", rename_once(&home.join(OLD_DECK), &home.join(NEW_DECK)));
+    let _ = fs::create_dir_all(home.join(".frugale"));
+    for old in OLD_DECKS { report.add(&format!("~\\{old}"), rename_once(&home.join(old), &under(home, NEW_DECK))); }
     move_app_folders(places, &mut report);
-    report.add("~\\.frugal", rename_once(&home.join(OLD_PLUGIN_DATA), &home.join(NEW_PLUGIN_DATA)));
+    report.add("~\\.frugal", rename_once(&home.join(OLD_PLUGIN_DATA), &under(home, NEW_PLUGIN_DATA)));
     migrate_store(home, &mut report);
     migrate_settings(home, &mut report);
     report.add("Deck settings.json", edit_json(&deck_dir(home).join("settings.json"), deck_ids));
@@ -318,7 +316,7 @@ pub fn run_with(places: &Places, mover: Mover) -> bool {
     report.add("Videos", recordings(places));
     // The log goes where the data is; the marker (in the new folder only) when nothing is left to retry.
     let finished = !report.retry;
-    let deck = if finished { home.join(NEW_DECK) } else { deck_dir(home) };
+    let deck = if finished { under(home, NEW_DECK) } else { deck_dir(home) };
     if finished { let _ = fs::create_dir_all(&deck); }
     if !report.lines.is_empty() && deck.is_dir() {
         let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64);
@@ -331,7 +329,7 @@ pub fn run_with(places: &Places, mover: Mover) -> bool {
 
 pub fn run() {
     let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) else { return };
-    if home.join(NEW_DECK).join(MARKER).is_file() { return; }
+    if under(&home, NEW_DECK).join(MARKER).is_file() { return; }
     let videos = crate::recorder::known_folder(&windows::Win32::UI::Shell::FOLDERID_Videos).ok();
     let places = Places { home: home.clone(), roaming: std::env::var_os("APPDATA").map(PathBuf::from), local: std::env::var_os("LOCALAPPDATA").map(PathBuf::from), videos };
     run_with(&places, &|from, to| {
@@ -420,10 +418,10 @@ mod tests {
     fn check_new_layout(places: &Places) {
         let home = &places.home;
         let (roaming, local, videos) = (places.roaming.clone().unwrap(), places.local.clone().unwrap(), places.videos.clone().unwrap());
-        for old in [home.join(".frugal-deck"), home.join(".frugal"), home.join("Frugal Deck"), roaming.join("frugal-deck"), roaming.join("hq.frugal.deck"), local.join("hq.frugal.deck"), videos.join("Frugal Deck")] {
+        for old in [home.join(".frugal-deck"), home.join(".frugale-deck"), home.join(".frugal"), home.join("Frugal Deck"), roaming.join("frugal-deck"), roaming.join("hq.frugal.deck"), local.join("hq.frugal.deck"), videos.join("Frugal Deck")] {
             assert!(!old.exists(), "{} should be gone", old.display());
         }
-        assert!(home.join(".frugale/accounts.json").is_file());
+        assert!(home.join(".frugale/plugin/accounts.json").is_file());
         assert_eq!(fs::read_to_string(home.join(".claude/plugins/data/frugale-inline/count-a")).unwrap(), "3");
         assert_eq!(fs::read_to_string(home.join(".claude-side/plugins/data/frugale-frugale/count-b")).unwrap(), "4");
         assert!(!home.join(".claude/plugins/data/frugal-inline").exists() && !home.join(".claude-side/plugins/data/frugal-frugal-hq").exists());
@@ -432,7 +430,7 @@ mod tests {
         assert!(roaming.join("frugale-deck/voice/model.bin").is_file() && roaming.join("hq.frugale.deck/window.json").is_file());
         assert!(local.join("hq.frugale.deck/EBWebView/Default/Local Storage/x").is_file());
         assert!(videos.join("Frugale Deck/take.mp4").is_file());
-        let deck = home.join(".frugale-deck");
+        let deck = home.join(".frugale").join("deck");
         assert!(deck.join("ui.json").is_file() && deck.join(MARKER).is_file() && deck.join(LOG).is_file());
         // The recorder keeps its other settings and points at the new folder.
         let recorder = read(&deck.join("recorder.json"));
@@ -469,13 +467,13 @@ mod tests {
     fn already_migrated_changes_nothing() {
         let temp = Temp::new();
         let places = temp.places();
-        write(&places.home.join(".frugale-deck").join(MARKER), "{}");
+        write(&places.home.join(".frugale/deck").join(MARKER), "{}");
         write(&places.home.join(".frugal-deck/settings.json"), "{}");
         write(&places.home.join(".frugal/accounts.json"), "{}");
         write(&places.home.join("Frugal Deck/a.txt"), "chat");
         assert!(run_with(&places, &never));
         assert!(places.home.join(".frugal-deck/settings.json").is_file() && places.home.join(".frugal/accounts.json").is_file() && places.home.join("Frugal Deck/a.txt").is_file());
-        assert!(!places.home.join(".frugale").exists() && !places.home.join(".frugale-deck").join(LOG).exists());
+        assert!(!places.home.join(".frugale/plugin").exists() && !places.home.join(".frugale/deck").join(LOG).exists());
     }
 
     #[test]
@@ -484,9 +482,9 @@ mod tests {
         let places = temp.places();
         old_layout(&places);
         assert!(run_with(&places, &moves));
-        let log = fs::read_to_string(places.home.join(".frugale-deck").join(LOG)).unwrap();
+        let log = fs::read_to_string(places.home.join(".frugale/deck").join(LOG)).unwrap();
         assert!(run_with(&places, &never));
-        assert_eq!(fs::read_to_string(places.home.join(".frugale-deck").join(LOG)).unwrap(), log);
+        assert_eq!(fs::read_to_string(places.home.join(".frugale/deck").join(LOG)).unwrap(), log);
         check_new_layout(&places);
     }
 
@@ -497,8 +495,8 @@ mod tests {
         fs::create_dir_all(&places.home).unwrap();
         assert!(run_with(&places, &never));
         let names: Vec<_> = fs::read_dir(&places.home).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
-        assert_eq!(names, [".frugale-deck"]);
-        assert!(places.home.join(".frugale-deck").join(MARKER).is_file());
+        assert_eq!(names, [".frugale"]);
+        assert!(places.home.join(".frugale/deck").join(MARKER).is_file());
     }
 
     #[test]
@@ -507,22 +505,41 @@ mod tests {
         let places = temp.places();
         let home = &places.home;
         write(&home.join(".frugal-deck/settings.json"), "old");
-        write(&home.join(".frugale-deck/settings.json"), "new");
+        write(&home.join(".frugale/deck/settings.json"), "new");
         write(&home.join(".frugal/accounts.json"), "old");
-        write(&home.join(".frugale/accounts.json"), "new");
+        write(&home.join(".frugale/plugin/accounts.json"), "new");
         write(&home.join("Frugal Deck/a.txt"), "old");
         write(&home.join("Frugale Deck/a.txt"), "new");
         write(&places.videos.clone().unwrap().join("Frugal Deck/a.mp4"), "old");
         write(&places.videos.clone().unwrap().join("Frugale Deck/a.mp4"), "new");
         assert!(run_with(&places, &never));
-        for (old, new) in [(".frugal-deck/settings.json", ".frugale-deck/settings.json"), (".frugal/accounts.json", ".frugale/accounts.json"), ("Frugal Deck/a.txt", "Frugale Deck/a.txt")] {
+        for (old, new) in [(".frugal-deck/settings.json", ".frugale/deck/settings.json"), (".frugal/accounts.json", ".frugale/plugin/accounts.json"), ("Frugal Deck/a.txt", "Frugale Deck/a.txt")] {
             assert_eq!(fs::read_to_string(home.join(old)).unwrap(), "old");
             assert_eq!(fs::read_to_string(home.join(new)).unwrap(), "new");
         }
         assert_eq!(fs::read_to_string(places.videos.clone().unwrap().join("Frugal Deck/a.mp4")).unwrap(), "old");
-        let log = fs::read_to_string(home.join(".frugale-deck").join(LOG)).unwrap();
+        let log = fs::read_to_string(home.join(".frugale/deck").join(LOG)).unwrap();
         assert!(log.contains("both exist") && log.contains(".frugal-deck"), "{log}");
-        assert!(home.join(".frugale-deck").join(MARKER).is_file());
+        assert!(home.join(".frugale/deck").join(MARKER).is_file());
+    }
+
+    #[test]
+    fn the_interim_deck_folder_moves_too() {
+        let temp = Temp::new();
+        let places = temp.places();
+        let home = &places.home;
+        write(&home.join(".frugale-deck/settings.json"), "{}");
+        assert!(run_with(&places, &never));
+        assert!(home.join(".frugale/deck/settings.json").is_file() && !home.join(".frugale-deck").exists());
+        // With both old folders, ~/.frugal-deck wins and ~/.frugale-deck stays, logged.
+        let temp = Temp::new();
+        let places = temp.places();
+        let home = &places.home;
+        old_layout(&places);
+        write(&home.join(".frugale-deck/build-folder.txt"), "F:\\deck");
+        assert!(run_with(&places, &moves));
+        assert!(home.join(".frugale/deck/ui.json").is_file() && home.join(".frugale-deck/build-folder.txt").is_file());
+        assert!(fs::read_to_string(home.join(".frugale/deck").join(LOG)).unwrap().contains("both exist"));
     }
 
     #[test]
@@ -532,11 +549,12 @@ mod tests {
         old_layout(&places);
         // The previous run moved the data folder and then stopped: no marker, the rest still carries the old names.
         let home = &places.home;
-        fs::rename(home.join(".frugal-deck"), home.join(".frugale-deck")).unwrap();
-        let store = home.join(".frugale-deck/store/plugins");
-        let installed = fs::read_to_string(store.join("installed_plugins.json")).unwrap().replace(".frugal-deck", ".frugale-deck").replace("\\\\.frugal-deck", "\\\\.frugale-deck");
+        fs::create_dir(home.join(".frugale")).unwrap();
+        fs::rename(home.join(".frugal-deck"), home.join(".frugale/deck")).unwrap();
+        let store = home.join(".frugale/deck/store/plugins");
+        let installed = fs::read_to_string(store.join("installed_plugins.json")).unwrap().replace(".frugal-deck", r".frugale\\deck");
         write(&store.join("installed_plugins.json"), &installed);
-        assert!(!home.join(".frugale-deck").join(MARKER).exists());
+        assert!(!home.join(".frugale/deck").join(MARKER).exists());
         assert!(run_with(&places, &moves));
         check_new_layout(&places);
     }
@@ -549,10 +567,10 @@ mod tests {
         let busy = |_: &Path, _: &Path| -> Result<Value, String> { Ok(json!({"ok": false, "error": "a terminal is open in it", "blockers": []})) };
         assert!(!run_with(&places, &busy));
         let home = &places.home;
-        assert!(home.join("Frugal Deck/Sessions/a.txt").is_file() && !home.join(".frugale-deck").join(MARKER).exists());
+        assert!(home.join("Frugal Deck/Sessions/a.txt").is_file() && !home.join(".frugale/deck").join(MARKER).exists());
         // Everything else moved already, and the log says why the folder did not.
-        assert!(home.join(".frugale-deck/store/plugins/cache/frugale/frugale/1.2.0").is_dir());
-        assert!(fs::read_to_string(home.join(".frugale-deck").join(LOG)).unwrap().contains("a terminal is open in it"));
+        assert!(home.join(".frugale/deck/store/plugins/cache/frugale/frugale/1.2.0").is_dir());
+        assert!(fs::read_to_string(home.join(".frugale/deck").join(LOG)).unwrap().contains("a terminal is open in it"));
         assert!(run_with(&places, &moves));
         check_new_layout(&places);
     }
@@ -564,7 +582,7 @@ mod tests {
         write(&places.home.join("Frugal Deck/a.txt"), "chat");
         assert!(run_with(&places, &|_: &Path, _: &Path| Err("no python".into())));
         assert!(places.home.join("Frugal Deck/a.txt").is_file() && !places.home.join("Frugale Deck").exists());
-        assert!(fs::read_to_string(places.home.join(".frugale-deck").join(LOG)).unwrap().contains("no python"));
+        assert!(fs::read_to_string(places.home.join(".frugale/deck").join(LOG)).unwrap().contains("no python"));
     }
 
     #[test]
@@ -634,10 +652,11 @@ mod tests {
 
     #[test]
     fn stored_paths_follow_the_renamed_folders() {
-        assert_eq!(renamed_path(r"C:\Users\a\.frugal-deck\store\plugins\cache\frugal\frugal\1.2.0"), r"C:\Users\a\.frugale-deck\store\plugins\cache\frugale\frugale\1.2.0");
-        assert_eq!(renamed_path("C:/Users/a/.frugal-deck/store/plugins/cache/frugal-hq/frugal/1.0"), "C:/Users/a/.frugale-deck/store/plugins/cache/frugale/frugale/1.0");
-        assert_eq!(renamed_path(r"C:\Users\a\.frugal-deck\store\plugins\marketplaces\frugal"), r"C:\Users\a\.frugale-deck\store\plugins\marketplaces\frugale");
-        assert_eq!(renamed_path(r"C:\Users\a\.frugal-deck\store\plugins\cache\caveman\caveman\3b"), r"C:\Users\a\.frugale-deck\store\plugins\cache\caveman\caveman\3b");
+        assert_eq!(renamed_path(r"C:\Users\a\.frugal-deck\store\plugins\cache\frugal\frugal\1.2.0"), r"C:\Users\a\.frugale\deck\store\plugins\cache\frugale\frugale\1.2.0");
+        assert_eq!(renamed_path("C:/Users/a/.frugal-deck/store/plugins/cache/frugal-hq/frugal/1.0"), "C:/Users/a/.frugale/deck/store/plugins/cache/frugale/frugale/1.0");
+        assert_eq!(renamed_path(r"C:\Users\a\.frugal-deck\store\plugins\marketplaces\frugal"), r"C:\Users\a\.frugale\deck\store\plugins\marketplaces\frugale");
+        assert_eq!(renamed_path(r"C:\Users\a\.frugal-deck\store\plugins\cache\caveman\caveman\3b"), r"C:\Users\a\.frugale\deck\store\plugins\cache\caveman\caveman\3b");
+        assert_eq!(renamed_path(r"C:\Users\a\.frugale-deck\store\plugins\cache\frugale\frugale\1.2.0"), r"C:\Users\a\.frugale\deck\store\plugins\cache\frugale\frugale\1.2.0");
         assert_eq!(renamed_path(r"C:\work\frugal\cache\frugal"), r"C:\work\frugal\cache\frugal");
         assert_eq!(renamed_path("relative"), "relative");
     }
@@ -648,10 +667,11 @@ mod tests {
         let places = temp.places();
         old_layout(&places);
         let mut report = Report::default();
-        fs::rename(places.home.join(".frugal-deck"), places.home.join(".frugale-deck")).unwrap();
+        fs::create_dir(places.home.join(".frugale")).unwrap();
+        fs::rename(places.home.join(".frugal-deck"), places.home.join(".frugale/deck")).unwrap();
         migrate_store(&places.home, &mut report);
         assert!(!report.retry);
-        let plugins = places.home.join(".frugale-deck/store/plugins");
+        let plugins = places.home.join(".frugale/deck/store/plugins");
         assert!(plugins.join("cache/frugale/frugale/1.2.0").is_dir() && !plugins.join("cache/frugal").exists());
         assert!(plugins.join("marketplaces/frugale").is_dir() && !plugins.join("marketplaces/frugal").exists());
         assert!(read(&plugins.join("installed_plugins.json"))["plugins"]["frugale@frugale"].is_array());

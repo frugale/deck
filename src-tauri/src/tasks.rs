@@ -80,7 +80,7 @@ pub async fn chat_subagents(app: AppHandle, id: String, cwd: String) -> Vec<Valu
             }
         }
         let jobs = crate::compat::data_dir(&home).join("jobs.jsonl");
-        let history = home.join(".frugale-deck").join("tasks.jsonl");
+        let history = home.join(".frugale").join("deck").join("tasks.jsonl");
         collect(&mut CACHE.lock().unwrap(), &id, &cwd, &folders, &jobs, &history)
     })
     .await

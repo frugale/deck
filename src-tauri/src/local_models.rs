@@ -1,6 +1,6 @@
 // Settings > Providers > Local models: Ollama, LM Studio and llama.cpp on this PC, and machines on the network the person added. Deck finds
 // them, lists their models and offers those models to the Deck AI features (ai_models.rs); `ask` is the call a feature makes.
-// Machines live in ~/.frugale-deck/settings.json as {"localModels": {"machines": [{"addr", "kind", "added"}], "off": [id, ...]}}.
+// Machines live in ~/.frugale/deck/settings.json as {"localModels": {"machines": [{"addr", "kind", "added"}], "off": [id, ...]}}.
 // No HTTP client is compiled in (see update.rs): curl.exe does the requests: never through a proxy for servers on this PC and the network, through the person's proxy settings for huggingface.co.
 
 use crate::accounts::{object, Accounts};

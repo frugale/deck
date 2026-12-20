@@ -17,19 +17,19 @@ use tauri_plugin_opener::OpenerExt;
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::accounts::{array, string, Accounts};
-use crate::compat::{data_dir, DATA_DIRS};
+use crate::compat::{data_dir_name, DATA_DIRS};
 use crate::consolidation::safe_relative;
 
-const SETTINGS: &str = ".frugale-deck/settings.json";
-const UI: &str = ".frugale-deck/ui.json";
-const MCP: &str = ".frugale-deck/store/.claude.json";
-const INSTALLED: &str = ".frugale-deck/store/plugins/installed_plugins.json";
-const CACHE: &str = ".frugale-deck/store/plugins/cache/";
+const SETTINGS: &str = ".frugale/deck/settings.json";
+const UI: &str = ".frugale/deck/ui.json";
+const MCP: &str = ".frugale/deck/store/.claude.json";
+const INSTALLED: &str = ".frugale/deck/store/plugins/installed_plugins.json";
+const CACHE: &str = ".frugale/deck/store/plugins/cache/";
 const POOL: &str = "accounts.json";
-const DB: &str = ".frugale-deck/deck.db";
+const DB: &str = ".frugale/deck/deck.db";
 const JSON_FILES: &[&str] = &[
-    SETTINGS, UI, MCP, INSTALLED, ".frugale-deck/store/settings.json",
-    ".frugale-deck/store/plugins/known_marketplaces.json", ".frugale-deck/mcp-backup.json",
+    SETTINGS, UI, MCP, INSTALLED, ".frugale/deck/store/settings.json",
+    ".frugale/deck/store/plugins/known_marketplaces.json", ".frugale/deck/mcp-backup.json",
 ];
 const PLUGIN_JSON_FILES: &[&str] = &[POOL, "heads-up.json", "notices.json", "performance.json", "plans.json"];
 const SECRET_FIELDS: &[&str] = &["headers", "env", "mcpoauth", "claudeaioauth", "oauthaccount", "userid", "machineid"];
@@ -343,7 +343,7 @@ fn account_files(home: &Path, config: &Config) -> (Vec<Account>, BTreeSet<String
             if kind == "claude" {
                 !root.contains('/') && (root == ".claude" || root.starts_with(".claude-"))
             } else {
-                root.split_once('/').is_some_and(|(dir, _)| DATA_DIRS.contains(&dir))
+                DATA_DIRS.iter().any(|dir| root.strip_prefix(dir).is_some_and(|rest| rest.starts_with('/')))
                     || matches!((kind, root.as_str()), ("codex", ".codex") | ("grok", ".grok"))
             }
         });
@@ -357,7 +357,7 @@ fn account_files(home: &Path, config: &Config) -> (Vec<Account>, BTreeSet<String
 
 fn credentials(accounts: &[Account]) -> BTreeSet<&str> {
     accounts.iter().filter_map(|account| account.credential.as_deref()).chain([
-        ".frugale-deck/store/.credentials.json", ".codex/auth.json", ".grok/auth.json", ".gemini/.env",
+        ".frugale/deck/store/.credentials.json", ".codex/auth.json", ".grok/auth.json", ".gemini/.env",
     ]).collect()
 }
 
@@ -472,8 +472,7 @@ fn export(home: &Path, deck_version: &str, offline: bool, sensitive: bool, passw
     let mut files = Files::new();
     let mut config = Config::new();
     let mut total = 0;
-    let plugin_dir = data_dir(home);
-    let plugin_dir = plugin_dir.file_name().and_then(|name| name.to_str()).context("Missing plugin data folder name.")?;
+    let plugin_dir = data_dir_name(home);
     let config_files = JSON_FILES.iter().map(|name| (*name).to_owned())
         .chain(PLUGIN_JSON_FILES.iter().map(|name| format!("{plugin_dir}/{name}")));
     for name in config_files {
@@ -551,12 +550,13 @@ fn validate(home: &Path, data: Vec<u8>, encrypted: bool) -> Result<(Files, Confi
     let expected: BTreeSet<_> = manifest.parts.iter().map(String::as_str).collect();
     ensure!(expected.len() == manifest.parts.len() && expected.into_iter().eq(files.keys().map(String::as_str)),
         "Config manifest does not match the archive.");
-    // Archives made before the rename hold the Deck's folder as ".frugal-deck".
-    let mut files: Files = files.into_iter().map(|(name, bytes)| (name.strip_prefix(".frugal-deck/").map_or(name.clone(), |rest| format!("{}/{rest}", ".frugale-deck")), bytes)).collect();
+    // Archives made before the rename hold the Deck's folder as ".frugal-deck", and for a while as ".frugale-deck".
+    let deck = |name: &str| [".frugal-deck/", ".frugale-deck/"].into_iter().find_map(|old| name.strip_prefix(old)).map(|rest| format!(".frugale/deck/{rest}"));
+    let mut files: Files = files.into_iter().map(|(name, bytes)| (deck(&name).unwrap_or(name), bytes)).collect();
 
     let mut config = Config::new();
     for (name, bytes) in &mut files {
-        if JSON_FILES.contains(&name.as_str()) || name.split_once('/').is_some_and(|(dir, file)| {
+        if JSON_FILES.contains(&name.as_str()) || name.rsplit_once('/').is_some_and(|(dir, file)| {
             DATA_DIRS.contains(&dir) && PLUGIN_JSON_FILES.contains(&file)
         }) {
             let mut value = config_object(name, bytes)?;
@@ -595,7 +595,7 @@ fn apply(home: &Path, files: &Files, reinstall: &[String]) -> Result<()> {
     let mut total = 0;
     let mut targets = files.keys().map(String::as_str).collect::<BTreeSet<_>>();
     if !reinstall.is_empty() {
-        targets.extend([INSTALLED, ".frugale-deck/store/settings.json", ".frugale-deck/store/plugins/known_marketplaces.json"]);
+        targets.extend([INSTALLED, ".frugale/deck/store/settings.json", ".frugale/deck/store/plugins/known_marketplaces.json"]);
     }
     for name in targets {
         let path = safe_path(home, name)?;
@@ -604,16 +604,16 @@ fn apply(home: &Path, files: &Files, reinstall: &[String]) -> Result<()> {
         if let Some(bytes) = current { insert_file(&mut previous, &mut total, name.into(), bytes)?; }
     }
     if !reinstall.is_empty() {
-        for root in [CACHE.trim_end_matches('/'), ".frugale-deck/store/plugins/marketplaces"] {
+        for root in [CACHE.trim_end_matches('/'), ".frugale/deck/store/plugins/marketplaces"] {
             add_tree(home, root, &mut previous, &mut total,
                 &|name| !files.contains_key(name) && reinstall.iter().filter_map(|id| id.rsplit_once('@')).any(|(plugin, market)|
-                    name.starts_with(&format!("{CACHE}{market}/{plugin}/")) || name.starts_with(&format!(".frugale-deck/store/plugins/marketplaces/{market}/"))
+                    name.starts_with(&format!("{CACHE}{market}/{plugin}/")) || name.starts_with(&format!(".frugale/deck/store/plugins/marketplaces/{market}/"))
                 ), false)?;
         }
     }
     if !previous.is_empty() {
         let time = timestamp()?;
-        let backup = safe_path(home, &format!(".frugale-deck/backups/config-{time}-{:016x}.zip", u64::from_be_bytes(random()?)))?;
+        let backup = safe_path(home, &format!(".frugale/deck/backups/config-{time}-{:016x}.zip", u64::from_be_bytes(random()?)))?;
         atomic_write(&backup, &zip_files(&previous)?)?;
     }
 
@@ -766,7 +766,7 @@ mod tests {
             "projects": {"test": {"mcpServers": {"local": {"env": {"A": "secret"}}}}},
             "mcpOAuth": "secret", "claudeAiOauth": "secret", "oauthAccount": "secret", "userID": "secret", "machineID": "secret"
         }).to_string());
-        for name in [".claude/.credentials.json", ".frugale-deck/store/.credentials.json", ".codex/auth.json", ".grok/auth.json", ".gemini/.env"] {
+        for name in [".claude/.credentials.json", ".frugale/deck/store/.credentials.json", ".codex/auth.json", ".grok/auth.json", ".gemini/.env"] {
             source.write(name, "secret");
         }
         let cached = format!("{CACHE}market/tool/1.0/plugin.json");
@@ -791,10 +791,10 @@ mod tests {
     fn exporting_plugin_data_prefers_the_renamed_directory() {
         let source = TempHome::new();
         source.write(".frugal/accounts.json", b"{}");
-        source.write(".frugale/accounts.json", b"{}");
+        source.write(".frugale/plugin/accounts.json", b"{}");
         let data = export(&source.0, "1", false, false, "").unwrap();
         let (files, _, _) = validate(&source.0, data, false).unwrap();
-        assert!(files.contains_key(".frugale/accounts.json"));
+        assert!(files.contains_key(".frugale/plugin/accounts.json"));
         assert!(!files.contains_key(".frugal/accounts.json"));
     }
 
@@ -816,7 +816,7 @@ mod tests {
         source.write(session, "{}\n");
         source.write(".frugal/accounts.json", json!({"accounts":[{"id":"api","kind":"api","data_dir":source.0.join(".frugal/api-api")}]}).to_string());
         source.write(".frugal/api-api/key", "test key");
-        fs::create_dir_all(source.0.join(".frugale-deck")).unwrap();
+        fs::create_dir_all(source.0.join(".frugale").join("deck")).unwrap();
         let db = Connection::open(source.0.join(DB)).unwrap();
         db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE sessions(id TEXT, file TEXT, cwd TEXT); INSERT INTO sessions VALUES ('a', 'b', 'c')").unwrap();
         let data = export(&source.0, "1.2.3", false, true, "passphrase").unwrap();
@@ -854,7 +854,7 @@ mod tests {
     #[test]
     fn import_rejects_unsafe_and_foreign_entries() {
         let home = TempHome::new();
-        for name in ["../outside.json", "C:/outside.json", "/outside.json", ".frugale-deck/../settings.json", ".frugale-deck/settings.json:stream", ".frugale-deck/CON.txt"] {
+        for name in ["../outside.json", "C:/outside.json", "/outside.json", ".frugale/deck/../settings.json", ".frugale/deck/settings.json:stream", ".frugale/deck/CON.txt"] {
             let zip = zip_files(&Files::from([(name.into(), b"{}".to_vec())])).unwrap();
             assert!(unzip(zip).is_err(), "{name}");
         }
@@ -869,7 +869,7 @@ mod tests {
         for (name, bytes) in &before { home.write(name, bytes); }
         let files = Files::from([(SETTINGS.into(), b"{}".to_vec()), (UI.into(), b"{}".to_vec())]);
         apply(&home.0, &files, &[]).unwrap();
-        let backup = fs::read_dir(home.0.join(".frugale-deck/backups")).unwrap().next().unwrap().unwrap();
+        let backup = fs::read_dir(home.0.join(".frugale/deck/backups")).unwrap().next().unwrap().unwrap();
         assert_eq!(unzip(fs::read(backup.path()).unwrap()).unwrap(), before);
         for (name, bytes) in files { assert_eq!(fs::read(home.0.join(name)).unwrap(), bytes); }
     }

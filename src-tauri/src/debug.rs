@@ -1,5 +1,5 @@
 // Debug log: off until Settings > Debug turns it on. Each line goes to a ring the Settings console reads,
-// to that console live as debug:line, and to ~/.frugale-deck/debug.log, so a crash or a restart keeps it.
+// to that console live as debug:line, and to ~/.frugale/deck/debug.log, so a crash or a restart keeps it.
 // Times are UTC, like the timestamps in Claude Code transcripts, so the two line up.
 
 use std::collections::VecDeque;
@@ -24,7 +24,7 @@ macro_rules! debug_log {
 }
 
 fn file() -> Option<PathBuf> {
-    Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join(".frugale-deck").join("debug.log"))
+    Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join(".frugale").join("deck").join("debug.log"))
 }
 
 pub fn on() -> bool {

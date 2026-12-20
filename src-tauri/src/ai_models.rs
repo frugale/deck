@@ -1,4 +1,4 @@
-// Settings > Providers > Usage > Deck AI features: the model each feature runs on, kept in ~/.frugale-deck/settings.json as
+// Settings > Providers > Usage > Deck AI features: the model each feature runs on, kept in ~/.frugale/deck/settings.json as
 // {"aiModels": {"summaries": "local", ...}, "aiFallback": true}. Every feature asks `choice`. A detected model on Ollama or LM Studio
 // (local_models.rs) is stored as its ref, "ollama@192.168.1.40:11434/qwen3:8b"; `ask_claude` sends those to the server.
 

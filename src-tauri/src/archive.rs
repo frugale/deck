@@ -1,4 +1,4 @@
-// Gzipped copies of transcripts in ~/.frugale-deck/archive, since Claude Code deletes transcripts idle cleanupPeriodDays (30 by default).
+// Gzipped copies of transcripts in ~/.frugale/deck/archive, since Claude Code deletes transcripts idle cleanupPeriodDays (30 by default).
 // A copy mirrors its transcript's path under %USERPROFILE%, so restoring needs no database.
 
 use flate2::{read::GzDecoder, write::GzEncoder, Compression};
@@ -34,7 +34,7 @@ pub fn keep_days(settings: &Value) -> Option<u64> {
 fn idle_for(modified: SystemTime, now: SystemTime) -> Duration { now.duration_since(modified).unwrap_or_default() }
 fn older_than(modified: SystemTime, days: u64, now: SystemTime) -> bool { idle_for(modified, now) > DAY * days as u32 }
 
-pub fn root(home: &Path) -> PathBuf { home.join(".frugale-deck").join("archive") }
+pub fn root(home: &Path) -> PathBuf { home.join(".frugale").join("deck").join("archive") }
 
 pub fn is_copy(file: &str) -> bool { file.ends_with(".jsonl.gz") }
 
@@ -104,7 +104,7 @@ pub fn copy_all(app: &AppHandle, home: &Path, files: &[String], idle: Duration) 
 
 // After the startup scan, then every hour; the same pass prunes once a day. Read from deck.db, since the sidebar leaves out chats whose folder is gone, such as a removed worktree.
 pub fn start(app: AppHandle, home: PathBuf) {
-    let db = home.join(".frugale-deck").join("deck.db");
+    let db = home.join(".frugale").join("deck").join("deck.db");
     thread::spawn(move || loop {
         let index = app.state::<Index>();
         while index.get("indexing") != false { thread::sleep(Duration::from_secs(5)); }
@@ -139,8 +139,8 @@ pub fn prune(home: &Path, days: u64, now: SystemTime) -> Vec<PathBuf> {
     forgotten
 }
 
-// Once a day: the marker is a file in ~/.frugale-deck whose mtime is the last run.
-fn marker(home: &Path) -> PathBuf { home.join(".frugale-deck").join("archive-pruned") }
+// Once a day: the marker is a file in ~/.frugale/deck whose mtime is the last run.
+fn marker(home: &Path) -> PathBuf { home.join(".frugale").join("deck").join("archive-pruned") }
 fn prune_due(last: Option<SystemTime>, now: SystemTime) -> bool { last.is_none_or(|last| idle_for(last, now) >= DAY) }
 
 // What the retention setting deletes: forever deletes nothing.
@@ -201,7 +201,7 @@ mod tests {
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(&file, "{\"a\":1}\n").unwrap();
         let copy_file = copy_path(&home, &file).unwrap();
-        assert_eq!(copy_file, home.join(".frugale-deck/archive/.claude/projects/p/00000000-0000-4000-8000-000000000001.jsonl.gz"));
+        assert_eq!(copy_file, home.join(".frugale/deck/archive/.claude/projects/p/00000000-0000-4000-8000-000000000001.jsonl.gz"));
         assert_eq!(original_path(&home, &copy_file).unwrap(), file);
         assert_eq!(copy_path(&home, Path::new("Z:\\elsewhere\\x.jsonl")), None);
         assert!(copy(&home, &file, IDLE).unwrap(), "first copy ignores IDLE");

@@ -1,5 +1,5 @@
 // Generated sidebar icons: an SVG sanitizer (the trust boundary between model output and the UI) and the saved library in
-// ~/.frugale-deck/icons (<sha256>.svg files plus index.json with the name each was generated for and when).
+// ~/.frugale/deck/icons (<sha256>.svg files plus index.json with the name each was generated for and when).
 
 use crate::accounts::{read_json, write_json, Accounts};
 use serde_json::{json, Value};
@@ -194,7 +194,7 @@ pub fn id_of(svg: &str) -> String {
 
 fn valid_id(id: &str) -> bool { id.len() == 64 && id.bytes().all(|byte| byte.is_ascii_hexdigit()) }
 
-pub fn dir(app: &AppHandle) -> PathBuf { app.state::<Mutex<Accounts>>().lock().unwrap().home.join(".frugale-deck").join("icons") }
+pub fn dir(app: &AppHandle) -> PathBuf { app.state::<Mutex<Accounts>>().lock().unwrap().home.join(".frugale").join("deck").join("icons") }
 
 fn now() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_secs()) }
 

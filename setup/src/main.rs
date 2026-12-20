@@ -625,7 +625,8 @@ async fn uninstall(app: AppHandle, deck: bool, claude: bool, groups: bool, setti
             }
         }
         if deck && claude { remove(&compat::deck_dir(&home).join("archive"), &mut errors); }
-        for name in compat::DECK_DIRS { let _ = std::fs::remove_dir(home.join(name)); }
+        for name in compat::DECK_DIRS { let _ = std::fs::remove_dir(compat::under(&home, name)); }
+        let _ = std::fs::remove_dir(home.join(".frugale"));
 
         step("done");
         Ok(json!({ "backup": saved, "errors": errors }))

@@ -46,20 +46,27 @@ pub fn is_server(name: &str) -> bool { name.starts_with("plugin:frugale:") || na
 // A tool name in a transcript: `mcp__plugin_frugale_accounts__delegate` or `mcp__plugin_frugal_accounts__delegate`.
 pub fn is_accounts_tool(name: &str) -> bool { name.starts_with("mcp__plugin_frugale_accounts__") || name.starts_with("mcp__plugin_frugal_accounts__") }
 
-pub const DATA_DIRS: [&str; 2] = [".frugale", ".frugal"];
+// The plugin's data and the Deck's data share one root, ~/.frugale. The old places come after the new one: ~/.frugal, and
+// ~/.frugal-deck then ~/.frugale-deck (the name the Deck's folder had for a while during the rename).
+pub const DATA_DIRS: [&str; 2] = [".frugale/plugin", ".frugal"];
+pub const DECK_DIRS: [&str; 3] = [".frugale/deck", ".frugal-deck", ".frugale-deck"];
 
-// Use the same plugin data directory for settings, accounts and jobs.
-pub fn data_dir(home: &Path) -> PathBuf {
-    let [new, old] = DATA_DIRS.map(|name| home.join(name));
-    if new.is_dir() { new } else { old }
+// `home` joined with a relative path written with '/', one part at a time so every separator is the platform's own.
+pub fn under(home: &Path, relative: &str) -> PathBuf { relative.split('/').fold(home.to_path_buf(), |path, part| path.join(part)) }
+
+// The plugin data directory for settings, accounts and jobs, relative to home: the old one only while it exists and the new one does not.
+pub fn data_dir_name(home: &Path) -> &'static str {
+    let [new, old] = DATA_DIRS;
+    if !under(home, new).is_dir() && under(home, old).is_dir() { old } else { new }
 }
 
-pub const DECK_DIRS: [&str; 2] = [".frugale-deck", ".frugal-deck"];
+pub fn data_dir(home: &Path) -> PathBuf { under(home, data_dir_name(home)) }
 
-// The Deck's data folder as the installer sees it: the old one only while it exists and the new one does not, until the Deck's first run moves it.
+// The Deck's data folder as the installer sees it: an old one only while it exists and the new one does not, until the Deck's first run moves it.
 pub fn deck_dir(home: &Path) -> PathBuf {
-    let [new, old] = DECK_DIRS.map(|name| home.join(name));
-    if old.is_dir() && !new.is_dir() { old } else { new }
+    let new = under(home, DECK_DIRS[0]);
+    if new.is_dir() { return new; }
+    DECK_DIRS[1..].iter().map(|name| under(home, name)).find(|dir| dir.is_dir()).unwrap_or(new)
 }
 
 pub const MODE_COMMAND: &str = "/frugale:frugale";
@@ -122,11 +129,14 @@ mod tests {
     fn deck_folder_prefers_the_new_name_when_it_exists() {
         let home = std::env::temp_dir().join(format!("frugale-compat-deck-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
+        let new = home.join(".frugale").join("deck");
+        assert_eq!(deck_dir(&home), new);
+        std::fs::create_dir_all(home.join(".frugale-deck")).unwrap();
         assert_eq!(deck_dir(&home), home.join(".frugale-deck"));
-        std::fs::create_dir_all(home.join(".frugal-deck")).unwrap();
+        std::fs::create_dir(home.join(".frugal-deck")).unwrap();
         assert_eq!(deck_dir(&home), home.join(".frugal-deck"));
-        std::fs::create_dir(home.join(".frugale-deck")).unwrap();
-        assert_eq!(deck_dir(&home), home.join(".frugale-deck"));
+        std::fs::create_dir_all(&new).unwrap();
+        assert_eq!(deck_dir(&home), new);
         let _ = std::fs::remove_dir_all(&home);
     }
 
@@ -135,11 +145,12 @@ mod tests {
         let home = std::env::temp_dir().join(format!("frugale-compat-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).unwrap();
-        assert_eq!(data_dir(&home), home.join(".frugal"));
+        let new = home.join(".frugale").join("plugin");
+        assert_eq!(data_dir(&home), new);
         std::fs::create_dir(home.join(".frugal")).unwrap();
-        assert_eq!(data_dir(&home), home.join(".frugal"));
-        std::fs::create_dir(home.join(".frugale")).unwrap();
-        assert_eq!(data_dir(&home), home.join(".frugale"));
+        assert_eq!((data_dir(&home), data_dir_name(&home)), (home.join(".frugal"), ".frugal"));
+        std::fs::create_dir_all(&new).unwrap();
+        assert_eq!((data_dir(&home), data_dir_name(&home)), (new, ".frugale/plugin"));
         let _ = std::fs::remove_dir_all(&home);
     }
 }

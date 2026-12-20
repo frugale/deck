@@ -360,7 +360,7 @@ pub fn mark_deck_session(id: &str) -> Result<()> {
 
 pub fn mark_deck_sessions(ids: &[String]) -> Result<()> {
     let home = PathBuf::from(std::env::var_os("USERPROFILE").ok_or_else(|| crate::i18n::t("error.no-user-folder", &[]))?);
-    let db = open_index(&home.join(".frugale-deck").join("deck.db").to_string_lossy())?;
+    let db = open_index(&home.join(".frugale").join("deck").join("deck.db").to_string_lossy())?;
     save_deck_sessions(&db, ids)
 }
 
@@ -906,12 +906,12 @@ fn single_line(text: &str, max: usize) -> String {
 
 pub fn open_read() -> Result<Connection> {
     let home = PathBuf::from(std::env::var_os("USERPROFILE").ok_or_else(|| crate::i18n::t("error.no-user-folder", &[]))?);
-    Ok(Connection::open_with_flags(home.join(".frugale-deck").join("deck.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?)
+    Ok(Connection::open_with_flags(home.join(".frugale").join("deck").join("deck.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?)
 }
 
 pub(crate) fn launch_paths(index: &Index, cwd: &Path, resume: Option<&str>) -> Result<(PathBuf, Option<PathBuf>)> {
     let home = std::env::var_os("USERPROFILE").map(PathBuf::from).ok_or_else(|| crate::i18n::t("error.no-user-folder", &[]))?;
-    let data = home.join(".frugale-deck");
+    let data = home.join(".frugale").join("deck");
     let db = open_read()?;
     let journal = data.join("moves.jsonl");
     if let Some(meta) = present(&journal)? {
@@ -2384,7 +2384,7 @@ fn index_loop(app: &AppHandle, jobs: mpsc::Sender<Msg>, inbox: mpsc::Receiver<Ms
     let home = PathBuf::from(std::env::var_os("USERPROFILE").ok_or_else(|| crate::i18n::t("error.no-user-folder", &[]))?);
     let roots: Vec<PathBuf> = crate::accounts::Accounts::new(home.clone(), home.join(".codex")).claude_accounts()
         .iter().map(|a| Path::new(a["configDir"].as_str().unwrap()).join("projects")).collect();
-    let data = home.join(".frugale-deck");
+    let data = home.join(".frugale").join("deck");
     fs::create_dir_all(&data)?;
     let file = data.join("deck.db").to_string_lossy().into_owned();
     let journal = data.join("moves.jsonl");

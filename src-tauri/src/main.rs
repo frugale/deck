@@ -44,7 +44,7 @@ use tauri::{webview::Color, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindo
 
 // The renderer's localStorage, mirrored by deck.js, so a reinstall or a cleared WebView2 folder gets it back.
 fn ui_file() -> Option<std::path::PathBuf> {
-    Some(std::path::PathBuf::from(std::env::var_os("USERPROFILE")?).join(".frugale-deck").join("ui.json"))
+    Some(std::path::PathBuf::from(std::env::var_os("USERPROFILE")?).join(".frugale").join("deck").join("ui.json"))
 }
 
 #[tauri::command]

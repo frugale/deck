@@ -66,7 +66,7 @@ fn valid_name(name: &str) -> bool {
     name.len() <= 64 && name.starts_with(|c: char| c.is_ascii_alphanumeric()) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-fn backup_file(home: &Path) -> PathBuf { home.join(".frugale-deck/mcp-backup.json") }
+fn backup_file(home: &Path) -> PathBuf { home.join(".frugale/deck/mcp-backup.json") }
 
 // A .claude.json's servers by place: "user" for the top level, and each project folder for its local ones.
 fn places(config: &Value) -> serde_json::Map<String, Value> {
@@ -104,7 +104,7 @@ fn sources(a: &Accounts) -> Vec<(String, Value, Option<serde_json::Map<String, V
     sources
 }
 
-// Every Claude account's user and local servers and the Deck's own go into ~/.frugale-deck/mcp-backup.json, full config included,
+// Every Claude account's user and local servers and the Deck's own go into ~/.frugale/deck/mcp-backup.json, full config included,
 // added or updated and never removed, so a server gone from its file can be put back. An unreadable file is skipped, so it never looks emptied.
 fn backup(home: &Path, sources: Vec<(String, Value, Option<serde_json::Map<String, Value>>)>) -> Vec<Value> {
     let file = backup_file(home);

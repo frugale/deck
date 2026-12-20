@@ -582,8 +582,8 @@ fn free_bytes(folder: &Path) -> Result<u64> {
     Err(t("error.no-user-folder"))
 }
 
-// A settings file of the Deck's own, in ~/.frugale-deck.
-pub(crate) fn deck_file(name: &str) -> Option<PathBuf> { Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join(".frugale-deck").join(name)) }
+// A settings file of the Deck's own, in ~/.frugale/deck.
+pub(crate) fn deck_file(name: &str) -> Option<PathBuf> { Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join(".frugale").join("deck").join(name)) }
 
 fn config_file() -> Option<PathBuf> { deck_file("recorder.json") }
 
