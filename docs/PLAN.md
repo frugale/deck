@@ -264,7 +264,7 @@ Claude Code deletes transcripts whose file has not changed in `cleanupPeriodDays
 
 - Installer and CI.
 - README with screenshots and terms notice: individual use, no credential brokering.
-- Public repository on GitHub, `frugal-hq/deck`, MIT license.
+- Public repository on GitHub, `Frugale/deck`, MIT license.
 - No code signing, SmartScreen will show a warning.
 - The installer must put the Deck, and so its elevated helper, where non-admins cannot write (Test 4). Until then an administrator chat runs code from a user-writable folder. The installer re-registers the administrator task at the installed path, and the uninstaller removes it.
 

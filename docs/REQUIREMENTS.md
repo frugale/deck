@@ -1,4 +1,4 @@
-# Frugal Deck 0.1.0 Requirements
+# Frugale Deck 0.1.0 Requirements
 
 ## Terminal and chat
 
@@ -31,7 +31,7 @@
 
 - Add multiple Claude accounts with official login, once per account.
 - Selector to switch the primary account, the session owner, without logging in again. If this required logging in again, the feature is discarded.
-- Automatic roles: the session's primary account is the primary one and other Claude accounts become Frugal secondaries. With accounts A and B: if A is primary, B is secondary; if B is primary, A is secondary.
+- Automatic roles: the session's primary account is the primary one and other Claude accounts become Frugale secondaries. With accounts A and B: if A is primary, B is secondary; if B is primary, A is secondary.
 - That behavior can be disabled in the client options.
 
 ## Limits and context
@@ -40,9 +40,9 @@
 - An additional button shows limits for all attached accounts.
 - Per-session context meter.
 
-## Handoff with Frugal
+## Handoff with Frugale
 
-- When Frugal emits a handoff because context grew, Deck automatically opens a new session in the same chat, loading that handoff.
+- When Frugale emits a handoff because context grew, Deck automatically opens a new session in the same chat, loading that handoff.
 
 ## Permissions
 

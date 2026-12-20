@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/deck-lockup-reverse.svg">
-    <img alt="Frugal Deck" src="docs/brand/deck-lockup.svg" width="320">
+    <img alt="Frugale Deck" src="docs/brand/deck-lockup.svg" width="320">
   </picture>
 </p>
 
@@ -12,9 +12,9 @@
   <img src="https://img.shields.io/badge/status-0.1.0%20in%20development-lightgrey" alt="Status: 0.1.0 in development">
 </p>
 
-Open-source desktop client for the official Claude Code CLI. It runs the real terminal and adds what the CLI lacks: session history, attachments, voice, several accounts, usage limits, and automatic handoff with [Frugal](https://github.com/frugal-hq/frugal).
+Open-source desktop client for the official Claude Code CLI. It runs the real terminal and adds what the CLI lacks: session history, attachments, voice, several accounts, usage limits, and automatic handoff with [Frugale](https://github.com/Frugale/frugale).
 
-![Frugal Deck: demo sessions grouped by folder, two chats side by side in split view, and the details of the focused chat with its tasks and failed delegates](docs/screenshots/main.png)
+![Frugale Deck: demo sessions grouped by folder, two chats side by side in split view, and the details of the focused chat with its tasks and failed delegates](docs/screenshots/main.png)
 
 ## How it fits together
 
@@ -22,14 +22,14 @@ One window runs as many Claude Code chats as you open, side by side, each in its
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/overview-dark.png">
-  <img src="docs/charts/overview-light.png" alt="Frugal Deck: every Claude Code chat you run, in one window. Tabs or a split view of up to four chats, each a real terminal, with sessions, accounts, plugins and projects around them. An illustration of the app shows a tab bar, a sidebar with workspaces and groups, two chats in split view with the focused one outlined in yellow, a Chat details panel for pane 1 (state, account, tasks, delegates), and a status bar with the account, context use and accent colors. Split view: up to 4 chats side by side, details follow the focus. Accounts: switch once and every open chat follows. Plugins and MCP: frugal and others, one sign-in for all. Projects: workspaces and groups with their folders." width="880">
+  <img src="docs/charts/overview-light.png" alt="Frugale Deck: every Claude Code chat you run, in one window. Tabs or a split view of up to four chats, each a real terminal, with sessions, accounts, plugins and projects around them. An illustration of the app shows a tab bar, a sidebar with workspaces and groups, two chats in split view with the focused one outlined in yellow, a Chat details panel for pane 1 (state, account, tasks, delegates), and a status bar with the account, context use and accent colors. Split view: up to 4 chats side by side, details follow the focus. Accounts: switch once and every open chat follows. Plugins and MCP: Frugale and others, one sign-in for all. Projects: workspaces and groups with their folders." width="880">
 </picture>
 
 ## Features
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/features-dark.png">
-  <img src="docs/charts/features-light.png" alt="What Frugal Deck does. Real terminal: official Claude Code, a tab per chat. Session history: search, resume and pin every session. Automatic handoffs: starts on its own from 150K tokens. Several accounts: switch every open chat at once. Voice and files: attach files, dictate locally. MCP and plugins: one MCP sign-in for all accounts." width="880">
+  <img src="docs/charts/features-light.png" alt="What Frugale Deck does. Real terminal: official Claude Code, a tab per chat. Session history: search, resume and pin every session. Automatic handoffs: starts on its own from 150K tokens. Several accounts: switch every open chat at once. Voice and files: attach files, dictate locally. MCP and plugins: one MCP sign-in for all accounts." width="880">
 </picture>
 
 The tiles are the short version. In full:
@@ -40,14 +40,14 @@ The tiles are the short version. In full:
 | Sessions and history | Index of every local session with search by title and message, optional AI search, resume, pins, spaces and tags, grouping by folder or topic, archive that never deletes, and the last 7, 30 or 90 days (or all) loaded in the sidebar |
 | Chat history view | Earlier sessions of a chat show above the terminal as a chat with markdown, plus tasks and commands as system rows |
 | Handoffs | Offered at the end of a turn and again after a restart. Starts on its own from 150K tokens of context after a delay you set, with an optional note box. Opens in the same tab with session history, replaces the old tab, or opens a new tab |
-| Accounts and limits | Several Claude accounts switched for every open chat at once, usage limits per account, and delegate accounts for Frugal: Claude, Codex, Grok, Antigravity, API keys, and OpenCode with a multi-model picker |
+| Accounts and limits | Several Claude accounts switched for every open chat at once, usage limits per account, and delegate accounts for Frugale: Claude, Codex, Grok, Antigravity, API keys, and OpenCode with a multi-model picker |
 | Voice and attachments | Attach files and folders to the prompt. Dictate with a local whisper.cpp model or Anthropic's voice mode. Optional screen recorder that sends key frames and speech to a chat |
-| MCP and plugins | MCP servers per folder, workspace, group, or all chats, with one sign-in shared by your accounts. Plugins and the Frugal plugin managed in Deck |
+| MCP and plugins | MCP servers per folder, workspace, group, or all chats, with one sign-in shared by your accounts. Plugins and the Frugale plugin managed in Deck |
 | Settings and languages | Permissions, accent color, performance limits for what chats start, privacy, debug log. 18 locale files covering 14 languages, picked from your system language |
 | Chat details | A side panel per chat with its state, account, model, context and tokens, plus its tasks, delegates, commands and monitors. Failed items show why they failed |
 | Summaries | Optional, with a small model: long titles shortened to one line, failure reasons and results cut to the cause, and a one-line description per task or command. Cached, with the original one click away |
 | Notifications | A stack in a corner of the window for summary progress, chats that finished or wait for you, failures and updates. Settings > Notifications sets the corner, how long they stay, how many show at once and which kinds appear |
-| Installer and updates | Styled setup and uninstaller. Settings > Updates shows Deck and the Frugal plugin with when they were last checked. Updates come from GitHub releases; on the computer that builds Deck, each new local build shows up too |
+| Installer and updates | Styled setup and uninstaller. Settings > Updates shows Deck and the Frugale plugin with when they were last checked. Updates come from GitHub releases; on the computer that builds Deck, each new local build shows up too |
 
 ## Screenshots
 
@@ -84,22 +84,23 @@ Releases do not carry a downloadable installer yet, so build it from source (bel
 
 ## Install
 
-Build `frugal-deck-setup.exe` (see [Build from source](#build-from-source)); it is written to `setup/target/release/`. It is one window in Deck's own design around the NSIS installer, which runs silently inside it. The setup:
+Build `frugale-deck-setup.exe` (see [Build from source](#build-from-source)); it is written to `setup/target/release/`. It is one window in Deck's own design around the NSIS installer, which runs silently inside it. The setup:
 
 - installs for the current user (no administrator rights) or for all users (Program Files, Windows asks for permission), in the folder you choose
 - can show your existing Claude Code and Claude Desktop sessions in Deck without moving them, and offers an import and clean step for plugins, MCP servers, and old sessions, with a backup first
-- can install OpenCode so Frugal can delegate light tasks to free models
-- opens Deck when it finishes, and updates an existing install in place
+- can install OpenCode so Frugale can delegate light tasks to free models
+- opens Deck when it finishes, and updates an existing install in place. An install under the old name, Frugal Deck, is replaced: its shortcuts, uninstall entry and program folder go, its data does not
+- on the first start, Deck renames its data folders (`~/.frugal-deck`, `~/Frugal Deck`, the plugin data and store) to the new names and records what it did in `~/.frugale-deck/migration.log`
 - doubles as the uninstaller, with choices for what to keep and an optional backup zip
 
-Deck then checks GitHub releases of `frugal-hq/deck` for newer versions. Releases are not signed.
+Deck then checks GitHub releases of `Frugale/deck` for newer versions. Releases are not signed.
 
 ## Requirements
 
 - Windows 10 or 11, 64-bit
 - [Claude Code](https://docs.claude.com/en/docs/claude-code) installed. Deck wraps it and does not bundle it
 - WebView2 runtime (the installer downloads it if missing)
-- Optional: Node.js and npm for OpenCode, Python for Frugal's delegation, a Frugal plugin install for handoffs
+- Optional: Node.js and npm for OpenCode, Python for Frugale's delegation, a Frugale plugin install for handoffs
 
 ## Build from source
 
@@ -112,7 +113,7 @@ npm install
 cd src-tauri
 cargo tauri build --bundles nsis
 
-# 2. The setup that embeds that installer (frugal-deck-setup.exe)
+# 2. The setup that embeds that installer (frugale-deck-setup.exe)
 cd ../setup
 cargo build --release
 
@@ -128,7 +129,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 |---|---|
 | `src/renderer/` | Window UI: `app.js`, styles, markdown, i18n, and `locales/` |
 | `src-tauri/` | Rust backend (PTY, index, accounts, MCP, handoff, voice, recorder, updates) and the NSIS installer files |
-| `setup/` | Rust source and UI of `frugal-deck-setup.exe` |
+| `setup/` | Rust source and UI of `frugale-deck-setup.exe` |
 | `test/` | Node checks for the renderer (`*.check.mjs`) |
 | `docs/` | Requirements, plan, decisions, research, brand marks, charts, screenshots |
 | `assets/` | App icon |
@@ -145,4 +146,4 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 ## License
 
-MIT. See [LICENSE](https://github.com/frugal-hq/deck/blob/main/LICENSE).
+MIT. See [LICENSE](https://github.com/Frugale/deck/blob/main/LICENSE).

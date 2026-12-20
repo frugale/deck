@@ -6,7 +6,7 @@ Everything in this repository is in English: code, comments, UI text, docs, asse
 
 ## Versions
 
-Frugal Deck uses `MAJOR.MINOR.PATCH`, set in `package.json` and `package-lock.json`.
+Frugale Deck uses `MAJOR.MINOR.PATCH`, set in `package.json` and `package-lock.json`.
 
 - **MAJOR**: breaks compatibility or changes almost everything.
 - **MINOR**: large changes: several features, one sizeable feature, or a large fix that adds behavior.
@@ -36,5 +36,7 @@ chore: bump version to <version>
 [`release.yml`](.github/workflows/release.yml) runs on every push to `main`. If the checks in `test/` pass, it republishes `v<version>` with the version in `package.json`.
 
 The release commit range starts with `chore: bump version to <version>`, so that message must match exactly. A version with a hyphen, such as `0.2.0-beta.1`, is published as a prerelease.
+
+The release also carries the NSIS installer, `Frugale Deck_<version>_x64-setup.exe`: both updaters take the asset that ends with `_x64-setup.exe`. A Deck still called Frugal Deck only reads `frugal-hq/deck`, so set the repository variable `LEGACY_RELEASE_REPO` (`frugal-hq/deck`, a repository with one commit) and the secret `LEGACY_RELEASE_TOKEN` to publish each release there too; without them an old install sees the release but cannot download it.
 
 Before pushing a release, run `node scripts/release-notes.mjs` to generate notes with Claude locally. Review and edit `docs/releases/<version>.md`, then commit it as `docs: release notes for <version>`. Without that file, the release lists the commits.
