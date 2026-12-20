@@ -2911,5 +2911,21 @@
   "move.result.transcripts.one": "{count} transcript herschreven.",
   "move.result.transcripts.other": "{count} transcripten herschreven.",
   "move.result.reopened.one": "{count} chat opnieuw geopend.",
-  "move.result.reopened.other": "{count} chats opnieuw geopend."
+  "move.result.reopened.other": "{count} chats opnieuw geopend.",
+  "handoff.saving": "Deze chat wordt in de geschiedenis opgeslagen…",
+  "handoff.saved": "In de geschiedenis opgeslagen",
+  "handoff.snapshot.label": "Afgeronde chat",
+  "handoff.waiting.title": "Overdracht wacht",
+  "handoff.wait.one": "Wachten tot {count} taak klaar is voor de overdracht",
+  "handoff.wait.other": "Wachten tot {count} taken klaar zijn voor de overdracht",
+  "handoff.pending.tasks": "Taken die nog lopen",
+  "settings.handoff.history.label": "Terminalgeschiedenis",
+  "settings.handoff.history.tip": "Wat de afgeronde chat boven de nieuwe toont",
+  "settings.handoff.history.hint": "Geldt als een overdracht in hetzelfde tabblad doorgaat.",
+  "settings.handoff.history.current": "Huidig",
+  "settings.handoff.history.current.hint": "De terminal zoals de chat hem achterliet.",
+  "settings.handoff.history.compact": "Compact",
+  "settings.handoff.history.compact.hint": "De opgeslagen berichten, één blok per beurt.",
+  "settings.frugal.item.handoff_wait_tasks.label": "Wachten op lopende taken voor de overdracht",
+  "settings.frugal.item.handoff_wait_tasks.help": "Houdt de overdrachtsmelding vast zolang deze chat lopende gedelegeerde taken heeft."
 }

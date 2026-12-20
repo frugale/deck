@@ -2913,5 +2913,21 @@
   "move.result.transcripts.one": "{count} transcripción reescrita.",
   "move.result.transcripts.other": "{count} transcripciones reescritas.",
   "move.result.reopened.one": "{count} chat reabierto.",
-  "move.result.reopened.other": "{count} chats reabiertos."
+  "move.result.reopened.other": "{count} chats reabiertos.",
+  "handoff.saving": "Guardando este chat en el historial…",
+  "handoff.saved": "Guardado en el historial",
+  "handoff.snapshot.label": "Chat terminado",
+  "handoff.waiting.title": "Handoff en espera",
+  "handoff.wait.one": "Esperando a que termine {count} tarea antes del handoff",
+  "handoff.wait.other": "Esperando a que terminen {count} tareas antes del handoff",
+  "handoff.pending.tasks": "Tareas aún en curso",
+  "settings.handoff.history.label": "Historial del terminal",
+  "settings.handoff.history.tip": "Lo que muestra el chat terminado sobre el nuevo",
+  "settings.handoff.history.hint": "Se aplica cuando un handoff sigue en la misma pestaña.",
+  "settings.handoff.history.current": "Actual",
+  "settings.handoff.history.current.hint": "El terminal tal como lo dejó el chat.",
+  "settings.handoff.history.compact": "Compacto",
+  "settings.handoff.history.compact.hint": "Los mensajes guardados, un bloque por turno.",
+  "settings.frugal.item.handoff_wait_tasks.label": "Esperar las tareas en curso antes del handoff",
+  "settings.frugal.item.handoff_wait_tasks.help": "Retiene el aviso de handoff mientras este chat tiene tareas delegadas en curso."
 }

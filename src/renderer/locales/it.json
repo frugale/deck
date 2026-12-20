@@ -2913,5 +2913,21 @@
   "move.result.transcripts.one": "{count} trascrizione riscritta.",
   "move.result.transcripts.other": "{count} trascrizioni riscritte.",
   "move.result.reopened.one": "{count} chat riaperta.",
-  "move.result.reopened.other": "{count} chat riaperte."
+  "move.result.reopened.other": "{count} chat riaperte.",
+  "handoff.saving": "Salvataggio di questa chat nella cronologia…",
+  "handoff.saved": "Salvata nella cronologia",
+  "handoff.snapshot.label": "Chat terminata",
+  "handoff.waiting.title": "Passaggio in attesa",
+  "handoff.wait.one": "In attesa che {count} attività finisca prima del passaggio",
+  "handoff.wait.other": "In attesa che {count} attività finiscano prima del passaggio",
+  "handoff.pending.tasks": "Attività ancora in corso",
+  "settings.handoff.history.label": "Cronologia del terminale",
+  "settings.handoff.history.tip": "Cosa mostra la chat terminata sopra la nuova",
+  "settings.handoff.history.hint": "Vale quando un passaggio continua nella stessa scheda.",
+  "settings.handoff.history.current": "Attuale",
+  "settings.handoff.history.current.hint": "Il terminale come lo ha lasciato la chat.",
+  "settings.handoff.history.compact": "Compatta",
+  "settings.handoff.history.compact.hint": "I messaggi salvati, un blocco per turno.",
+  "settings.frugal.item.handoff_wait_tasks.label": "Attendi le attività in corso prima del passaggio",
+  "settings.frugal.item.handoff_wait_tasks.help": "Trattiene l’avviso di passaggio finché questa chat ha attività delegate in corso."
 }

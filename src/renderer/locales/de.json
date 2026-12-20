@@ -2911,5 +2911,21 @@
   "move.result.transcripts.one": "{count} Transkript umgeschrieben.",
   "move.result.transcripts.other": "{count} Transkripte umgeschrieben.",
   "move.result.reopened.one": "{count} Chat wieder geöffnet.",
-  "move.result.reopened.other": "{count} Chats wieder geöffnet."
+  "move.result.reopened.other": "{count} Chats wieder geöffnet.",
+  "handoff.saving": "Chat wird im Verlauf gespeichert…",
+  "handoff.saved": "Im Verlauf gespeichert",
+  "handoff.snapshot.label": "Beendeter Chat",
+  "handoff.waiting.title": "Übergabe wartet",
+  "handoff.wait.one": "Warten auf {count} Aufgabe, bevor die Übergabe startet",
+  "handoff.wait.other": "Warten auf {count} Aufgaben, bevor die Übergabe startet",
+  "handoff.pending.tasks": "Noch laufende Aufgaben",
+  "settings.handoff.history.label": "Terminalverlauf",
+  "settings.handoff.history.tip": "Was der beendete Chat über dem neuen zeigt",
+  "settings.handoff.history.hint": "Gilt, wenn eine Übergabe im selben Tab weiterläuft.",
+  "settings.handoff.history.current": "Aktuell",
+  "settings.handoff.history.current.hint": "Das Terminal, wie der Chat es hinterlassen hat.",
+  "settings.handoff.history.compact": "Kompakt",
+  "settings.handoff.history.compact.hint": "Die gespeicherten Nachrichten, ein Block pro Runde.",
+  "settings.frugal.item.handoff_wait_tasks.label": "Vor der Übergabe auf laufende Aufgaben warten",
+  "settings.frugal.item.handoff_wait_tasks.help": "Hält den Übergabe-Hinweis zurück, solange dieser Chat laufende delegierte Aufgaben hat."
 }

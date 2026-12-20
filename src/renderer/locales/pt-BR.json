@@ -2913,5 +2913,21 @@
   "move.result.transcripts.one": "{count} transcrição reescrita.",
   "move.result.transcripts.other": "{count} transcrições reescritas.",
   "move.result.reopened.one": "{count} chat reaberto.",
-  "move.result.reopened.other": "{count} chats reabertos."
+  "move.result.reopened.other": "{count} chats reabertos.",
+  "handoff.saving": "Salvando este chat no histórico…",
+  "handoff.saved": "Salvo no histórico",
+  "handoff.snapshot.label": "Chat encerrado",
+  "handoff.waiting.title": "Handoff em espera",
+  "handoff.wait.one": "Aguardando {count} tarefa terminar antes do handoff",
+  "handoff.wait.other": "Aguardando {count} tarefas terminarem antes do handoff",
+  "handoff.pending.tasks": "Tarefas ainda em andamento",
+  "settings.handoff.history.label": "Histórico do terminal",
+  "settings.handoff.history.tip": "O que o chat encerrado mostra acima do novo",
+  "settings.handoff.history.hint": "Vale quando um handoff continua na mesma aba.",
+  "settings.handoff.history.current": "Atual",
+  "settings.handoff.history.current.hint": "O terminal como o chat o deixou.",
+  "settings.handoff.history.compact": "Compacto",
+  "settings.handoff.history.compact.hint": "As mensagens salvas, um bloco por turno.",
+  "settings.frugal.item.handoff_wait_tasks.label": "Esperar as tarefas em andamento antes do handoff",
+  "settings.frugal.item.handoff_wait_tasks.help": "Retém o aviso de handoff enquanto este chat tiver tarefas delegadas em andamento."
 }

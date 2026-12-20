@@ -2841,5 +2841,20 @@
   "move.error.undo-apps": "このフォルダは {apps} が使用中です。閉じてから再試行してください。",
   "move.result.apps.other": "{count} 個のアプリを更新しました。",
   "move.result.transcripts.other": "{count} 件のトランスクリプトを書き換えました。",
-  "move.result.reopened.other": "{count} 件のチャットを開き直しました。"
+  "move.result.reopened.other": "{count} 件のチャットを開き直しました。",
+  "handoff.saving": "このチャットを履歴に保存しています…",
+  "handoff.saved": "履歴に保存しました",
+  "handoff.snapshot.label": "終了したチャット",
+  "handoff.waiting.title": "ハンドオフ待機中",
+  "handoff.wait.other": "ハンドオフの前に {count} 件のタスクの完了を待っています",
+  "handoff.pending.tasks": "実行中のタスク",
+  "settings.handoff.history.label": "ターミナル履歴",
+  "settings.handoff.history.tip": "終了したチャットを新しいチャットの上にどう表示するか",
+  "settings.handoff.history.hint": "ハンドオフを同じタブで続けるときに適用されます。",
+  "settings.handoff.history.current": "現在",
+  "settings.handoff.history.current.hint": "チャットが終わったときのままのターミナル。",
+  "settings.handoff.history.compact": "コンパクト",
+  "settings.handoff.history.compact.hint": "保存したメッセージを、1 ターンにつき 1 ブロックで表示します。",
+  "settings.frugal.item.handoff_wait_tasks.label": "ハンドオフの前に実行中のタスクを待つ",
+  "settings.frugal.item.handoff_wait_tasks.help": "このチャットに実行中の委任タスクがある間、ハンドオフの通知を保留します。"
 }

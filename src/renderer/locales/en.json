@@ -2911,5 +2911,21 @@
   "move.result.transcripts.one": "{count} transcript rewritten.",
   "move.result.transcripts.other": "{count} transcripts rewritten.",
   "move.result.reopened.one": "{count} chat reopened.",
-  "move.result.reopened.other": "{count} chats reopened."
+  "move.result.reopened.other": "{count} chats reopened.",
+  "handoff.saving": "Saving this chat to history…",
+  "handoff.saved": "Saved to history",
+  "handoff.snapshot.label": "Finished chat",
+  "handoff.waiting.title": "Handoff waiting",
+  "handoff.wait.one": "Waiting for {count} task to finish before handoff",
+  "handoff.wait.other": "Waiting for {count} tasks to finish before handoff",
+  "handoff.pending.tasks": "Tasks still running",
+  "settings.handoff.history.label": "Terminal history",
+  "settings.handoff.history.tip": "What the finished chat shows above the new one",
+  "settings.handoff.history.hint": "Applies when a handoff continues in the same tab.",
+  "settings.handoff.history.current": "Current",
+  "settings.handoff.history.current.hint": "The terminal as the chat left it.",
+  "settings.handoff.history.compact": "Compact",
+  "settings.handoff.history.compact.hint": "The saved messages, one block per turn.",
+  "settings.frugal.item.handoff_wait_tasks.label": "Wait for running tasks before handoff",
+  "settings.frugal.item.handoff_wait_tasks.help": "Holds the handoff notice while this chat has running delegate tasks."
 }

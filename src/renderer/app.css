@@ -1511,6 +1511,20 @@ body { transition: opacity var(--dur-short) var(--ease-out); }
 .editor textarea { min-height: 4.5rem; max-height: 40vh; field-sizing: content; resize: none; padding: var(--space-xs) var(--space-sm); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-paper-3); box-shadow: var(--shadow-inset); color: var(--color-ink); }
 .editor textarea:focus { border-color: var(--color-focus); box-shadow: var(--shadow-ring); outline: none; }
 .editor.is-drop, .handoff.is-drop { outline: 2px dashed var(--color-muted); outline-offset: -2px; }
+/* A due handoff that waits for the chat's running tasks: only the title and the wait show. */
+.handoff.is-waiting > :not(.handoff__head, .handoff__wait) { display: none; }
+.handoff__wait { display: grid; gap: var(--space-xs); }
+.handoff__wait[hidden], .handoff__tasks[hidden] { display: none; }
+.handoff__line { display: flex; align-items: center; gap: var(--space-xs); margin: 0; color: var(--color-ink-2); }
+.handoff__tasks { display: flex; flex-wrap: wrap; gap: var(--space-2xs); margin: 0; padding: 0; list-style: none; }
+/* Same-tab handoff: a sweep crosses the finished chat while an inline status says it is being saved to history; the Current view keeps its terminal text. */
+.hand-sweep { position: absolute; inset: auto 0 0; height: calc(100cqh - var(--foot-h)); opacity: 0; pointer-events: none; background: linear-gradient(100deg, transparent 35%, color-mix(in oklab, var(--color-ink) 16%, transparent) 50%, transparent 65%); background-size: 300% 100%; background-position: 100% 0; }
+@media (prefers-reduced-motion: no-preference) { .hand-sweep { animation: hand-sweep calc(var(--dur-sweep) * 1.25) var(--ease-in-out) 1 both; } }
+@keyframes hand-sweep { from { opacity: 1; background-position: 100% 0; } to { opacity: 1; background-position: 0 0; } }
+.hand-status { position: absolute; inset-inline: 0; inset-block-end: calc(var(--foot-h) + var(--space-md)); z-index: var(--z-dropdown); display: flex; align-items: center; justify-content: center; gap: var(--space-xs); width: fit-content; margin-inline: auto; padding: var(--space-xs) var(--space-md); border-radius: var(--radius-pill); background: var(--color-control-2); box-shadow: var(--shadow-float); color: var(--color-ink-2); font-size: var(--text-xs); transition: opacity var(--dur-short) var(--ease-out), translate var(--dur-short) var(--ease-out); }
+@starting-style { .hand-status { opacity: 0; translate: 0 var(--nudge); } }
+.earlier__snap { min-width: 0; }
+.earlier__snap > pre { margin: 0; padding: var(--space-sm) var(--space-md); border-radius: var(--radius-card); background: var(--color-paper-3); box-shadow: var(--shadow-inset); color: var(--color-ink-2); font: var(--text-xs) / 1.5 var(--font-outlier); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .editor__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); color: var(--color-muted); font-size: var(--text-xs); }
 .editor__files { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; }
 .editor__end { display: flex; align-items: center; gap: var(--space-xs); margin-inline-start: auto; }

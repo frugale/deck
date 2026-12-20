@@ -4980,14 +4980,15 @@ syncInfoPanel();
 
 // The earlier sessions of a chat that took over its tab: a read-only panel above the terminal, the newest one first.
 // Older ones load as the top of the panel comes into view. Text goes in as textContent, never as markup.
-function showEarlier(chat) {
+function showEarlier(chat, snapshot = '') {
   const panel = node('section', 'earlier');
   panel.setAttribute('aria-label', t('earlier.label'));
   const top = node('div', 'earlier__top');
   // The observer watches this, not the status row: a hidden element never intersects, so older sessions would stop loading.
   const sentinel = node('div', 'earlier__sentinel');
   // Older sessions go in after the status row, so this marker stays at the bottom, right above the terminal.
-  panel.append(sentinel, top, node('div', 'earlier__now', t('earlier.now')));
+  const now = node('div', 'earlier__now', t('earlier.now'));
+  panel.append(sentinel, top, now);
   chat.shell.prepend(panel);
   const earlier = { panel, top, sentinel, next: chat.chain.length - 1, loading: false };
   // Within a screen of the top, the next older session loads; observing again after each load asks again while it is still near.
@@ -4997,7 +4998,57 @@ function showEarlier(chat) {
   chat.earlier = earlier;
   followTerminal(chat);
   wireCite(chat, panel);
+  // The Current view shows the finished chat's own terminal in place of its saved transcript, so loading starts one session earlier.
+  if (snapshot) {
+    const finished = node('section', 'earlier__snap');
+    finished.setAttribute('aria-label', t('handoff.snapshot.label'));
+    finished.append(node('pre', '', snapshot));
+    now.before(finished);
+    earlier.next -= 1;
+  }
   loadEarlier(chat);
+}
+
+// The terminal's text as the chat left it, without the cursor: wrapped lines joined again, blank lines at the end dropped.
+function terminalSnapshot(chat) {
+  const buffer = chat.term.buffer.active;
+  const lines = [];
+  for (let row = 0; row < buffer.length; row++) {
+    const line = buffer.getLine(row);
+    if (!line) continue;
+    const text = line.translateToString(!buffer.getLine(row + 1)?.isWrapped);
+    if (line.isWrapped && lines.length) lines[lines.length - 1] += text;
+    else lines.push(text);
+  }
+  while (lines.length && !lines.at(-1).trim()) lines.pop();
+  return lines.join('\n');
+}
+
+// Same-tab handoff, first beat: a sweep crosses the finished chat while an inline status says it is being saved to history.
+async function convertToHistory(chat) {
+  if (chat.handoff) chat.handoff.converting = true;
+  drawHandoff();
+  if (chat.root.hidden || !motionAllowed()) return;
+  const sweep = node('div', 'hand-sweep');
+  sweep.setAttribute('aria-hidden', 'true');
+  const status = node('div', 'hand-status');
+  status.setAttribute('role', 'status');
+  status.append(node('span', 'spinner'), node('span', '', t('handoff.saving')));
+  $('term-area').append(sweep, status);
+  await pause((parseFloat(token('--dur-sweep')) || 0) * 1.25);
+  status.replaceChildren(icon('check'), node('span', '', t('handoff.saved')));
+  await pause(parseFloat(token('--dur-once')) || 0);
+  sweep.remove();
+  status.remove();
+}
+
+// A handoff that opens a new tab: the tab grows in beside the old one.
+function enterTab(chat) {
+  const tab = chat.tab;
+  if (!tab || !motionAllowed()) return;
+  const nudge = parseFloat(token('--nudge')) || 4;
+  tab.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
+  tab.animate([{ opacity: 0, scale: 0.85, translate: `${-3 * nudge}px 0` }, { opacity: 1, scale: 1, translate: '0 0' }], { duration: parseFloat(token('--dur-tree')) || 0, easing: token('--ease-out') });
 }
 
 function updateHistory(chat, chain) {
@@ -6731,6 +6782,10 @@ const termOptions = () => ({
 // detach: a handoff that leaves the chain's own rules behind, recorded as a rules root once indexed so its rules chain starts fresh; its parent link stays.
 // tab: the tab element a handoff reuses, so no second tab appears.
 async function openChat({ id, cwd, name, resume, group, space, handoff, chain, linkFrom, detach, showHistory = true, tab }) {
+  // A handoff in the same tab turns the finished chat into history first: a sweep and an inline status, then the view chosen in Settings.
+  const finished = handoff && showHistory && tab ? chats.get(handoff.from) : null;
+  const snapshot = finished && handoffHistory() === 'current' ? terminalSnapshot(finished) : '';
+  if (finished) await convertToHistory(finished);
   const el = document.createElement('div');
   el.className = 'term';
   const shell = showHistory && chain?.length ? node('div', 'chat-scroll') : null;
@@ -6749,8 +6804,13 @@ async function openChat({ id, cwd, name, resume, group, space, handoff, chain, l
     tab.chat = chat;
     tab.querySelector('.tab__open').firstElementChild.replaceWith(tabStatusIcon(null));
   }
-  if (shell) showEarlier(chat);
+  if (shell) showEarlier(chat, snapshot);
   activate(id);
+  // The new terminal opens below the history, sliding down into place.
+  if (finished && motionAllowed()) {
+    const nudge = parseFloat(token('--nudge')) || 4;
+    el.animate([{ opacity: 0, translate: `0 ${-12 * nudge}px` }, { opacity: 1, translate: '0 0' }], { duration: parseFloat(token('--dur-tree')) || 0, easing: token('--ease-out') });
+  }
   chat.cols = term.cols;
   chat.rows = term.rows;
   term.onData((data) => {
@@ -6782,6 +6842,7 @@ async function openChat({ id, cwd, name, resume, group, space, handoff, chain, l
   // A handoff block starts Frugale mode in the new chat.
   chat.frugal = Boolean(handoff) || result.frugal === true;
   render();
+  if (handoff && !tab && !result.error) enterTab(chat);
   const pending = resume && !result.error && pendingHandoffs()[id];
   if (pending) {
     deck.debugLog('handoff', `${id}: pending handoff offered again`);
@@ -6801,6 +6862,11 @@ const handoffNotes = () => localStorage.getItem('handoffNote') !== 'false';
 // Where a handoff's new chat goes: the old chat's tab with its earlier sessions above it, the old tab's place, or a tab of its own.
 const HANDOFF_MODES = ['same', 'replace', 'new'];
 const handoffMode = () => HANDOFF_MODES.find((mode) => mode === localStorage.getItem('handoffMode')) ?? 'same';
+// What the finished chat shows above the new terminal in the same tab: its terminal as it was, or the saved transcript.
+const HANDOFF_HISTORY = ['current', 'compact'];
+const handoffHistory = () => HANDOFF_HISTORY.find((view) => view === localStorage.getItem('handoffHistory')) ?? 'current';
+const motionAllowed = () => !matchMedia('(prefers-reduced-motion: reduce)').matches;
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // A handoff not yet answered outlives a Deck restart: its chat offers it again when it resumes.
 const pendingHandoffs = () => {
   try { return JSON.parse(localStorage.getItem('pendingHandoffs') || '{}'); } catch { return {}; }
@@ -6844,9 +6910,15 @@ function pauseCountdown() {
 }
 
 function drawHandoff() {
-  const handoff = chats.get(activeId)?.handoff;
-  $('handoff').hidden = !handoff;
+  const chat = chats.get(activeId);
+  const handoff = chat?.handoff?.converting ? null : chat?.handoff;
+  // A due handoff whose chat still has running tasks: the plugin holds the notice, so only the wait shows.
+  const wait = !chat?.handoff && chat?.handoffWait ? chat.handoffWait : null;
+  $('handoff').hidden = !handoff && !wait;
+  $('handoff').classList.toggle('is-waiting', Boolean(wait));
+  drawHandoffWait(wait);
   if (!handoff) return;
+  $('handoff-title').textContent = t('handoff.title');
   const text = $('handoff-text');
   if (document.activeElement !== text) text.value = handoff.prompt;
   const note = $('handoff-note');
@@ -6869,6 +6941,37 @@ function drawHandoff() {
 }
 
 // The chat's own rules, when it has any, can go with the new chat or stay behind; the box asks, on by default.
+function drawHandoffWait(wait) {
+  $('handoff-wait').hidden = !wait;
+  if (!wait) return;
+  $('handoff-title').textContent = t('handoff.waiting.title');
+  $('handoff-status').textContent = '';
+  $('handoff-wait-text').textContent = tp('handoff.wait', wait.waiting);
+  const ids = $('handoff-wait-tasks');
+  ids.hidden = !wait.tasks.length;
+  ids.replaceChildren(...wait.tasks.map((id) => node('li', 'chip', id)));
+}
+
+// The plugin writes ~/.frugale/plugin/handoff/<chat>.json while a handoff waits for running tasks, and deletes it when the notice goes out.
+let handoffWaitSignature = '';
+async function pollHandoffWaiting() {
+  if (document.hidden || !chats.size || !deck.handoffWaiting) return;
+  let waiting;
+  try {
+    waiting = await deck.handoffWaiting();
+  } catch {
+    return;
+  }
+  if (!Array.isArray(waiting)) return;
+  const signature = JSON.stringify(waiting);
+  if (signature === handoffWaitSignature) return;
+  handoffWaitSignature = signature;
+  const bySession = new Map(waiting.map((entry) => [entry.session, entry]));
+  for (const chat of chats.values()) chat.handoffWait = bySession.get(chat.id) ?? null;
+  drawHandoff();
+}
+setInterval(pollHandoffWaiting, 3000);
+
 async function loadHandoffRules(chat, handoff) {
   try {
     const place = chatPlace(chat);
@@ -6941,7 +7044,10 @@ async function continueHandoff(chat) {
     if (next) refreshHistories(currentIndex, [next]);
   }
   else {
-    if (chat.handoff) chat.handoff.starting = false;
+    if (chat.handoff) {
+      chat.handoff.starting = false;
+      chat.handoff.converting = false;
+    }
     if (tab) {
       tab.chat = chat;
       tab.querySelector('.tab__open').firstElementChild.replaceWith(tabStatusIcon(chat.status));
@@ -6970,6 +7076,7 @@ function offerHandoff(id, { prompt, tokens }) {
     return;
   }
   savePendingHandoff(id, { prompt, tokens });
+  chat.handoffWait = null; // The notice went out: nothing is held back any more.
   if (chat.handoff) stopCountdown(chat);
   const delay = handoffDelay();
   const auto = handoffAuto() && tokens >= HANDOFF_AUTO_TOKENS;
@@ -12668,6 +12775,7 @@ async function openSettings(section = localStorage.getItem('settingsSection')) {
   $('settings-clipboard').checked = allowsClipboard();
   $('settings-details-refresh').value = detailsRefresh();
   $('settings-handoff-mode').value = handoffMode();
+  $('settings-handoff-history').value = handoffHistory();
   $('settings-handoff-auto').checked = handoffAuto();
   $('settings-handoff-delay').value = handoffDelay();
   syncHandoffDelay();
@@ -13106,6 +13214,7 @@ $('settings-sidebar-days').onchange = (event) => {
   loadSidebar();
 };
 $('settings-handoff-mode').onchange = (event) => localStorage.setItem('handoffMode', event.target.value);
+$('settings-handoff-history').onchange = (event) => localStorage.setItem('handoffHistory', event.target.value);
 
 // Frugale plugin settings. Each one sits in its own Settings section with a Frugale tag, and one cached list feeds every row.
 const API_KEYS_BACKUP = 'api_keys_backup';
@@ -13116,6 +13225,7 @@ const FRUGAL_STYLES = ['ask', 'always', 'never'];
 const FRUGAL_ROWS = [
   { key: 'projects.root', type: 'path', panel: 'new' },
   { key: 'handoff.tokens', type: 'number', panel: 'handoff', min: 50000, step: 50000 },
+  { key: 'handoff_wait_tasks', type: 'bool', panel: 'handoff' },
   { key: 'commits.style', type: 'choice', panel: 'frugal', options: FRUGAL_STYLES },
   { key: 'humanizer', type: 'choice', panel: 'frugal', options: FRUGAL_STYLES },
   { key: 'ui.engine', type: 'choice', panel: 'frugal', options: ['frugale', 'taste', 'both'] },

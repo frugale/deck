@@ -2841,5 +2841,20 @@
   "move.error.undo-apps": "{apps} 正在使用此文件夹。请关闭后重试。",
   "move.result.apps.other": "已更新 {count} 个应用。",
   "move.result.transcripts.other": "已重写 {count} 条会话记录。",
-  "move.result.reopened.other": "已重新打开 {count} 个聊天。"
+  "move.result.reopened.other": "已重新打开 {count} 个聊天。",
+  "handoff.saving": "正在将此聊天保存到历史记录…",
+  "handoff.saved": "已保存到历史记录",
+  "handoff.snapshot.label": "已结束的聊天",
+  "handoff.waiting.title": "交接等待中",
+  "handoff.wait.other": "交接前等待 {count} 个任务完成",
+  "handoff.pending.tasks": "仍在运行的任务",
+  "settings.handoff.history.label": "终端历史",
+  "settings.handoff.history.tip": "已结束的聊天在新聊天上方显示的内容",
+  "settings.handoff.history.hint": "交接在同一标签页继续时生效。",
+  "settings.handoff.history.current": "当前",
+  "settings.handoff.history.current.hint": "聊天结束时的终端原样。",
+  "settings.handoff.history.compact": "精简",
+  "settings.handoff.history.compact.hint": "已保存的消息，每一轮一个块。",
+  "settings.frugal.item.handoff_wait_tasks.label": "交接前等待运行中的任务",
+  "settings.frugal.item.handoff_wait_tasks.help": "此聊天有运行中的委派任务时，暂缓交接通知。"
 }

@@ -2911,5 +2911,21 @@
   "move.result.transcripts.one": "{count} döküm yeniden yazıldı.",
   "move.result.transcripts.other": "{count} döküm yeniden yazıldı.",
   "move.result.reopened.one": "{count} sohbet yeniden açıldı.",
-  "move.result.reopened.other": "{count} sohbet yeniden açıldı."
+  "move.result.reopened.other": "{count} sohbet yeniden açıldı.",
+  "handoff.saving": "Bu sohbet geçmişe kaydediliyor…",
+  "handoff.saved": "Geçmişe kaydedildi",
+  "handoff.snapshot.label": "Biten sohbet",
+  "handoff.waiting.title": "El değiştirme bekliyor",
+  "handoff.wait.one": "El değiştirmeden önce {count} görevin bitmesi bekleniyor",
+  "handoff.wait.other": "El değiştirmeden önce {count} görevin bitmesi bekleniyor",
+  "handoff.pending.tasks": "Hâlâ çalışan görevler",
+  "settings.handoff.history.label": "Terminal geçmişi",
+  "settings.handoff.history.tip": "Biten sohbetin yeninin üstünde ne gösterdiği",
+  "settings.handoff.history.hint": "El değiştirme aynı sekmede sürdüğünde geçerlidir.",
+  "settings.handoff.history.current": "Geçerli",
+  "settings.handoff.history.current.hint": "Terminal, sohbetin bıraktığı haliyle.",
+  "settings.handoff.history.compact": "Kompakt",
+  "settings.handoff.history.compact.hint": "Kayıtlı iletiler, tur başına bir blok.",
+  "settings.frugal.item.handoff_wait_tasks.label": "El değiştirmeden önce çalışan görevleri bekle",
+  "settings.frugal.item.handoff_wait_tasks.help": "Bu sohbette çalışan devredilmiş görevler varken el değiştirme bildirimini bekletir."
 }

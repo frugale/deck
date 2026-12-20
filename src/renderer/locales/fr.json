@@ -2913,5 +2913,21 @@
   "move.result.transcripts.one": "{count} transcription réécrite.",
   "move.result.transcripts.other": "{count} transcriptions réécrites.",
   "move.result.reopened.one": "{count} chat rouvert.",
-  "move.result.reopened.other": "{count} chats rouverts."
+  "move.result.reopened.other": "{count} chats rouverts.",
+  "handoff.saving": "Enregistrement de ce chat dans l’historique…",
+  "handoff.saved": "Enregistré dans l’historique",
+  "handoff.snapshot.label": "Chat terminé",
+  "handoff.waiting.title": "Relais en attente",
+  "handoff.wait.one": "En attente de la fin de {count} tâche avant le relais",
+  "handoff.wait.other": "En attente de la fin de {count} tâches avant le relais",
+  "handoff.pending.tasks": "Tâches encore en cours",
+  "settings.handoff.history.label": "Historique du terminal",
+  "settings.handoff.history.tip": "Ce que le chat terminé affiche au-dessus du nouveau",
+  "settings.handoff.history.hint": "S’applique quand un relais continue dans le même onglet.",
+  "settings.handoff.history.current": "Actuel",
+  "settings.handoff.history.current.hint": "Le terminal tel que le chat l’a laissé.",
+  "settings.handoff.history.compact": "Compact",
+  "settings.handoff.history.compact.hint": "Les messages enregistrés, un bloc par tour.",
+  "settings.frugal.item.handoff_wait_tasks.label": "Attendre les tâches en cours avant le relais",
+  "settings.frugal.item.handoff_wait_tasks.help": "Retient l’avis de relais tant que ce chat a des tâches déléguées en cours."
 }
