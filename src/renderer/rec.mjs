@@ -1173,12 +1173,13 @@ export async function startRecording() {
     if (cam?.error) return started(t('recorder.start-failed', { error: cam.error }));
     Object.assign(options, { kind: 'window', hwnd: cam.hwnd });
   }
-  // With the local engine and its downloaded voice model, what is said is transcribed while it records.
+  // With the voice model downloaded, what is said is transcribed while it records, whichever engine is chosen:
+  // the transcript made at the end uses that model too.
   let missing = false;
-  if (s.transcribe && s.mic && engineOf() === 'local') {
+  if (s.transcribe && s.mic) {
     await checkLocal();
     if (localReady) Object.assign(options, { model: voiceModel(), language: s.language });
-    else missing = true;
+    else missing = engineOf() === 'local';
   }
   let placed = await place(options);
   if (placed.error) return started(t('recorder.start-failed', { error: placed.error }));
