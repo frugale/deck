@@ -481,6 +481,8 @@ function drawStageHead(chat) {
 // Notifications: a stack in a corner of the Deck window. notifications.mjs holds the rules; this draws the stack and feeds it.
 const notifications = createNotifications({ storage: localStorage, onChange: () => drawNotifications() });
 const notifyStack = $('notify-stack');
+// The config export notice and the undo bar are always in the stack, shown or hidden, at its corner edge.
+const fixedNotices = [$('config-toast'), $('undo-bar')];
 const notifyMore = node('button', 'btn toast__more');
 notifyMore.type = 'button';
 notifyMore.onclick = () => notifications.toggleExpanded();
@@ -545,12 +547,15 @@ function drawNotifications() {
   notifyNodes = shown;
   notifyMore.textContent = collapsible ? t('notify.fewer') : t('notify.more', { count: more });
   notifyMore.setAttribute('aria-expanded', String(collapsible));
-  const list = [...(more || collapsible ? [notifyMore] : []), ...shown.values()];
+  const list = [...(more || collapsible ? [notifyMore] : []), ...shown.values(), ...fixedNotices];
   for (const element of [...notifyStack.children]) if (!list.includes(element)) element.remove();
   list.forEach((element, index) => {
     if (notifyStack.children[index] !== element) notifyStack.insertBefore(element, notifyStack.children[index] ?? null);
   });
 }
+
+// Settings is modal: what sits outside it is covered and takes no clicks, so the stack goes in while it is open.
+settingsDialog.addEventListener('toggle', () => (settingsDialog.open ? settingsDialog : document.body).moveBefore(notifyStack, null));
 
 // Time stops while the pointer or focus is on the stack and while the window is hidden.
 let notifyHeld = false;
@@ -10303,7 +10308,6 @@ $('settings-search-clear').onclick = () => {
 };
 function loadSettingsPanel(name) {
   if (name === 'projects') {
-    if (!$('undo-bar').hidden) settingsDialog.append($('undo-bar'));
     renderProjectSettings();
     paintProjectIndex();
     if (currentIndex && !currentIndex.error) refreshProjectSessions();
@@ -11270,9 +11274,6 @@ settingsDialog.addEventListener('keydown', (event) => {
   clearProjectSelection();
 }, true);
 
-settingsDialog.addEventListener('close', () => {
-  if (settingsDialog.contains($('undo-bar'))) document.body.append($('undo-bar'));
-});
 projectNewGroup.onclick = (event) => newProjectDialog('group', null, event.currentTarget);
 projectNewWorkspace.onclick = (event) => newProjectDialog('workspace', null, event.currentTarget);
 $('project-main-folder-edit').onclick = (event) => mainProjectFolderDialog(event.currentTarget);
@@ -11434,7 +11435,6 @@ function projectFolderDetails(item) {
 }
 
 function projectUndo(message, undo, duration = 8000) {
-  if (settingsDialog.open) settingsDialog.append($('undo-bar'));
   showUndo(message, undo, !undo, duration);
 }
 

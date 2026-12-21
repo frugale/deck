@@ -121,8 +121,8 @@ input[type="color"].sw::-webkit-color-swatch-wrapper, input[type="color"].sw::-w
 .ed[data-v="c"] #acts { margin-inline-start: auto; }
 .ed[data-v="c"] #acts .btn:not(.btn--accent) .icon { display: none; }
 
-/* undo bar (app.css .undo-bar), placed inside a window or a list */
-.undo-bar.ed__toast { position: absolute; z-index: var(--z-toast); inset: 120px var(--space-lg) auto auto; transform: none; width: max-content; }
+/* undo bar, placed inside a window or a list */
+.undo-bar.ed__toast { display: flex; align-items: center; gap: var(--space-xs); padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-card); background: var(--color-control-2); box-shadow: var(--shadow-float); position: absolute; z-index: var(--z-toast); inset: 120px var(--space-lg) auto auto; width: max-content; }
 .undo-bar > span { flex: 1; min-width: 0; color: var(--color-ink); font-size: var(--text-sm); }
 .undo-bar > .icon { color: var(--color-ok); }
 .undo-bar[data-bad] > .icon { color: var(--color-bad); }

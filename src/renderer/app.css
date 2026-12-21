@@ -261,7 +261,8 @@ select.select { height: var(--size-control-sm); min-width: 9rem; padding-inline:
 /* a dialog keeps --dlg-edge from every viewport edge (never edge to edge); header and footer stay put, the body is its ONE scroll area. Wider tiers: --md, --lg, --xl. */
 .dlg { --dlg-edge: var(--space-xl); width: min(var(--dlg-w, var(--dialog-sm)), calc(100% - 2 * var(--dlg-edge))); max-inline-size: calc(100% - 2 * var(--dlg-edge)); max-block-size: calc(100% - 2 * var(--dlg-edge)); overflow: hidden; padding: 0; border: 0; border-radius: var(--radius-card); background: var(--color-paper); color: var(--color-ink); box-shadow: var(--shadow-card);
   opacity: 0; scale: 0.97; transition: opacity var(--dur-short) var(--ease-out), scale var(--dur-short) var(--ease-out), display var(--dur-short) allow-discrete, overlay var(--dur-short) allow-discrete; }
-.dlg[open] { display: flex; flex-direction: column; opacity: 1; scale: 1; }
+/* scale none, not 1: a scale would hold the notices inside the dialog instead of the window's corner */
+.dlg[open] { display: flex; flex-direction: column; opacity: 1; scale: none; }
 @starting-style { .dlg[open] { opacity: 0; scale: 0.97; } }
 .dlg::backdrop { background: var(--color-scrim); opacity: 0; transition: opacity var(--dur-short) var(--ease-out), display var(--dur-short) allow-discrete, overlay var(--dur-short) allow-discrete; }
 .dlg[open]::backdrop { opacity: 1; }
@@ -1369,25 +1370,7 @@ body { transition: opacity var(--dur-short) var(--ease-out); }
   .meter meter { display: none; }
 }
 
-.undo-bar {
-  position: fixed;
-  bottom: calc(var(--space-md) + var(--space-xl));
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  max-width: min(calc(90vw / var(--ui-zoom)), 32rem);
-  padding: var(--space-xs) var(--space-sm);
-  border: 0;
-  border-radius: var(--radius-card);
-  background: var(--color-control-2);
-  box-shadow: var(--shadow-float);
-  z-index: var(--z-toast);
-}
-#undo-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 24ch; color: var(--color-ink); font-size: var(--text-sm); }
-
-/* Notifications: a stack in a corner of the whole Deck window, over the sidebar and the details panel; top corners sit below the tab bar.
+/* Every notice, the undo bar too: a stack in a corner of the whole Deck window, over the sidebar and the details panel; top corners sit below the tab bar.
    The newest sits at the corner edge: bottom corners grow upward, top corners downward. */
 .notify { --toast-shift: var(--space-xs); position: fixed; z-index: var(--z-toast); display: flex; flex-direction: column; gap: var(--space-xs); width: min(400px, calc(100vw / var(--ui-zoom) - 2 * var(--space-md))); pointer-events: none; }
 .notify[data-position^="bottom"] { bottom: var(--space-md); }
@@ -1395,11 +1378,11 @@ body { transition: opacity var(--dur-short) var(--ease-out); }
 .notify[data-position$="right"] { right: var(--space-md); }
 .notify[data-position$="left"] { left: var(--space-md); }
 .notify > .toast { --tone: var(--color-ink-2); display: grid; grid-template-columns: var(--icon) minmax(0, 1fr) auto auto; align-items: start; gap: var(--space-3xs) 10px; padding: var(--space-xs) 10px var(--space-xs) var(--space-sm); font-size: var(--text-sm); animation: toast-in var(--dur-short) var(--ease-out) both; }
-.toast--ok { --tone: var(--color-ok); }
-.toast--bad { --tone: var(--color-bad); }
+.notify > .toast--ok { --tone: var(--color-ok); }
+.notify > .toast--bad { --tone: var(--color-bad); }
 @keyframes toast-in { from { opacity: 0; translate: 0 var(--toast-shift); } }
 .toast__dot { width: var(--space-xs); height: var(--space-xs); margin-top: 7px; border-radius: 50%; background: var(--tone); }
-.toast__title { font-weight: 500; }
+.toast__title { overflow-wrap: anywhere; font-weight: 500; }
 .toast__meta { color: var(--color-muted); font-family: var(--font-outlier); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .toast__body { grid-column: 2 / -1; margin: 0; overflow: hidden; color: var(--color-muted); font-size: 0.8125rem; line-height: 1.35; }
 .btn.toast__x { grid-column: 4; grid-row: 1; width: var(--size-control-xs); height: var(--size-control-xs); margin-block: calc(-1 * var(--space-3xs)); margin-inline-end: calc(-1 * var(--space-3xs)); padding: 0; }
@@ -1407,15 +1390,13 @@ body { transition: opacity var(--dur-short) var(--ease-out); }
 .toast__bar { grid-column: 2 / -1; height: var(--size-bar-sm); margin-top: var(--space-2xs); overflow: hidden; border-radius: var(--radius-xs); background: var(--color-control); }
 .toast__bar i { display: block; height: 100%; border-radius: var(--radius-xs); background: var(--color-ink-2); transform: scaleX(var(--p, 0)); transform-origin: left; transition: transform var(--dur-once) var(--ease-out); }
 .notify .toast__acts { grid-column: 2 / -1; display: flex; gap: var(--space-xs); margin-top: var(--space-2xs); }
-.notify .toast__acts:empty { display: none; }
+.notify .toast__acts:not(:has(> :not([hidden]))) { display: none; }
 .btn.toast__btn { height: var(--size-control-xs); padding-inline: 10px; font-size: 0.8125rem; }
 .btn.toast__more { align-self: flex-end; height: var(--size-control-xs); padding-inline: 10px; border: var(--rule-hair) solid var(--color-rule); background: var(--color-paper-2); box-shadow: var(--shadow-float); color: var(--color-muted); font-size: var(--text-xs); pointer-events: auto; }
 .btn.toast__more:hover:not(:disabled) { color: var(--color-ink); }
 /* Nothing runs while the window is hidden. */
 :root.is-hidden .toast { animation: none; }
 :root.is-hidden .toast__bar i { transition: none; }
-/* A status with nothing to undo shows in full. */
-.undo-bar:has(#undo-run[hidden]) #undo-text { max-width: none; white-space: normal; }
 /* Deck Rec: the toolbar button; its window is rec.html with rec.css. */
 #record[aria-pressed="true"] .icon { color: var(--color-bad); }
 /* Sits in the terminal pane's top-right corner; slides in and out, and its bar runs the countdown. */

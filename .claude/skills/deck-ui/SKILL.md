@@ -87,6 +87,7 @@ Every panel that loads data shows loading, empty (with what to do next) and erro
 - Irreversible or destructive (deletes data, signs out, closes a busy chat, grants trust): `askConfirm` dialog, danger button labelled with the verb ("Delete server"), never "OK" or "Yes".
 - Reversible (archive, unlink, move): act now, then `showUndo`. No confirm.
 - Success not already visible on screen: a short status next to the control or the undo bar. Never silent.
+- Every notice, `showUndo` included, is a toast in `#notify-stack`, in the corner the user chose. Never a bar or box of its own elsewhere.
 - Errors: inline next to the control that failed. A modal only when the user must decide something.
 - Never `alert()` or `confirm()`.
 
