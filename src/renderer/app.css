@@ -2303,7 +2303,7 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 .pview--tree { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: minmax(0, 1fr); block-size: 100cqh; gap: var(--space-lg); }
 .pview--tree .project-tree-box { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; min-height: 0; }
 .pview--tree .project-details { min-height: 0; overflow-x: hidden; overflow-y: auto; }
-.project-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs); }
+.project-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-2xs); }
 .project-tools .field { flex: 1 1 100%; }
 .project-tools .field input { min-width: 0; width: 100%; }
 .project-tools > .meta { margin-inline-end: auto; }
