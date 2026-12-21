@@ -144,6 +144,10 @@
     listen: (id) => invoke('chat:listen', { id, alwaysTrust: alwaysTrusts(), output: output(id) }),
     subagents: (id, cwd) => invoke('chat:subagents', { id, cwd }),
     commands: (id, cwd) => invoke('chat:commands', { id, cwd }),
+    chatActivity: (requests, includeDelegates, processId, onUpdate) => {
+      const updates = onUpdate ? new window.__TAURI__.core.Channel(onUpdate) : undefined;
+      return invoke('chat:activity', { requests, includeDelegates, processId, updates });
+    },
     processes: (id) => invoke('chat:processes', { id }),
     processKill: (id, pid, startedMs) => invoke('chat:process-kill', { id, pid, startedMs }),
     perfGet: () => invoke('perf:get'),
@@ -303,6 +307,7 @@
     deleteGroup: (ids, group) => send('groups:delete', { ids, group }),
     link: (id, parentId) => send('sessions:link', { id, parentId }),
     sessionTranscript: (id, limit) => invoke('session:transcript', { id, limit }),
+    sessionTranscriptDelta: (id, cursor) => invoke('session:transcript-delta', { id, cursor }),
     sessionChain: (id) => invoke('sessions:chain', { id }),
     undoLink: () => send('sessions:undo-link'),
     onSessions: (callback) => on('sessions:changed', callback),

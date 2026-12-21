@@ -6,6 +6,7 @@ use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
 use crate::{archive, index};
@@ -165,7 +166,16 @@ fn read_transcript(reader: impl Read, limit: usize) -> (Vec<Value>, Option<Strin
     (messages, model, wrote.values().sum())
 }
 
-fn load(id: &str, limit: usize) -> Result<Value> {
+#[derive(serde::Serialize)]
+pub struct Transcript {
+    path: String,
+    archived: bool,
+    model: Option<String>,
+    tokens: u64,
+    messages: Vec<Value>,
+}
+
+fn load(id: &str, limit: usize) -> Result<Transcript> {
     let file: Option<String> = index::open_read()?.query_row("SELECT file FROM sessions WHERE id = ?", [id], |row| row.get(0)).optional()?;
     let missing = || crate::i18n::t("error.transcript-missing", &[]);
     let file = PathBuf::from(file.ok_or_else(missing)?);
@@ -175,13 +185,56 @@ fn load(id: &str, limit: usize) -> Result<Value> {
     let archived = archive::is_copy(&path.to_string_lossy());
     let source = File::open(&path)?;
     let (messages, model, tokens) = if archived { read_transcript(GzDecoder::new(source), limit) } else { read_transcript(source, limit) };
-    Ok(json!({"path": path.to_string_lossy(), "archived": archived, "model": model, "tokens": tokens, "messages": messages}))
+    Ok(Transcript { path: path.to_string_lossy().into_owned(), archived, model, tokens, messages })
 }
 
 // The session's messages, with the path of the file they came from. A limit of 1 reads only the opening prompt.
 #[tauri::command]
-pub async fn session_transcript(id: String, limit: Option<usize>) -> std::result::Result<Value, String> {
+pub async fn session_transcript(id: String, limit: Option<usize>) -> std::result::Result<Transcript, String> {
     tauri::async_runtime::spawn_blocking(move || load(&id, limit.unwrap_or(usize::MAX)).map_err(|e| e.to_string()))
+        .await.map_err(|e| e.to_string())?
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct TranscriptCursor {
+    len: usize,
+    sig: String,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct TranscriptDelta {
+    cursor: TranscriptCursor,
+    reset: bool,
+    messages: Vec<Value>,
+}
+
+fn transcript_sig(messages: &[Value]) -> String {
+    let mut hasher = DefaultHasher::new();
+    messages.hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
+fn transcript_delta(mut messages: Vec<Value>, cursor: Option<TranscriptCursor>) -> Option<TranscriptDelta> {
+    // A rewritten or truncated transcript needs a fresh copy. A matching prefix can be kept as is.
+    let previous = cursor.filter(|cursor| {
+        messages.get(..cursor.len).is_some_and(|prefix| transcript_sig(prefix) == cursor.sig)
+    });
+    let len = messages.len();
+    if previous.as_ref().is_some_and(|cursor| cursor.len == len) {
+        return None;
+    }
+    let cursor = TranscriptCursor { len, sig: transcript_sig(&messages) };
+    let reset = previous.is_none();
+    if let Some(previous) = previous {
+        messages.drain(..previous.len);
+    }
+    Some(TranscriptDelta { cursor, reset, messages })
+}
+
+#[tauri::command]
+pub async fn session_transcript_delta(id: String, cursor: Option<TranscriptCursor>) -> std::result::Result<Option<TranscriptDelta>, String> {
+    tauri::async_runtime::spawn_blocking(move || load(&id, usize::MAX)
+        .map(|session| transcript_delta(session.messages, cursor)).map_err(|e| e.to_string()))
         .await.map_err(|e| e.to_string())?
 }
 
@@ -279,6 +332,33 @@ not json
         assert_eq!(messages[4]["title"], "Request interrupted by user for tool use");
         assert_eq!(messages[5]["text"], "/model opus");
         assert_eq!(messages[0]["time"], "T1");
+    }
+
+    #[test]
+    fn transcript_cursor_sends_only_appends_and_nothing_when_unchanged() {
+        let (messages, ..) = read_transcript(TRANSCRIPT.as_bytes(), usize::MAX);
+        let first = transcript_delta(messages[..3].to_vec(), None).unwrap();
+        assert!(first.reset);
+        assert_eq!(first.messages, messages[..3]);
+        let next = transcript_delta(messages.clone(), Some(first.cursor)).unwrap();
+        assert!(!next.reset);
+        assert_eq!(next.messages, messages[3..]);
+        assert!(transcript_delta(messages, Some(next.cursor)).is_none());
+    }
+
+    #[test]
+    fn transcript_cursor_resets_after_a_rewrite_or_truncation() {
+        let (messages, ..) = read_transcript(TRANSCRIPT.as_bytes(), usize::MAX);
+        let first = transcript_delta(messages.clone(), None).unwrap();
+        let mut rewritten = messages;
+        rewritten[0]["text"] = json!("A replacement prompt");
+        let next = transcript_delta(rewritten.clone(), Some(first.cursor)).unwrap();
+        assert!(next.reset);
+        assert_eq!(next.messages, rewritten);
+        let empty = transcript_delta(Vec::new(), Some(next.cursor)).unwrap();
+        assert!(empty.reset);
+        assert!(empty.messages.is_empty());
+        assert!(transcript_delta(Vec::new(), Some(empty.cursor)).is_none());
     }
 
     #[test]

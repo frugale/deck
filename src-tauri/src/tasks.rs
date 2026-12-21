@@ -3,6 +3,7 @@
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
@@ -438,6 +439,97 @@ pub async fn tasks_all(app: AppHandle) -> Vec<Value> {
     .unwrap_or_default()
 }
 
+#[derive(serde::Deserialize)]
+pub struct ActivityRequest {
+    id: String,
+    cwd: String,
+    sig: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+struct ActivityData {
+    tasks: Vec<Value>,
+    commands: Vec<Value>,
+}
+
+#[derive(serde::Serialize)]
+pub struct ActivitySnapshot {
+    id: String,
+    sig: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    data: Option<ActivityData>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+enum ActivityUpdate {
+    Commands(Vec<Value>),
+    Processes(Result<Value, String>),
+}
+
+// The per-chat list owns the order and keys. The recent delegates add live worker data.
+fn merge_delegates(tasks: &mut [Value], delegates: &[Value], id: &str, cwd: &str) {
+    let by_key: HashMap<_, _> = delegates.iter().filter(|task| {
+        if crate::index::truthy(&task["chat"]) { task["chat"] == id } else { task["cwd"] == cwd }
+    }).filter_map(|task| Some((format!("{id}:{}", task["name"].as_str()?), task.as_object()?))).collect();
+    for task in tasks {
+        let Some(fields) = task.as_object_mut() else { continue };
+        let Some(live) = fields.get("key").and_then(Value::as_str).and_then(|key| by_key.get(key)) else { continue };
+        // The per-chat key wins even if the delegate supplies one.
+        fields.extend(live.iter().filter(|(key, _)| key.as_str() != "key").map(|(key, value)| (key.clone(), value.clone())));
+    }
+}
+
+fn activity_snapshot(request: ActivityRequest, tasks: Vec<Value>, commands: Vec<Value>) -> ActivitySnapshot {
+    let mut hasher = DefaultHasher::new();
+    tasks.hash(&mut hasher);
+    commands.hash(&mut hasher);
+    let sig = format!("{:016x}", hasher.finish());
+    let data = (request.sig.as_deref() != Some(sig.as_str())).then_some(ActivityData { tasks, commands });
+    ActivitySnapshot { id: request.id, sig, data }
+}
+
+#[tauri::command]
+pub async fn chat_activity(
+    app: AppHandle, webview: tauri::Webview, requests: Vec<ActivityRequest>, include_delegates: bool,
+    process_id: Option<String>, updates: Option<tauri::ipc::JavaScriptChannelId>,
+) -> Vec<ActivitySnapshot> {
+    let updates = updates.map(|channel| channel.channel_on(webview));
+    // Process sampling can wait on an elevated chat without holding up the activity sections.
+    if let (Some(id), Some(updates)) = (process_id, updates.clone()) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let result = crate::chat::chat_processes(app, id).await;
+            let _ = updates.send(ActivityUpdate::Processes(result));
+        });
+    }
+    let delegates = (include_delegates && !requests.is_empty()).then(|| {
+        tauri::async_runtime::spawn(tasks_all(app.clone()))
+    });
+    let mut chats = Vec::with_capacity(requests.len());
+    for request in requests {
+        let tasks = tauri::async_runtime::spawn(chat_subagents(app.clone(), request.id.clone(), request.cwd.clone()));
+        let commands = chat_commands(app.clone(), request.id.clone(), request.cwd.clone()).await;
+        if let Some(updates) = updates.as_ref().filter(|_| request.sig.is_none() && !commands.is_empty()) {
+            let _ = updates.send(ActivityUpdate::Commands(commands.clone()));
+        }
+        chats.push((request, tasks, commands));
+    }
+    let delegates = match delegates {
+        Some(read) => read.await.unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let mut snapshots = Vec::with_capacity(chats.len());
+    for (request, tasks, commands) in chats {
+        let mut tasks = tasks.await.unwrap_or_default();
+        if !delegates.is_empty() {
+            merge_delegates(&mut tasks, &delegates, &request.id, &request.cwd);
+        }
+        snapshots.push(activity_snapshot(request, tasks, commands));
+    }
+    snapshots
+}
+
 fn job_task(job: &Value, now: f64) -> Value {
     let start = job["start"].as_f64();
     let status = if job["status"] == "running" && start.is_some_and(|start| now / 1000.0 - start > STALE_S) { json!("interrupted") } else { job["status"].clone() };
@@ -566,6 +658,43 @@ mod tests {
     use super::*;
 
     const ID: &str = "0f8e2c1a-1b2c-4d3e-8f90-abcdefabcdef";
+
+    #[test]
+    fn activity_merges_matching_delegates_without_adding_rows_or_changing_keys() {
+        let mut tasks = [
+            json!({"key": "chat:one", "name": "one", "status": "running", "description": "brief"}),
+            json!({"key": "chat:two", "name": "two", "status": "running"}),
+            json!({"key": "chat:agent-3.jsonl", "name": "scout"}),
+        ];
+        let delegates = [
+            json!({"chat": "other", "cwd": "/project", "name": "one", "status": "wrong chat"}),
+            json!({"chat": "chat", "cwd": "/other", "name": "one", "status": "interrupted"}),
+            json!({"chat": "chat", "cwd": "/other", "name": "one", "status": "done", "key": "other"}),
+            json!({"chat": "", "cwd": "/project", "name": "two", "lastOutput": "checking"}),
+            json!({"chat": null, "cwd": "/other", "name": "two", "status": "wrong folder"}),
+            json!({"chat": "chat", "name": "three", "status": "done"}),
+        ];
+        merge_delegates(&mut tasks, &delegates, "chat", "/project");
+        assert_eq!(tasks, [
+            json!({"key": "chat:one", "name": "one", "status": "done", "description": "brief", "chat": "chat", "cwd": "/other"}),
+            json!({"key": "chat:two", "name": "two", "status": "running", "chat": "", "cwd": "/project", "lastOutput": "checking"}),
+            json!({"key": "chat:agent-3.jsonl", "name": "scout"}),
+        ]);
+    }
+
+    #[test]
+    fn activity_omits_data_only_when_the_signature_matches() {
+        let request = |sig: Option<&str>| ActivityRequest { id: ID.to_owned(), cwd: "/project".to_owned(), sig: sig.map(str::to_owned) };
+        let tasks = vec![json!({"key": "task", "status": "running"})];
+        let commands = vec![json!({"key": "command"})];
+        let first = activity_snapshot(request(None), tasks.clone(), commands.clone());
+        let unchanged = activity_snapshot(request(Some(&first.sig)), tasks.clone(), commands.clone());
+        assert_eq!(serde_json::to_value(unchanged).unwrap(), json!({"id": ID, "sig": first.sig}));
+        let changed = activity_snapshot(request(Some(&first.sig)), tasks, Vec::new());
+        assert_ne!(changed.sig, first.sig);
+        assert_eq!(changed.data.unwrap().tasks.len(), 1);
+        assert_eq!(first.data.unwrap().commands, commands);
+    }
 
     #[test]
     fn lists_subagents_and_jobs_and_saves_finished_ones() {

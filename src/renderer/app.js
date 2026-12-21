@@ -2740,20 +2740,34 @@ function syncPaneDetailsClock(force = false) {
   if (key === paneDetailsKey && !force) return;
   paneDetailsKey = key;
   clearInterval(paneDetailsTimer);
+  paneDetailsTimer = 0;
   if (!ids.length) return;
-  const read = () => {
-    for (const id of ids) {
+  let polling = false;
+  const read = async () => {
+    if (polling || document.hidden) return;
+    const requests = ids.flatMap((id) => {
       const chat = chats.get(id);
-      if (!chat) continue;
-      Promise.all([deck.subagents(id, chat.cwd), deck.commands(id, chat.cwd)]).then(([tasks, commands]) => {
-        if (!chats.has(id) || !paneEls.has(id)) return;
-        paneActivity.set(id, { tasks, commands });
+      return chat ? [{ id, cwd: chat.cwd, sig: paneActivity.get(id)?.sig }] : [];
+    });
+    if (!requests.length) return;
+    polling = true;
+    try {
+      const snapshots = await deck.chatActivity(requests, false);
+      if (document.hidden || paneDetailsTimer !== timer) return;
+      for (const { id, sig, data } of snapshots) {
+        if (!data || !chats.has(id) || !paneEls.has(id)) continue;
+        paneActivity.set(id, { ...data, sig });
         syncPaneDetails(id);
-      }).catch((error) => deck.debugLog('split', `${id}: could not read activity: ${error}`));
+      }
+    } catch (error) {
+      deck.debugLog('split', `${ids.join(', ')}: could not read activity: ${error}`);
+    } finally {
+      polling = false;
     }
   };
+  const timer = setInterval(read, DETAILS_REFRESH[detailsRefresh()]);
+  paneDetailsTimer = timer;
   read();
-  paneDetailsTimer = setInterval(read, DETAILS_REFRESH[detailsRefresh()]);
 }
 document.addEventListener('visibilitychange', () => syncPaneDetailsClock());
 
@@ -4955,7 +4969,7 @@ function drawInfoLoadState(id, state, message, chat, retry) {
 let procsPolling;
 let procsFailed = false;
 const procsVisible = (generation) => !document.hidden && generation === infoGeneration && !$('info-panel').hidden && $('info-procs').open;
-async function refreshProcs(chat, generation) {
+async function refreshProcs(chat, generation, read = () => deck.processes(chat.id)) {
   if (!procsVisible(generation) || procsPolling === generation) return;
   if (chat.state === 'exited' || chat.state === 'error') {
     drawProcs(chat, { processes: [], totals: { cpu_pct: 0, ram_bytes: 0 } });
@@ -4967,7 +4981,7 @@ async function refreshProcs(chat, generation) {
   if (chat.state === 'starting') return;
   procsPolling = generation;
   try {
-    const data = await deck.processes(chat.id);
+    const data = await read();
     if (procsVisible(generation) && !$('confirm-dialog').open) drawProcs(chat, data);
   } catch (error) {
     if (!procsVisible(generation) || $('confirm-dialog').open) return;
@@ -5082,38 +5096,41 @@ function syncInfoPanel() {
   }
   let polling = false;
   let failed = false;
-  let snapshot;
+  let activitySig;
   infoRefresh = async (retry = false) => {
     if (document.hidden || generation !== infoGeneration) return;
-    refreshProcs(chat, generation);
-    if (polling || (failed && !retry)) return;
-    polling = true;
-    if (snapshot === undefined || retry) drawInfoLoadState('info-activity-state', 'loading', t('common.loading'), chat);
-    try {
-      // Commands read only the chat's transcript and come back first: they show without waiting for the tasks.
-      const reading = deck.commands(chat.id, chat.cwd);
-      reading.then((commands) => {
-        if (snapshot !== undefined || document.hidden || generation !== infoGeneration || !commands.length) return;
+    const readActivity = !polling && (!failed || retry);
+    const requests = readActivity ? [{ id: chat.id, cwd: chat.cwd, sig: retry ? undefined : activitySig }] : [];
+    const firstCommands = readActivity && activitySig === undefined;
+    const read = (processId, onProcesses) => deck.chatActivity(requests, true, processId,
+      firstCommands || onProcesses ? ({ commands, processes }) => {
+        if (processes) onProcesses(processes);
+        if (!commands || activitySig !== undefined || document.hidden || generation !== infoGeneration) return;
         activity.hidden = true;
         drawCommands(commands);
-      }, () => {});
-      const [tasks, commands, delegates] = await Promise.all([deck.subagents(chat.id, chat.cwd), reading, deck.allTasks()]);
-      if (!document.hidden && generation === infoGeneration) {
-        // The per-chat list has subagents and older jobs. The global list adds the recent delegates' live data.
-        const byKey = new Map(delegates
-          .filter((task) => (task.chat ? task.chat === chat.id : task.cwd === chat.cwd))
-          .map((task) => [`${chat.id}:${task.name}`, task]));
-        const agents = tasks.map((task) => ({ ...task, ...byKey.get(task.key), key: task.key }));
-        const next = JSON.stringify([agents, commands]);
-        if (next === snapshot && !failed) return;
-        failed = false;
-        activity.hidden = Boolean(agents.length || commands.length);
-        if (!activity.hidden) drawInfoLoadState('info-activity-state', 'empty', t('info.activity.empty'), chat);
-        snapshot = next;
-        drawSubagents(agents, commands);
-        drawCommands(commands);
-        noticeFailures(chat, agents, commands);
-      }
+      } : undefined);
+    let reading;
+    refreshProcs(chat, generation, () => new Promise((resolve, reject) => {
+      reading = read(chat.id, (result) => {
+        if ('Err' in result) reject(result.Err);
+        else resolve(result.Ok);
+      });
+      reading.catch(reject);
+    }));
+    if (!readActivity) return;
+    polling = true;
+    if (activitySig === undefined || retry) drawInfoLoadState('info-activity-state', 'loading', t('common.loading'), chat);
+    try {
+      const [result] = await (reading ?? read());
+      if (document.hidden || generation !== infoGeneration || !result.data) return;
+      const { tasks, commands } = result.data;
+      failed = false;
+      activity.hidden = Boolean(tasks.length || commands.length);
+      if (!activity.hidden) drawInfoLoadState('info-activity-state', 'empty', t('info.activity.empty'), chat);
+      activitySig = result.sig;
+      drawSubagents(tasks, commands);
+      drawCommands(commands);
+      noticeFailures(chat, tasks, commands);
     } catch (error) {
       if (!document.hidden && generation === infoGeneration) {
         failed = true;
@@ -5209,7 +5226,7 @@ function liveRow(name, content, time, kind = '') {
 }
 
 // One row per message; a run of tool calls folds into one row that counts each tool, as the compact history does.
-function liveRows(chat, messages) {
+function liveRows(messages) {
   const rows = [];
   for (let i = 0; i < messages.length;) {
     const message = messages[i];
@@ -5231,7 +5248,6 @@ function liveRows(chat, messages) {
     } else if (message.role === 'user') rows.push(liveRow('send', message.kind === 'command' ? node('code', '', message.text) : message.text, message.time, 'user'));
     else rows.push(liveRow('chat', renderMarkdown(message.text), message.time));
   }
-  if (chat.status === 'working') rows.push(liveRow('pulse', node('strong', '', t('live.working')), null, 'run'));
   return rows;
 }
 
@@ -5265,7 +5281,7 @@ function makeLive(chat) {
   composer.append(area, toggle);
   composer.hidden = chat.id !== activeId && !paneEls.has(chat.id);
   (paneFoot(chat.id) ?? $('editor-slot')).append(composer);
-  Object.assign(chat, { live, liveLog: log, composer, liveArea: area, liveToggle: toggle, liveSeen: '' });
+  Object.assign(chat, { live, liveLog: log, composer, liveArea: area, liveToggle: toggle, liveCursor: undefined, liveTools: [], liveHint: null });
   // Keys meant for the chat land in the field while the log covers the terminal.
   if (!chat.liveFocus) {
     chat.liveFocus = true;
@@ -5278,7 +5294,7 @@ function makeLive(chat) {
 function dropLive(chat) {
   chat.live?.remove();
   chat.composer?.remove();
-  chat.live = chat.composer = chat.liveArea = null;
+  chat.live = chat.composer = chat.liveArea = chat.liveLog = chat.liveTools = chat.liveHint = null;
 }
 
 async function drawLive(chat) {
@@ -5295,9 +5311,9 @@ async function drawLive(chat) {
   if (peek) return;
   const ask = (chat.liveAsk ?? 0) + 1;
   chat.liveAsk = ask;
-  let session;
+  let update;
   try {
-    session = await deck.sessionTranscript(chat.id);
+    update = await deck.sessionTranscriptDelta(chat.id, chat.liveCursor);
   } catch (error) {
     if (ask !== chat.liveAsk || !chat.live) return;
     // A chat with nothing sent yet is not indexed: its log waits for the first message.
@@ -5314,14 +5330,28 @@ async function drawLive(chat) {
   }
   if (ask !== chat.liveAsk || !chat.live) return;
   chat.liveLoaded = true;
-  const { messages } = session;
-  const seen = `${messages.length}:${messages.at(-1)?.text?.length ?? 0}:${chat.status}`;
-  if (seen === chat.liveSeen) return;
-  chat.liveSeen = seen;
+  const working = chat.status === 'working';
+  if (!update && working === chat.liveWorking) return;
   const box = chat.live;
+  const log = chat.liveLog;
   const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 48;
-  const rows = liveRows(chat, messages);
-  chat.liveLog.replaceChildren(...(rows.length ? rows : [node('p', 'live__empty', t('live.empty'))]));
+  chat.liveHint?.remove();
+  if (update) {
+    let { messages } = update;
+    if (update.reset) log.replaceChildren();
+    else if (messages[0]?.role === 'tool' && chat.liveTools.length) {
+      // New calls can continue the run that ended the previous update.
+      log.lastElementChild.remove();
+      messages = chat.liveTools.concat(messages);
+    }
+    chat.liveTools = messages.slice(messages.findLastIndex((message) => message.role !== 'tool') + 1);
+    for (const row of liveRows(messages)) log.append(row);
+    chat.liveCursor = update.cursor;
+  }
+  chat.liveWorking = working;
+  chat.liveHint = working ? liveRow('pulse', node('strong', '', t('live.working')), null, 'run')
+    : log.firstChild ? null : node('p', 'live__empty', t('live.empty'));
+  if (chat.liveHint) log.append(chat.liveHint);
   if (atEnd) box.scrollTop = box.scrollHeight;
 }
 
@@ -5335,10 +5365,17 @@ function sendLive(chat) {
   setTimeout(() => drawLive(chat), 1000);
 }
 
-// frugale: rereads the whole transcript on every tick; a tail read would scale better for very long sessions.
-setInterval(() => {
-  for (const chat of chats.values()) if (chat.live && chat.status === 'working' && !chat.root.hidden) drawLive(chat);
-}, 2500);
+let liveTimer = 0;
+function startLiveClock() {
+  clearInterval(liveTimer);
+  if (document.hidden) return;
+  const tick = () => {
+    if (document.hidden) return;
+    for (const chat of chats.values()) if (chat.live && chat.status === 'working' && !chat.root.hidden) drawLive(chat);
+  };
+  tick();
+  liveTimer = setInterval(tick, 2500);
+}
 
 // Same-tab handoff, first beat: a sweep crosses the finished chat while an inline status says it is being saved to history.
 async function convertToHistory(chat) {
@@ -14164,7 +14201,7 @@ $('settings-live').onchange = (event) => {
 function redrawLive() {
   for (const chat of chats.values()) {
     chat.liveFailed = false;
-    chat.liveSeen = '';
+    chat.liveCursor = undefined;
     drawLive(chat);
   }
 }
@@ -17544,6 +17581,7 @@ function syncVisibility() {
   startInfoElapsed();
   startInfoClock();
   syncRecorderClock();
+  startLiveClock();
   startUpdatesClock();
   if (!document.hidden) pollClaudeVersion();
   const chat = chats.get(activeId);
