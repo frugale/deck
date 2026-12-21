@@ -354,10 +354,6 @@ pub fn open_index(file: &str) -> Result<Connection> {
     Ok(db)
 }
 
-pub fn mark_deck_session(id: &str) -> Result<()> {
-    mark_deck_sessions(&[id.to_owned()])
-}
-
 pub fn mark_deck_sessions(ids: &[String]) -> Result<()> {
     let home = PathBuf::from(std::env::var_os("USERPROFILE").ok_or_else(|| crate::i18n::t("error.no-user-folder", &[]))?);
     let db = open_index(&home.join(".frugale").join("deck").join("deck.db").to_string_lossy())?;
@@ -2338,6 +2334,12 @@ impl Index {
 
     pub(crate) fn run(&self, job: impl FnOnce(&Connection, &mut Option<LastLink>) -> Result<bool> + Send + 'static) {
         let _ = self.send(Msg::Job(Box::new(job)));
+    }
+
+    // On the index's own connection: a chat start never waits for deck.db while a scan writes to it.
+    pub(crate) fn mark_opened(&self, id: &str) {
+        let id = id.to_owned();
+        self.run(move |db, _| { save_deck_sessions(db, &[id])?; Ok(false) });
     }
 
     pub fn get(&self, key: &str) -> Value {

@@ -6,7 +6,6 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
@@ -222,17 +221,14 @@ fn invalid() -> Value {
 }
 
 pub fn find_claude() -> Option<PathBuf> {
-    let mut command = Command::new("where.exe");
-    #[cfg(windows)]
-    { use std::os::windows::process::CommandExt; command.creation_flags(0x0800_0000); }
-    let out = command.arg("claude").output().map(|out| out.stdout).unwrap_or_default();
-    String::from_utf8_lossy(&out).lines().filter(|line| !line.is_empty()).find_map(|entry| {
-        let entry = Path::new(entry);
-        if entry.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")) {
-            return Some(entry.to_path_buf());
-        }
-        let packaged = entry.parent()?.join("node_modules/@anthropic-ai/claude-code/bin/claude.exe");
-        packaged.exists().then_some(packaged)
+    // Read here rather than through where.exe, which each chat start waited on.
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path).filter(|dir| dir.is_absolute()).find_map(|dir| {
+        let exe = dir.join("claude.exe");
+        if exe.is_file() { return Some(exe); }
+        // npm's shims sit beside the package that holds the real program.
+        let packaged = dir.join("node_modules/@anthropic-ai/claude-code/bin/claude.exe");
+        (packaged.is_file() && ["claude", "claude.cmd"].iter().any(|shim| dir.join(shim).is_file())).then_some(packaged)
     }).or_else(|| {
         // The native installer puts claude.exe here and leaves PATH alone (code.claude.com/docs/en/troubleshoot-install).
         let native = PathBuf::from(std::env::var_os("USERPROFILE")?).join(".local").join("bin").join("claude.exe");
@@ -550,9 +546,7 @@ fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u
     command.args([if resume { "--resume" } else { "--session-id" }, id, "--settings", &settings.to_string()]);
     command.args(flags);
     // A chat opened in the Deck belongs to the Deck.
-    if let Err(error) = crate::index::mark_deck_session(id) {
-        crate::debug_log!("chat", "{id}: could not mark Deck session: {error}");
-    }
+    index.mark_opened(id);
     for dir in plugin_dirs {
         command.arg("--plugin-dir");
         command.arg(dir);
@@ -569,7 +563,6 @@ fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u
     let info = Info { account: account["id"].as_str().unwrap_or_default().to_owned(), folder, bypass, admin, voice, fresh };
     let exit_token = token.clone();
     let exit_id = id.to_owned();
-    let claude_version = crate::update::claude_version(&claude, false).ok();
     if let Err(error) = spawn_reserved(app, slot, command, size, Some(info), output, true, move |app, _| {
         let bridge = app.state::<crate::statusline::StatusBridge>();
         bridge.release(&exit_token);
@@ -582,7 +575,8 @@ fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u
         index.set_group(id.to_owned(), group.to_owned());
     }
     index::changed(app);
-    json!({ "ok": true, "account": account["id"], "claudeVersion": claude_version })
+    // Read after the start: the first read runs Claude Code once more, which held every chat back at startup.
+    json!({ "ok": true, "account": account["id"], "claudeVersion": crate::update::claude_version(&claude, false).ok() })
 }
 
 // An administrator chat waits on the UAC prompt, so starts run off the main thread.
