@@ -7154,6 +7154,22 @@ const termOptions = () => ({
   },
 });
 
+// xterm draws every row again when a terminal scrolls, even a hidden one, and measures each letter of a hidden row anew because its width
+// reads 0. That kept a core busy with each chat working in a background tab, so a hidden terminal waits until it shows.
+function pauseHiddenDraws(term) {
+  const { _renderService: render, _selectionService: selection } = term._core;
+  const { handleSelectionChanged: draw, _handleIntersectionChange: seen } = render;
+  let waiting = false;
+  render.handleSelectionChanged = (...range) => {
+    waiting = render._isPaused;
+    if (!waiting) draw.apply(render, range);
+  };
+  render._handleIntersectionChange = (entry) => {
+    seen.call(render, entry);
+    if (waiting && !render._isPaused) selection.refresh();
+  };
+}
+
 // chain: the sessions this chat went through before, oldest first. It shows them above its terminal, in a scrolling shell the terminal keeps its full height in.
 // linkFrom: a handoff's parent, saved once the new session is indexed.
 // detach: a handoff that leaves the chain's own rules behind, recorded as a rules root once indexed so its rules chain starts fresh; its parent link stays.
@@ -7173,6 +7189,7 @@ async function openChat({ id, cwd, name, resume, group, space, handoff, chain, l
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.open(el);
+  pauseHiddenDraws(term);
 
   const chat = { id, cwd, name, el, root: shell ?? el, shell, chain: chain?.length ? chain : null, linkFrom, detach, showHistory, handoffPrompt: handoff?.prompt, term, fit, state: 'starting', trustUntil: null, status: null, busy: false, inputAt: 0, pendingSpace: space, group, tab, pinned: tab?.classList.contains('is-pinned') };
   chats.set(id, chat);
