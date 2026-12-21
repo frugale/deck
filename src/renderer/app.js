@@ -5198,7 +5198,10 @@ function showEarlier(chat, snapshot = '') {
   // The observer watches this, not the status row: a hidden element never intersects, so older sessions would stop loading.
   const sentinel = node('div', 'earlier__sentinel');
   // Older sessions go in after the status row, so this marker stays at the bottom, right above the terminal.
-  const now = node('div', 'earlier__now', t('earlier.now'));
+  const now = node('div', 'sdiv sdiv--now earlier__now');
+  now.setAttribute('role', 'separator');
+  const total = chat.chain.length + 1;
+  now.append(icon('activity'), node('b', '', t('earlier.session', { n: total, total })), node('span', 'meta', `\u00b7 ${t('earlier.now')}`));
   panel.append(sentinel, top, now);
   chat.shell.prepend(panel);
   const earlier = { panel, top, sentinel, next: chat.chain.length - 1, loading: false };
@@ -5637,7 +5640,7 @@ async function loadEarlier(chat) {
     ]);
     if (chain !== chat.chain || chats.get(chat.id) !== chat) return;
     const before = shell.scrollHeight;
-    earlier.top.after(earlierSession(chain[at], session, opening));
+    earlier.top.after(earlierSession(chain[at], session, opening, at + 1, chain.length + 1));
     earlier.next = at - 1;
     // The first load shows the terminal in full; later ones add above what is on screen, which stays where it is.
     if (at === chain.length - 1 && !chat.root.hidden) shell.scrollTop = shell.scrollHeight;
@@ -5725,6 +5728,7 @@ function eventRow(message) {
   const { kind, status, title = '', text = '' } = message;
   const row = node('div', `earlier__msg earlier__msg--event earlier__msg--${kind}`);
   if (status) row.dataset.status = status;
+  row.append(node('span', 'earlier__mark', '\u23bf'));
   const head = node('div', 'earlier__event');
   head.append(icon(EVENT_ICON[kind] ?? 'terminal'));
   const label = kind === 'task' ? [t(TASK_LABEL[status] ?? 'earlier.task'), message.id].filter(Boolean).join(' \u00b7 ') : kind === 'command-output' ? t('earlier.command-output') : '';
@@ -5756,13 +5760,16 @@ function earlierRow(message) {
   if (message.role === 'tool') {
     const { name, arg } = toolParts(message.text);
     row.dataset.tip = message.text;
-    row.append(icon(TOOL_ICON[name] ?? 'tools'), node('span', 'earlier__tool-name', name), node('span', 'earlier__tool-arg', arg));
+    row.append(node('span', 'earlier__mark', '\u23bf'), node('span', 'earlier__tool-name', name), node('span', 'earlier__tool-arg', arg));
     return row;
   }
+  // Claude Code's own marks: > before what you typed, a dot before Claude's answer.
+  row.append(node('span', 'earlier__mark', message.role === 'user' ? '>' : '\u25cf'));
   if (message.kind === 'command') {
     row.classList.add('earlier__msg--command');
     row.append(node('code', 'earlier__command', message.text));
-  } else row.append(renderMarkdown(message.text));
+  } else if (message.role === 'user') row.append(node('div', 'earlier__plain', message.text));
+  else row.append(renderMarkdown(message.text));
   const acts = node('div', 'earlier__acts');
   for (const [act, name, label] of [['cite', 'quote', t('earlier.cite')], ['copy', 'copy', t('earlier.copy')]]) {
     const button = earlierButton('earlier__act', name, label);
@@ -5784,47 +5791,39 @@ function earlierTools(messages) {
   }
   const chips = node('span', 'earlier__kinds');
   chips.append(...[...kinds].map(([name, count]) => node('span', 'earlier__kind', `${name} ${count}`)));
-  summary.append(disclosure(), node('span', 'earlier__count', tp('earlier.tools', messages.length)), chips);
+  summary.append(node('span', 'earlier__mark', '\u25cf'), node('span', 'earlier__count', tp('earlier.tools', messages.length)), chips, disclosure());
   const list = node('div', 'earlier__toollist');
   list.append(...messages.map(earlierRow));
   details.append(summary, list);
   return details;
 }
 
-// Messages in turns: a run from one sender shares an avatar and a label. Tool calls belong to Claude and fold together, and an event sits inside the turn around it.
+// Messages in turns, as the terminal printed them: tool calls belong to Claude and fold together, and an event sits inside the turn around it.
 function earlierTurn(who, messages) {
   const turn = node('div', `earlier__turn earlier__turn--${who}`);
-  const name = t(who === 'user' ? 'earlier.you' : 'earlier.claude');
-  const avatar = node('span', 'earlier__avatar', who === 'user' ? Array.from(name)[0] : undefined);
-  avatar.setAttribute('aria-hidden', 'true');
-  if (who !== 'user') avatar.append(icon('sparkle'));
-  const label = node('div', 'earlier__who');
-  label.append(node('span', 'earlier__name', name));
-  const time = clockOf(messages.find((message) => message.time)?.time);
-  if (time) label.append(node('span', 'earlier__time', time));
-  const body = node('div', 'earlier__body');
   for (let i = 0; i < messages.length;) {
     if (messages[i].role !== 'tool') {
-      body.append(earlierRow(messages[i++]));
+      turn.append(earlierRow(messages[i++]));
       continue;
     }
     const from = i;
     while (i < messages.length && messages[i].role === 'tool') i++;
-    body.append(earlierTools(messages.slice(from, i)));
+    turn.append(earlierTools(messages.slice(from, i)));
   }
-  turn.append(avatar, label, body);
   return turn;
 }
 
-function earlierSession(id, { path, messages, model }, opening) {
+// n of total: the session's place in its chat. Only the divider between sessions is designed (deck.html sdiv); the rest reads like the terminal.
+function earlierSession(id, { path, messages, model }, opening, n, total) {
   const section = node('div', 'earlier__session');
-  const started = messages.find((message) => message.time)?.time;
-  const date = started ? resetExact.format(new Date(started)) : '';
+  const times = messages.map((message) => Date.parse(message.time)).filter((time) => !Number.isNaN(time));
+  const date = times.length ? resetExact.format(new Date(times[0])) : '';
+  const span = times.length > 1 ? taskSpan(Math.round((times.at(-1) - times[0]) / 1000)) : '';
   Object.assign(section.dataset, { session: id, path, date });
-  const head = node('h3', 'earlier__head');
-  if (date) head.append(node('span', '', date));
-  if (date && model) head.append(node('span', 'earlier__dot'));
-  if (model) head.append(node('span', 'earlier__model', model));
+  const head = node('h3', 'sdiv earlier__head');
+  head.append(icon('handoff'), node('b', '', t('earlier.session', { n, total })));
+  const meta = [date, span, model].filter(Boolean);
+  if (meta.length) head.append(node('span', 'meta', `\u00b7 ${meta.join(' \u00b7 ')}`));
   head.append(earlierButton('earlier__open', 'external', t('earlier.open'), () => openEarlier(id)));
   section.append(head);
   if (!messages.length) section.append(node('p', 'earlier__note', t('earlier.empty')));
@@ -5848,7 +5847,7 @@ function earlierSession(id, { path, messages, model }, opening) {
   endTurn();
   const card = node('div', 'earlier__card');
   const title = node('div', 'earlier__card-head');
-  title.append(icon('handoff'), node('span', '', t('earlier.continued')));
+  title.append(node('span', 'earlier__mark', '\u273b'), node('span', '', t('earlier.continued')));
   card.append(title);
   if (opening) {
     const details = node('details');

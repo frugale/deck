@@ -1071,6 +1071,7 @@
   "earlier.output": "Uitvoer",
   "earlier.command-output": "Opdrachtuitvoer",
   "earlier.now": "Deze sessie",
+  "earlier.session": "Sessie {n} van {total}",
   "earlier.not-loaded.one": "{count} eerdere sessie niet geladen.",
   "earlier.not-loaded.other": "{count} eerdere sessies niet geladen.",
   "earlier.load.one": "Laden",

@@ -1071,6 +1071,7 @@
   "earlier.output": "Çıktı",
   "earlier.command-output": "Komut çıktısı",
   "earlier.now": "Bu oturum",
+  "earlier.session": "Oturum {n}/{total}",
   "earlier.not-loaded.one": "{count} önceki oturum yüklenmedi.",
   "earlier.not-loaded.other": "{count} önceki oturum yüklenmedi.",
   "earlier.load.one": "Yükle",

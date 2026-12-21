@@ -1121,6 +1121,7 @@
   "earlier.output": "Вивід",
   "earlier.command-output": "Вивід команди",
   "earlier.now": "Цей сеанс",
+  "earlier.session": "Сеанс {n} з {total}",
   "earlier.not-loaded.one": "{count} попередній сеанс не завантажено.",
   "earlier.not-loaded.few": "{count} попередні сеанси не завантажено.",
   "earlier.not-loaded.many": "{count} попередніх сеансів не завантажено.",

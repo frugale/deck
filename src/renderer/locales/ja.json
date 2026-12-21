@@ -1046,6 +1046,7 @@
   "earlier.output": "出力",
   "earlier.command-output": "コマンドの出力",
   "earlier.now": "このセッション",
+  "earlier.session": "セッション {n}/{total}",
   "earlier.not-loaded.other": "以前のセッション {count} 件は未読み込みです。",
   "earlier.load.other": "読み込む",
   "projects.nosuggest-selected.other": "{count} 件選択",

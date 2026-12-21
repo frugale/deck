@@ -1121,6 +1121,7 @@
   "earlier.output": "Dane wyjściowe",
   "earlier.command-output": "Dane wyjściowe polecenia",
   "earlier.now": "Ta sesja",
+  "earlier.session": "Sesja {n} z {total}",
   "earlier.not-loaded.one": "{count} wcześniejsza sesja niewczytana.",
   "earlier.not-loaded.few": "{count} wcześniejsze sesje niewczytane.",
   "earlier.not-loaded.many": "{count} wcześniejszych sesji niewczytanych.",

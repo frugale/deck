@@ -1073,6 +1073,7 @@
   "earlier.output": "Saída",
   "earlier.command-output": "Saída do comando",
   "earlier.now": "Esta sessão",
+  "earlier.session": "Sessão {n} de {total}",
   "earlier.not-loaded.one": "{count} sessão anterior por carregar.",
   "earlier.not-loaded.other": "{count} sessões anteriores por carregar.",
   "earlier.load.one": "Carregar",

@@ -1073,6 +1073,7 @@
   "earlier.output": "Sortie",
   "earlier.command-output": "Sortie de la commande",
   "earlier.now": "Cette session",
+  "earlier.session": "Session {n} sur {total}",
   "earlier.not-loaded.one": "{count} session précédente non chargée.",
   "earlier.not-loaded.other": "{count} sessions précédentes non chargées.",
   "earlier.load.one": "La charger",

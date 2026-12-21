@@ -1071,6 +1071,7 @@
   "earlier.output": "Ausgabe",
   "earlier.command-output": "Befehlsausgabe",
   "earlier.now": "Diese Sitzung",
+  "earlier.session": "Sitzung {n} von {total}",
   "earlier.not-loaded.one": "{count} frühere Sitzung nicht geladen.",
   "earlier.not-loaded.other": "{count} frühere Sitzungen nicht geladen.",
   "earlier.load.one": "Laden",

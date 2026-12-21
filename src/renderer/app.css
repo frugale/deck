@@ -782,74 +782,72 @@ details[open] > summary > .disclosure { transform: rotate(90deg); }
 /* A chat that took over a tab by a handoff: its earlier sessions sit above the terminal, which keeps the full height of the stage. */
 .chat-scroll { position: absolute; inset: auto 0 0; height: calc(100cqh - var(--head-h) - var(--foot-h) - var(--slot-h, 0px)); overflow-x: hidden; overflow-y: auto; container-type: size; scrollbar-width: thin; overflow-anchor: none; }
 .chat-scroll > .term { position: relative; inset: auto; height: calc(100cqh - 2 * var(--space-xs)); margin: var(--space-xs); }
-.earlier { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-lg); padding: var(--space-md) calc(var(--space-sm) + var(--space-xs)) var(--space-lg); background: var(--color-paper-2); }
-.earlier__top { display: grid; justify-items: start; gap: var(--space-xs); }
+/* Earlier sessions read like the terminal (deck.html): its text on its ground, and a slim divider between sessions, the only designed part. */
+.earlier { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); padding: var(--space-sm) var(--space-md) 0; background: var(--color-paper-3); color: var(--color-ink-2); font: 400 var(--term-fs) / 1.65 var(--font-outlier); }
+.earlier__top { display: grid; justify-items: start; gap: var(--space-xs); font-family: var(--font-body); }
 .earlier__top[hidden] { display: none; }
-.earlier__sentinel { height: 1px; margin-block-end: calc(-1 * var(--space-md) - 1px); }
-.earlier__session { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-md); }
-.earlier__note { margin: 0; color: var(--color-muted); font-size: var(--text-sm); }
-/* The session head is a chip that stays in view, so you always know which session you are reading. */
-.earlier__head { position: sticky; top: var(--space-xs); z-index: var(--z-raised); justify-self: center; display: inline-flex; align-items: center; gap: var(--space-xs); max-width: 100%; height: var(--size-control-sm); margin: 0; padding-inline: var(--space-sm); border-radius: var(--radius-pill); background: var(--color-control); box-shadow: var(--shadow-float); color: var(--color-ink-2); font-size: var(--text-xs); font-weight: 500; letter-spacing: normal; line-height: 1.5; white-space: nowrap; }
-.earlier__dot { width: var(--space-2xs); height: var(--space-2xs); border-radius: 50%; background: var(--color-muted); }
-.earlier__model { overflow: hidden; color: var(--color-muted); font-weight: 400; text-overflow: ellipsis; }
+.earlier__sentinel { height: 1px; margin-block-end: calc(-1 * var(--space-xs) - 1px); }
+.earlier__session { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2xs); }
+.earlier__note { margin: 0; color: var(--color-muted); }
+.sdiv { display: flex; align-items: center; gap: var(--space-xs); margin-block: var(--space-sm); padding: 0; border: 0; background: none; color: var(--color-ink-2); font: 400 var(--term-fs) / 1.4 var(--font-body); white-space: normal; text-align: start; }
+.sdiv::before, .sdiv::after { content: ""; flex: 1; min-width: var(--space-md); height: var(--rule-hair); background: var(--color-rule-2); }
+.sdiv > .icon { flex: none; width: var(--icon-sm); height: var(--icon-sm); color: var(--color-muted); }
+.sdiv b { flex: none; color: var(--color-ink); font-weight: 500; }
+.sdiv .meta { min-width: 0; overflow: hidden; color: var(--color-ink-2); font-size: var(--term-fs); text-overflow: ellipsis; white-space: nowrap; }
+.sdiv--now > .icon, .sdiv--now b { color: var(--color-ink); }
 .btn.earlier__open, .btn.earlier__act { width: var(--size-control-xs); height: var(--size-control-xs); padding: 0; }
-.btn.earlier__open { margin-inline-end: calc(-1 * var(--space-xs)); }
 .btn.earlier__open .icon, .btn.earlier__act .icon { width: var(--icon-sm); height: var(--icon-sm); }
-/* A turn: the sender's avatar in a gutter, the content beside it. */
-.earlier__turn { display: grid; grid-template-columns: var(--size-control-xs) minmax(0, 1fr); gap: var(--space-2xs) var(--space-sm); min-width: 0; }
-.earlier__avatar { grid-row: span 2; align-self: start; display: grid; place-items: center; width: var(--size-control-xs); height: var(--size-control-xs); border-radius: 50%; background: var(--color-control); color: var(--color-cool); font-size: var(--text-xs); font-weight: 500; user-select: none; }
-.earlier__turn--user .earlier__avatar { background: var(--color-select); color: var(--color-select-ink); }
-.earlier__avatar .icon { width: var(--icon-sm); height: var(--icon-sm); }
-.earlier__who { display: flex; align-items: center; gap: var(--space-xs); min-height: var(--size-control-xs); color: var(--color-muted); font-size: var(--text-xs); user-select: none; }
-.earlier__name { color: var(--color-ink); font-weight: 500; }
-.earlier__body { grid-column: 2; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); min-width: 0; }
-.earlier__msg { position: relative; min-width: 0; font-size: var(--text-sm); color: var(--color-ink); }
-.earlier__msg--user { padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-card); background: var(--color-control); }
-.earlier__msg--user:hover { background: color-mix(in oklab, var(--color-control) 95%, var(--color-ink)); }
-.earlier__msg--assistant { padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-card); background: var(--color-control-2); }
-.earlier__msg--assistant:hover { background: color-mix(in oklab, var(--color-control-2) 95%, var(--color-ink)); }
+
+/* A line: Claude Code's mark in a two-character gutter, then the text. */
+.earlier__turn { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2xs); min-width: 0; margin-block-start: var(--space-xs); }
+.earlier__msg { position: relative; display: grid; grid-template-columns: 2ch minmax(0, 1fr); align-items: start; min-width: 0; border-radius: var(--radius-sm); color: var(--color-ink-2); }
+.earlier__msg:hover { background: var(--color-highlight); }
 .earlier__msg:focus-visible { outline-offset: -2px; }
-.earlier__msg--command { width: fit-content; }
-.earlier__command { display: block; color: var(--color-ink); font-family: var(--font-outlier); font-size: var(--text-xs); overflow-wrap: anywhere; white-space: pre-wrap; }
-/* Cite and copy float over a message while the pointer or the focus is on it. */
+.earlier__msg > :not(.earlier__mark, .earlier__acts) { grid-column: 2; min-width: 0; }
+.earlier__mark { color: var(--color-muted); user-select: none; }
+.earlier__msg--user, .earlier__msg--user > .earlier__mark, .earlier__msg--assistant > .earlier__mark { color: var(--color-ink); }
+.earlier__plain { overflow-wrap: anywhere; white-space: pre-wrap; }
+.earlier__command { display: block; color: var(--color-ink); font: inherit; overflow-wrap: anywhere; white-space: pre-wrap; }
+.earlier .md { font: inherit; }
+
+/* Cite and copy float over a line while the pointer or the focus is on it. */
 .earlier__acts { position: absolute; top: calc(-1 * var(--space-sm)); right: var(--space-xs); display: none; gap: var(--space-3xs); padding: var(--space-3xs); border-radius: var(--radius-pill); background: var(--color-control); box-shadow: var(--shadow-float); }
 .earlier__msg:hover > .earlier__acts, .earlier__msg:focus-within > .earlier__acts { display: flex; }
-/* What the harness injected (background tasks, shell commands, command output, interrupts): muted lines that read as neither side of the chat. */
-.earlier__msg--event { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3xs); padding: var(--space-3xs) var(--space-xs); margin-inline: calc(-1 * var(--space-xs)); border-radius: var(--radius-card); color: var(--color-muted); font-size: var(--text-xs); }
-.earlier__msg--event:hover { background: var(--color-highlight); }
+
+/* What the harness injected (background tasks, shell commands, command output, interrupts): muted lines under the turn. */
+.earlier__msg--event { color: var(--color-muted); }
 .earlier__event { display: flex; align-items: center; gap: var(--space-xs); min-width: 0; }
-.earlier__event > .icon { width: var(--icon-sm); height: var(--icon-sm); }
-.earlier__event-label { flex: none; color: var(--color-ink-2); font-weight: 500; }
-.earlier__event-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-outlier); }
+.earlier__event > .icon { flex: none; width: var(--icon-sm); height: var(--icon-sm); }
+.earlier__event-label { flex: none; color: var(--color-ink-2); }
+.earlier__event-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .earlier__msg--event[data-status="completed"] > .earlier__event > .icon { color: var(--color-ok); }
 .earlier__msg--event[data-status="failed"] > .earlier__event > .icon { color: var(--color-bad); }
 .earlier__msg--event[data-status="stopped"] > .earlier__event > .icon, .earlier__msg--event[data-status="killed"] > .earlier__event > .icon { color: var(--color-warn); }
-.earlier__event-body > summary { width: fit-content; padding-inline: var(--space-2xs); border-radius: var(--radius-pill); color: var(--color-muted); cursor: pointer; }
-.earlier__event-body > summary:hover { color: var(--color-ink); background: var(--color-highlight); }
-.earlier__event-body > pre { max-height: 16em; margin: var(--space-3xs) 0 0; padding: var(--space-xs) var(--space-sm); overflow-x: hidden; overflow-y: auto; border-radius: var(--radius-card); background: var(--color-control-2); color: var(--color-ink-2); font-family: var(--font-outlier); font-size: var(--text-xs); overflow-wrap: anywhere; white-space: pre-wrap; scrollbar-width: thin; }
-/* Tool calls: one quiet line that opens into a list. */
+.earlier__event-body > summary, .earlier__card summary { width: fit-content; color: var(--color-muted); cursor: pointer; }
+.earlier__event-body > summary:hover, .earlier__card summary:hover { color: var(--color-ink); }
+.earlier__event-body > pre, .earlier__card pre { max-height: 16em; margin: var(--space-3xs) 0 0; padding: var(--space-xs) var(--space-sm); overflow-x: hidden; overflow-y: auto; border-radius: var(--radius-card); background: var(--color-control-2); color: var(--color-ink-2); font: inherit; overflow-wrap: anywhere; white-space: pre-wrap; }
+
+/* Tool calls: one line, a green dot and what ran, that opens into the list. */
 .earlier__tools { min-width: 0; }
-.earlier__tools > summary { display: inline-flex; align-items: center; gap: var(--space-xs); max-width: 100%; height: var(--size-control-sm); padding-inline: var(--space-xs) var(--space-sm); margin-inline-start: calc(-1 * var(--space-xs)); border-radius: var(--radius-pill); color: var(--color-muted); font-size: var(--text-xs); white-space: nowrap; cursor: pointer; }
-.earlier__tools > summary:hover { color: var(--color-ink); background: var(--color-highlight); }
-.earlier__count { color: var(--color-ink-2); font-weight: 500; }
-.earlier__kinds { display: inline-flex; gap: var(--space-2xs); min-width: 0; overflow: hidden; }
-.earlier__kind { display: inline-flex; align-items: center; height: var(--size-chip); padding-inline: var(--space-2xs); border-radius: var(--radius-sm); background: var(--color-control); font-family: var(--font-outlier); }
-.earlier__toollist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; margin-block-start: var(--space-2xs); padding: var(--space-2xs); border-radius: var(--radius-card); background: var(--color-control-2); }
-.earlier__msg--tool { display: grid; grid-template-columns: var(--icon-sm) 7ch minmax(0, 1fr); align-items: center; gap: var(--space-xs); height: var(--size-control-xs); padding-inline: var(--space-xs); border-radius: var(--radius-sm); color: var(--color-muted); font-family: var(--font-outlier); font-size: var(--text-xs); }
-.earlier__msg--tool:hover { background: var(--color-highlight); color: var(--color-ink-2); }
-.earlier__msg--tool > .icon { width: var(--icon-sm); height: var(--icon-sm); }
+.earlier__tools > summary { display: grid; grid-template-columns: 2ch auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-xs); border-radius: var(--radius-sm); color: var(--color-muted); cursor: pointer; list-style: none; }
+.earlier__tools > summary::-webkit-details-marker { display: none; }
+.earlier__tools > summary:hover { background: var(--color-highlight); color: var(--color-ink-2); }
+.earlier__tools > summary > .earlier__mark { color: var(--color-ok); }
+.earlier__count { color: var(--color-ink); font-weight: 500; }
+.earlier__kinds { display: inline-flex; gap: var(--space-xs); min-width: 0; overflow: hidden; white-space: nowrap; }
+.earlier__toollist { display: grid; grid-template-columns: minmax(0, 1fr); padding-inline-start: 2ch; }
+.earlier__msg--tool { grid-template-columns: 2ch 10ch minmax(0, 1fr); color: var(--color-muted); }
+.earlier__msg--tool > .earlier__tool-arg { grid-column: 3; }
 .earlier__tool-name, .earlier__tool-arg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .earlier__tool-name { color: var(--color-ink-2); }
-/* The handoff: a card that closes the session and says where it went. */
-.earlier__card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); padding: var(--space-sm); border-radius: var(--radius-card); background: var(--color-control-2); font-size: var(--text-sm); }
-.earlier__card-head { display: flex; align-items: center; gap: var(--space-xs); color: var(--color-ink-2); font-weight: 500; }
-.earlier__card-head .icon { color: var(--color-ink); }
-.earlier__card summary { width: fit-content; height: var(--size-control-xs); gap: var(--space-2xs); padding-inline: var(--space-xs); margin-inline-start: calc(-1 * var(--space-xs)); border-radius: var(--radius-pill); color: var(--color-muted); font-size: var(--text-xs); cursor: pointer; }
-.earlier__card summary:hover { color: var(--color-ink); background: var(--color-highlight); }
-.earlier__card pre { margin: var(--space-2xs) 0 0; padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-card); background: var(--color-control); color: var(--color-ink-2); font-family: var(--font-outlier); font-size: var(--text-xs); overflow-wrap: anywhere; white-space: pre-wrap; }
+
+/* The handoff closes the session like the terminal's last line. */
+.earlier__card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2xs); margin-block-start: var(--space-xs); color: var(--color-muted); }
+.earlier__card-head { display: grid; grid-template-columns: 2ch minmax(0, 1fr); }
+.earlier__card > details { padding-inline-start: 2ch; }
+
 /* Where the live terminal starts. */
-.earlier__now { display: flex; align-items: center; gap: var(--space-sm); color: var(--color-ink); font-size: var(--text-xs); font-weight: 500; }
-.earlier__now::after { content: ''; flex: 1; height: var(--rule-hair); background: var(--color-rule); }
+.earlier__now { margin-block-end: 0; }
 .to-terminal { position: absolute; bottom: var(--space-md); left: 50%; translate: -50% 0; z-index: calc(var(--z-raised) + var(--z-base)); padding-inline: var(--space-sm) var(--space-md); background: var(--color-control-2); box-shadow: var(--shadow-float); }
 /* Split view (the split-view preview): two to four panes over the stage, each a chat with its header, terminal and bar.
    The focused pane is the active chat, so the bottom bar and the details panel follow it. */

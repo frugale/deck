@@ -1046,6 +1046,7 @@
   "earlier.output": "출력",
   "earlier.command-output": "명령 출력",
   "earlier.now": "이 세션",
+  "earlier.session": "세션 {n}/{total}",
   "earlier.not-loaded.other": "이전 세션 {count}개를 불러오지 않았습니다.",
   "earlier.load.other": "불러오기",
   "projects.nosuggest-selected.other": "{count}개 선택됨",

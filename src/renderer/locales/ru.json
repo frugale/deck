@@ -1121,6 +1121,7 @@
   "earlier.output": "Вывод",
   "earlier.command-output": "Вывод команды",
   "earlier.now": "Этот сеанс",
+  "earlier.session": "Сеанс {n} из {total}",
   "earlier.not-loaded.one": "{count} прежний сеанс не загружен.",
   "earlier.not-loaded.few": "{count} прежних сеанса не загружены.",
   "earlier.not-loaded.many": "{count} прежних сеансов не загружено.",

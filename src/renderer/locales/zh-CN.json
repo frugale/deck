@@ -1046,6 +1046,7 @@
   "earlier.output": "输出",
   "earlier.command-output": "命令输出",
   "earlier.now": "本次会话",
+  "earlier.session": "第 {n} 个会话，共 {total} 个",
   "earlier.not-loaded.other": "{count} 个之前的会话未加载。",
   "earlier.load.other": "加载",
   "projects.nosuggest-selected.other": "已选 {count} 个",
