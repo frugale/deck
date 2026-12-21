@@ -15402,7 +15402,18 @@ function drawPlugins(result, states = result.states) {
     return row;
   }));
   pluginJump = null;
-  if (!shown.length) $('plugins-list').append(emptyState(t('plugins.installed.empty')));
+  if (!shown.length) {
+    // v3 empty state: its button goes to Install.
+    const box = node('div', 'state');
+    const mark = node('span', 'state__icon');
+    mark.append(icon('package'));
+    const find = node('button', 'btn btn--accent');
+    find.type = 'button';
+    find.append(icon('search'), node('span', '', t('plugins.empty.find')));
+    find.onclick = () => { $('plugins-request').scrollIntoView({ block: 'center' }); $('plugins-request').focus(); };
+    box.append(mark, node('p', 'state__title', t('plugins.empty.title')), node('p', 'state__text', t('plugins.empty.text')), find);
+    $('plugins-list').append(box);
+  }
 }
 
 // The row's radio and data-state hold the state the latest change asked for.

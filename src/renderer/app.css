@@ -1825,6 +1825,7 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 #settings-training-state { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-xs); }
 #settings-training-state[hidden], #settings-training-state:not(.row__warn) > .icon { display: none; }
 #settings-dialog .group__rows { border-radius: var(--radius-card); background: var(--color-paper-2); }
+#settings-dialog .group__rows:has(> .state:only-child) { padding: 0; background: none; }
 #settings-dialog .row + .row { border-block-start: var(--rule-hair) solid var(--color-rule); }
 #settings-dialog .group__title--act { display: flex; align-items: center; gap: var(--space-xs); }
 #settings-dialog .group__title--act .btn { margin-inline-start: auto; height: var(--size-control-xs); font-size: var(--text-xs); }

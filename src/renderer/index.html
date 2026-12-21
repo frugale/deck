@@ -46,6 +46,7 @@
   <symbol id="i-shield" viewBox="0 0 16 16"><path d="M8 1.75 13 3.75v4c0 3-2.2 5.3-5 6.5-2.8-1.2-5-3.5-5-6.5v-4z"/></symbol>
   <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7" rx="2"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></symbol>
   <symbol id="i-plug" viewBox="0 0 16 16"><path d="M6 1.75v3m4-3v3M4.25 4.75h7.5V7a3.75 3.75 0 0 1-7.5 0zM8 10.75v3.5"/></symbol>
+  <symbol stroke-width="2.25" id="i-package" viewBox="0 0 24 24"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></symbol>
   <symbol id="i-puzzle" viewBox="0 0 16 16"><path d="M2.5 5h3a1.5 1.5 0 0 1 3 0h3v3a1.5 1.5 0 0 1 0 3v3h-9z"/></symbol>
   <symbol id="i-user" viewBox="0 0 16 16"><circle cx="8" cy="5.5" r="2.75"/><path d="M2.75 13.5a5.25 5.25 0 0 1 10.5 0"/></symbol>
   <symbol id="i-tasks" viewBox="0 0 16 16"><path d="m2.5 4.5 1.25 1.25L6 3.5m-3.5 7 1.25 1.25L6 9.5M8.5 4.75h5M8.5 10.75h5"/></symbol>
@@ -605,7 +606,7 @@
         <details class="tree tree--path" data-sec="extensions"><summary class="navrow" data-section="extensions"><svg class="icon" aria-hidden="true"><use href="#i-plug"/></svg><span class="navrow__t" data-i18n="extensions.title">Extensions</span><svg class="icon icon--sm tree__chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
         <div class="tree__kids">
           <button class="navrow" type="button" data-section="extensions" data-sub="mcp"><svg class="icon" aria-hidden="true"><use href="#i-server"/></svg><span class="navrow__t" data-i18n="mcp.title">MCP servers</span><span class="navrow__meta n" hidden></span></button>
-          <button class="navrow" type="button" data-section="extensions" data-sub="plugins"><svg class="icon" aria-hidden="true"><use href="#i-puzzle"/></svg><span class="navrow__t" data-i18n="plugins.title">Plugins</span><span class="navrow__meta n" hidden></span></button>
+          <button class="navrow" type="button" data-section="extensions" data-sub="plugins"><svg class="icon" aria-hidden="true"><use href="#i-package"/></svg><span class="navrow__t" data-i18n="plugins.title">Plugins</span><span class="navrow__meta n" hidden></span></button>
         </div></details>
       </div>
       <div class="nav nav__grp">
@@ -995,9 +996,9 @@
         <h2><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-plug"/></svg></span><span data-i18n="extensions.title">Extensions</span></h2>
         <div class="group"><div class="group__rows"><div class="row"><div class="row__text"><label class="row__label" for="ext-scope" data-i18n="extensions.scope.label">Apply changes to</label><p class="row__hint" data-i18n="extensions.scope.hint">Catalog and default settings, or only a workspace or group.</p></div><div class="row__ctl"><select class="select" id="ext-scope"><button><selectedcontent></selectedcontent></button></select></div></div></div></div>
         <div class="pv-panel" data-subp="plugins" id="ext-plugins">
-          <h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-puzzle"/></svg></span><span data-i18n="plugins.title">Plugins</span></h3>
+          <h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-package"/></svg></span><span data-i18n="plugins.title">Plugins</span><span class="group__tools ext-all"><button id="plugins-clean" class="btn btn--ghost btn--xs" type="button" data-tip="Find plugins and MCP servers in every account, bring them into the Deck store and remove old copies, with a backup" data-i18n-tip="common.import-clean.tip" data-i18n="common.import-clean.label">Import and clean…</button></span></h3>
         <div class="group ext-all" data-group="plugins-installed">
-          <h3 class="group__title group__title--sec group__title--act"><svg class="icon" aria-hidden="true"><use href="#i-puzzle"/></svg><span data-i18n="plugins.installed.title">Installed</span><button id="plugins-clean" class="btn btn--ghost" type="button" data-tip="Find plugins and MCP servers in every account, bring them into the Deck store and remove old copies, with a backup" data-i18n-tip="common.import-clean.tip" data-i18n="common.import-clean.label">Import and clean…</button></h3>
+          <h3 class="group__title group__title--sec"><svg class="icon" aria-hidden="true"><use href="#i-package"/></svg><span data-i18n="plugins.installed.title">Installed</span></h3>
           <div id="plugins-list" class="group__rows"></div>
         </div>
         <div class="group ext-all" data-group="plugins-recommend">
