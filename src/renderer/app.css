@@ -1815,10 +1815,10 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 #settings-dialog .group--multi > .group__title + .group { margin-block-start: var(--space-md); }
 #settings-dialog .task-samples { display: grid; gap: var(--space-3xs); padding-block: var(--space-xs); border-block-start: var(--rule-hair) solid var(--color-rule); }
 /* Frugal tag: one small mark on every setting the plugin owns */
-.ftag { display: inline-flex; align-items: center; gap: var(--space-3xs); flex: none; height: 1rem; margin-inline-start: var(--space-xs); padding-inline: var(--space-2xs) 5px; border-radius: var(--radius-sm); background: var(--color-control); color: var(--color-ink-2); font-size: 0.6875rem; font-weight: 500; line-height: 1; vertical-align: baseline; cursor: default; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
-#settings-dialog .ftag .icon { width: 10px; height: 10px; color: var(--color-ink-2); stroke-width: 1.75; }
+.ftag { display: inline-grid; place-items: center; flex: none; width: var(--icon); height: var(--icon); margin-inline-start: var(--space-2xs); border-radius: var(--radius-sm); color: var(--color-muted); vertical-align: middle; cursor: default; transition: color var(--dur-short) var(--ease-out); }
+#settings-dialog .ftag .icon { width: var(--icon-sm); height: var(--icon-sm); color: inherit; }
 .icon:has(> use[href="#i-logo"]), .icon:has(> use[href="#i-frugal"]) { fill: currentColor; stroke: none; }
-.ftag:hover { background: var(--color-highlight); color: var(--color-ink); filter: brightness(1.14); }
+.ftag:hover { color: var(--color-ink); }
 .ftag:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 #settings-dialog .main__title .ftag { margin-inline-start: 0; }
 /* While the plugin list loads, the tag's logo turns into a spinner. */

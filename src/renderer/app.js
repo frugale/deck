@@ -14397,7 +14397,7 @@ function frugalTag(tip) {
   tag.dataset.tip = t(tip);
   const mark = icon('logo');
   mark.classList.add('icon--sm');
-  tag.append(mark, t('settings.frugal.title'));
+  tag.append(mark);
   return tag;
 }
 
