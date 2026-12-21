@@ -2148,6 +2148,7 @@
   "rec.pen.arrow": "Arrow",
   "rec.pen.box": "Box",
   "rec.pen.clear": "Clear all",
+  "rec.pen.cleared": "Drawing cleared",
   "rec.pen.done": "Done",
   "rec.pen.done.tip": "Back to the recording",
   "rec.pen.fade": "Fades in 3 s",

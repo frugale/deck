@@ -2150,6 +2150,7 @@
   "rec.pen.arrow": "Flèche",
   "rec.pen.box": "Rectangle",
   "rec.pen.clear": "Tout effacer",
+  "rec.pen.cleared": "Dessin effacé",
   "rec.pen.done": "Terminé",
   "rec.pen.done.tip": "Revenir à l’enregistrement",
   "rec.pen.fade": "S'efface en 3 s",

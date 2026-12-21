@@ -2084,6 +2084,7 @@
   "rec.pen.arrow": "箭头",
   "rec.pen.box": "矩形",
   "rec.pen.clear": "全部清除",
+  "rec.pen.cleared": "已清除绘图",
   "rec.pen.done": "完成",
   "rec.pen.done.tip": "返回录制",
   "rec.pen.fade": "3 秒后淡出",

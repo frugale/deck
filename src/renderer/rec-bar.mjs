@@ -256,6 +256,37 @@ $('pen-done').onclick = () => act('pen', { on: false });
 $('undo').onclick = () => ink('undo');
 $('clear').onclick = () => ink('clear');
 
+// Clear all leaves the preview's toast with an Undo for a while; the ink window says when there is nothing to put back.
+const cleared = $('cleared');
+let clearedTimer = 0;
+const clearedGone = () => {
+  if (!cleared.classList.contains('is-leaving')) return;
+  cleared.classList.remove('is-leaving');
+  cleared.hidden = true;
+};
+function showCleared(on) {
+  clearTimeout(clearedTimer);
+  if (on) {
+    cleared.classList.remove('is-leaving');
+    cleared.hidden = false;
+    clearedTimer = setTimeout(function later() {
+      if (cleared.matches(':hover, :focus-within')) clearedTimer = setTimeout(later, 1000);
+      else showCleared(false);
+    }, 5000);
+  } else if (!cleared.hidden && !cleared.classList.contains('is-leaving')) {
+    cleared.classList.add('is-leaving');
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return clearedGone();
+    cleared.addEventListener('transitionend', clearedGone, { once: true });
+    // A throttled window may never end the transition.
+    setTimeout(clearedGone, 400);
+  }
+}
+$('cleared-undo').onclick = () => {
+  ink('undo');
+  showCleared(false);
+};
+$('cleared-x').onclick = () => showCleared(false);
+
 $('note-cancel').onclick = closeNote;
 $('note-add').onclick = addNote;
 $('notepop').addEventListener('keydown', (event) => {
@@ -295,6 +326,7 @@ $('send').onclick = () => {
 $('done-x').onclick = () => act('close-done');
 
 await startPage();
+await tauri.event.listen('rec-ink-cleared', ({ payload }) => showCleared(Boolean(payload?.undo)));
 const [before, after = ''] = t('rec.note.hint').split('{key}');
 const key = document.createElement('kbd');
 key.textContent = 'Enter';

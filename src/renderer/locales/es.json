@@ -2150,6 +2150,7 @@
   "rec.pen.arrow": "Flecha",
   "rec.pen.box": "Rectángulo",
   "rec.pen.clear": "Borrar todo",
+  "rec.pen.cleared": "Dibujo borrado",
   "rec.pen.done": "Listo",
   "rec.pen.done.tip": "Volver a la grabación",
   "rec.pen.fade": "Se desvanece en 3 s",

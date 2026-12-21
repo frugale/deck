@@ -11,6 +11,12 @@ let drawing = null;
 let spotting = false;
 // The marks Clear all took away, until the next stroke: Undo puts them back.
 let cleared = null;
+// The bar shows Undo while there is something to put back.
+function setCleared(marks) {
+  const had = Boolean(cleared);
+  cleared = marks;
+  if (had !== Boolean(marks)) tauri.event.emitTo('rec-bar', 'rec-ink-cleared', { undo: Boolean(marks) }).catch(() => {});
+}
 
 function remove(mark) {
   clearTimeout(mark.fade);
@@ -20,13 +26,13 @@ const clear = (keep = false) => {
   drawing = null;
   const marks = [...ink.children].filter((mark) => !mark.hasAttribute('data-fading'));
   [...ink.children].forEach(remove);
-  cleared = keep && marks.length ? marks : null;
+  setCleared(keep ? (marks.length ? marks : cleared) : null);
 };
 function undo() {
   if (cleared) {
     ink.append(...cleared);
     if (session?.penFade) cleared.forEach((mark) => (mark.fade = setTimeout(fade, FADE_AFTER, mark)));
-    cleared = null;
+    setCleared(null);
     return;
   }
   const mark = ink.lastElementChild;
@@ -76,7 +82,7 @@ ink.addEventListener('pointerdown', (event) => {
   mark.style.stroke = `var(--color-${session.penColor})`;
   mark.setAttribute('d', path);
   ink.append(mark);
-  cleared = null;
+  setCleared(null);
   drawing = { mark, start, path };
 });
 ink.addEventListener('pointermove', (event) => {

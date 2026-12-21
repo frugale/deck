@@ -2084,6 +2084,7 @@
   "rec.pen.arrow": "矢印",
   "rec.pen.box": "四角形",
   "rec.pen.clear": "すべて消去",
+  "rec.pen.cleared": "描画を消去しました",
   "rec.pen.done": "完了",
   "rec.pen.done.tip": "録画に戻る",
   "rec.pen.fade": "3 秒で消える",

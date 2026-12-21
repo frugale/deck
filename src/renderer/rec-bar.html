@@ -40,6 +40,7 @@
 <body>
 <svg hidden>
   <symbol id="i-arrow-up-right" viewBox="0 0 24 24"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></symbol>
   <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
   <symbol id="i-eraser" viewBox="0 0 24 24"><path d="M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21"/><path d="m5.082 11.09 8.828 8.828"/></symbol>
   <symbol id="i-flashlight" viewBox="0 0 24 24"><path d="M12 13v1"/><path d="M17 2a1 1 0 0 1 1 1v4a3 3 0 0 1-.6 1.8l-.6.8A4 4 0 0 0 16 12v8a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2v-8a4 4 0 0 0-.8-2.4l-.6-.8A3 3 0 0 1 6 7V3a1 1 0 0 1 1-1z"/><path d="M6 6h12"/></symbol>
@@ -118,6 +119,8 @@
     <span class="mini__sep"></span>
     <button class="btn" id="pen-done" type="button" data-tip="Back to the recording" data-i18n-tip="rec.pen.done.tip" data-kbd="Esc" data-i18n="rec.pen.done">Done</button>
   </div>
+
+  <div class="toast" id="cleared" role="status" hidden><svg class="icon"><use href="#i-check"/></svg><span data-i18n="rec.pen.cleared">Drawing cleared</span><div class="toast__acts"><button class="btn btn--xs" id="cleared-undo" type="button" data-i18n="common.undo">Undo</button><button class="btn btn--ghost btn--xs btn--icon" id="cleared-x" type="button" aria-label="Close" data-i18n-aria-label="common.close" data-tip="Close" data-i18n-tip="common.close"><svg class="icon icon--sm"><use href="#i-x"/></svg></button></div></div>
 
   <div class="notepop" id="notepop" role="dialog" aria-label="Note" data-i18n-aria-label="rec.note.title" hidden>
     <header><span data-i18n="rec.note.title" style="color:inherit;font:inherit">Note</span> <span id="note-at"></span></header>
