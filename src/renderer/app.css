@@ -308,6 +308,8 @@ select.select { height: var(--size-control-sm); min-width: 9rem; padding-inline:
 .state__icon { display: grid; place-items: center; width: var(--size-control); height: var(--size-control); border-radius: var(--radius-pill); background: var(--color-control-2); color: var(--color-ink-2); }
 .state__title { color: var(--color-ink); font-size: var(--text-md); font-weight: 500; }
 .state__text { max-width: 36ch; }
+/* v3: a chat with no activity shows one state instead of empty Tasks, Monitors and Commands. */
+.info__scroll:has(> #info-activity-state:not([hidden]) > .state--empty) > :is(#info-subagents, #info-monitors, #info-commands) { display: none; }
 .state--bad .state__icon { background: var(--color-bad-soft); color: var(--color-bad); }
 .state .btn { margin-block-start: var(--space-2xs); }
 .skel, .sk { position: relative; overflow: hidden; display: block; height: var(--space-sm); border-radius: var(--radius-xs); background: var(--color-control-2); }

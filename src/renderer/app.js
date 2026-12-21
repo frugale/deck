@@ -4943,6 +4943,7 @@ function drawInfoLoadState(id, state, message, chat, retry) {
   mark.setAttribute('aria-hidden', 'true');
   if (state !== 'loading') mark.append(icon(retry ? 'circle-alert' : id === 'info-procs-state' ? 'cpu' : 'tasks'));
   box.prepend(mark);
+  if (empty && id === 'info-activity-state') mark.after(node('p', 'state__title', t('info.activity.title')));
   panel.replaceChildren(box);
   panel.hidden = false;
 }
