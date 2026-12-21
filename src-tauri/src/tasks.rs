@@ -70,15 +70,9 @@ pub async fn chat_subagents(app: AppHandle, id: String, cwd: String) -> Vec<Valu
         if let Some(session) = &session {
             folders.extend(Path::new(session["file"].as_str().unwrap_or_default()).parent().map(Path::to_path_buf));
         }
-        // Polled every few seconds: the folder sweep only runs for a chat the index does not know yet.
-        for account in accounts {
-            let root = Path::new(account["configDir"].as_str().unwrap_or_default()).join("projects");
-            for entry in fs::read_dir(root).into_iter().flatten().flatten() {
-                if entry.file_type().is_ok_and(|kind| kind.is_dir() || kind.is_symlink()) && !folders.contains(&entry.path()) {
-                    folders.push(entry.path());
-                }
-            }
-        }
+        // Polled every few seconds: a chat the index does not know yet goes straight to its own folder, never through the thousands beside it.
+        let slug = crate::index::project_slug(Path::new(&cwd));
+        folders.extend(accounts.iter().map(|account| Path::new(account["configDir"].as_str().unwrap_or_default()).join("projects").join(&slug)));
         let jobs = crate::compat::data_dir(&home).join("jobs.jsonl");
         let history = home.join(".frugale").join("deck").join("tasks.jsonl");
         collect(&mut CACHE.lock().unwrap(), &id, &cwd, &folders, &jobs, &history)
