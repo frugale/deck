@@ -11102,7 +11102,11 @@ function projectBranch(key, label, mark, body, item) {
   row.append(item ? projectNodeButton(fold, item, 'fold') : fold);
   if (item) {
     row.dataset.dropNode = item.id;
-    const title = projectNodeButton(projectButton('', (event) => selectProject(item, event), 'project-name'), item, 'main');
+    // A click on a group or workspace row also opens or closes it, as in the sidebar (feedback point 123).
+    const title = projectNodeButton(projectButton('', (event) => {
+      selectProject(item, event);
+      if (!event.shiftKey && !event.ctrlKey && !event.metaKey) fold.click();
+    }, 'project-name'), item, 'main');
     title.draggable = true;
     title.append(mark, node('span', 'row__t', label));
     row.append(title);
