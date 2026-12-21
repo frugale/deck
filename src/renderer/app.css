@@ -1745,10 +1745,8 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 #settings-dialog [data-section="accounts"] :is(.pv-panel, .group) > .empty { padding: 0 0 0 var(--space-md); border-radius: 0; background: none; font-size: var(--text-xs); }
 #settings-dialog [data-section="accounts"] .row .empty { padding: 0; }
 #settings-dialog .group--multi { gap: 0; }
-/* box titles of a subsection with several boxes: smaller and muted; the text lines up with the row labels, the icon hangs in the gutter */
-#settings-dialog .group__title.group__title--sec { margin-block: 0; padding-inline: var(--box-pad); color: var(--color-muted); font-size: var(--text-xs); }
-/* Projects options name a choice, like the move dialog's steps: a step larger (feedback 2026-12-20). */
-#settings-dialog [data-section="projects"] .group__title.group__title--sec { color: var(--color-ink-2); font-size: var(--text-sm); }
+/* box titles of a subsection with several boxes: quieter than the section's; the text lines up with the row labels, the icon hangs in the gutter */
+#settings-dialog .group__title.group__title--sec { margin-block: 0; padding-inline: var(--box-pad); color: var(--color-ink-2); font-size: var(--text-sm); }
 #settings-dialog .group--multi > .group__title + .group { margin-block-start: var(--space-md); }
 #settings-dialog .task-samples { display: grid; gap: var(--space-3xs); padding-block: var(--space-xs); border-block-start: var(--rule-hair) solid var(--color-rule); }
 /* Frugal tag: one small mark on every setting the plugin owns */
