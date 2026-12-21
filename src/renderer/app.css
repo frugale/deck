@@ -1097,7 +1097,7 @@ meter::-webkit-meter-even-less-good-value { background: var(--color-bad); border
 #account-dialog { overflow-x: hidden; overflow-y: auto; }
 #account-dialog[data-view="sign-in"] { width: min(var(--dialog-sm), calc(100% - 2rem)); }
 #account-dialog[data-view="sign-in"] form { grid-template-columns: minmax(0, 1fr); }
-#account-sign-in { display: contents; }
+#account-sign-in:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-md); }
 #account-terminal .xterm { height: 100%; }
 
 /* Steps: a vertical timeline; the running step opens its body */
