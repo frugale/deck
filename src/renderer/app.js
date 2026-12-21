@@ -15077,7 +15077,7 @@ function mcpEmptyState() {
 function mcpGroup(title, rows, empty = '', glyph = 'server') {
   const group = node('div', 'group');
   const list = node('div', 'group__rows');
-  list.append(...(rows.length ? rows.map(mcpRow) : [node('p', 'mcp__empty', empty)]));
+  list.append(...(rows.length || !empty ? rows.map(mcpRow) : [node('p', 'mcp__empty', empty)]));
   const head = node('h3', 'group__title group__title--sec');
   head.append(icon(glyph), node('span', '', title));
   group.append(head, list);
@@ -15154,8 +15154,10 @@ function drawMcp(result) {
   ];
   const deckGroup = mcpGroup(t('mcp.group.yours'), yours);
   deckGroup.id = 'mcp-deck';
-  deckGroup.hidden = !yours.length;
-  list.replaceChildren(deckGroup, ...(yours.length ? [] : [mcpEmptyState()]));
+  // Empty: the Your servers title stays, the state takes the rows' place.
+  deckGroup.querySelector('.group__rows').hidden = !yours.length;
+  if (!yours.length) deckGroup.append(mcpEmptyState());
+  list.replaceChildren(deckGroup);
   // Not connected and Removed are their own tabs; the folder dialog shows its tab only when it holds something.
   const failing = rows.filter((row) => !row.connected && !row.auth && !fromPlugin(row));
   const removed = result.removed ?? [];
@@ -15287,7 +15289,7 @@ $('mcp-new-add').onclick = async () => {
   const section = $('mcp-deck')?.querySelector('.group__rows');
   section?.querySelector('.mcp__empty')?.remove();
   $('mcp-empty')?.remove();
-  if ($('mcp-deck')) $('mcp-deck').hidden = false;
+  if (section) section.hidden = false;
   for (const input of mcpBody.querySelectorAll(`input[data-name="${CSS.escape(server.name)}"]`)) input.closest('.ent').remove();
   const row = mcpRow(deckRow(server.name, server.transport === 'stdio' ? { type: 'stdio', command: server.target } : { type: server.transport, url: server.target }, true));
   section?.append(row);
