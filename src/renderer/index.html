@@ -337,19 +337,25 @@
 <div id="info-resize" class="sidebar__resize info__resize" role="separator" aria-orientation="vertical" aria-label="Resize the details panel" tabindex="0" data-tip="Drag to resize. Double-click to reset" hidden data-i18n-aria-label="info.resize.label" data-i18n-tip="common.resize.tip"></div>
 </div>
 </div>
-<dialog id="palette" class="palette" closedby="any" aria-label="Search chats" data-i18n-aria-label="palette.label">
-  <div class="palette__search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="palette-query" class="palette__query" type="text" role="combobox" aria-controls="palette-list" aria-expanded="true" aria-autocomplete="list" aria-label="Search chats" placeholder="Search titles, folders and messages" autocomplete="off" spellcheck="false" data-i18n-aria-label="palette.label" data-i18n-placeholder="palette.query.placeholder"></div>
-  <p id="palette-hint" class="palette__note" data-i18n="palette.hint">Filters: folder: account: file: tool: before: after: (dates as YYYY-MM-DD)</p>
-  <div id="palette-list" class="palette__list" role="listbox" aria-label="Chats" data-i18n-aria-label="palette.list.label"></div>
-  <div id="palette-state" class="empty" hidden>
-    <p id="palette-empty" role="status"></p>
-    <button id="palette-retry" class="btn" type="button" hidden data-i18n="common.retry">Retry</button>
+<dialog id="palette" class="dlg pal" closedby="any" aria-label="Search chats" data-i18n-aria-label="palette.label">
+  <div class="dlg__head"><label class="field pal__q"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="palette-query" type="text" role="combobox" aria-controls="palette-list" aria-expanded="true" aria-autocomplete="list" aria-label="Search chats" placeholder="Search titles, folders and messages" autocomplete="off" spellcheck="false" data-i18n-aria-label="palette.label" data-i18n-placeholder="palette.query.placeholder"><kbd>Esc</kbd></label></div>
+  <div class="dlg__body pal__body">
+    <p id="palette-hint" class="meta pal__hint" data-i18n="palette.hint">Filters: folder: account: file: tool: before: after: (dates as YYYY-MM-DD)</p>
+    <div id="palette-list" class="pal__list" role="listbox" aria-label="Chats" data-i18n-aria-label="palette.list.label"></div>
+    <div id="palette-state" class="state" hidden>
+      <span class="state__icon"><svg class="icon icon--lg" aria-hidden="true"><use href="#i-search"/></svg></span>
+      <p id="palette-empty" class="state__title" role="status"></p>
+      <p id="palette-empty-text" class="state__text"></p>
+      <button id="palette-retry" class="btn" type="button" hidden data-i18n="common.retry">Retry</button>
+    </div>
   </div>
-  <div id="palette-ai" class="palette__ai" hidden>
-    <select id="palette-effort" aria-label="Effort for AI search" data-i18n-aria-label="palette.effort.label"><option value="low" selected data-i18n="common.effort.low">Low</option><option value="medium" data-i18n="common.effort.medium">Medium</option><option value="high" data-i18n="common.effort.high">High</option></select>
-    <button id="palette-ask" class="btn" type="button" data-tip="Describe the chat you are looking for and Claude finds it in your messages" data-i18n-tip="palette.ask.tip" data-i18n="palette.ask.label">Ask AI<kbd class="kbd" aria-hidden="true"><b>Ctrl</b><b>Enter</b></kbd></button>
+  <div class="dlg__foot">
+    <span class="dlg__aside meta"><kbd>↑</kbd><kbd>↓</kbd><span data-i18n="palette.move">move</span><kbd>Enter</kbd><span data-i18n="palette.open">open</span></span>
+    <span id="palette-ai" class="pal__ai" hidden>
+      <select id="palette-effort" class="select" aria-label="Effort for AI search" data-i18n-aria-label="palette.effort.label"><button><selectedcontent></selectedcontent></button><option value="low" selected data-i18n="common.effort.low">Low</option><option value="medium" data-i18n="common.effort.medium">Medium</option><option value="high" data-i18n="common.effort.high">High</option></select>
+      <button id="palette-ask" class="btn btn--accent" type="button" data-kbd="Ctrl+Enter"><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg><span data-i18n="palette.ask.label">Search with AI</span></button>
+    </span>
   </div>
-  <p id="palette-sends" class="palette__note" hidden></p>
 </dialog>
 <dialog id="nosuggest-dialog" class="mdl" closedby="any" aria-labelledby="nosuggest-title">
   <form id="nosuggest-form" method="dialog">

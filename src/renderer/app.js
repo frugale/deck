@@ -9374,10 +9374,12 @@ let paletteLoading = '';
 let paletteSearch = 0;
 let paletteTimer = 0;
 
+const paletteOptions = () => [...paletteList.querySelectorAll('[role="option"]')];
 function selectPaletteRow(index) {
   paletteRow = index;
-  [...paletteList.children].forEach((row, i) => row.setAttribute('aria-selected', String(i === index)));
-  const row = paletteList.children[index];
+  const options = paletteOptions();
+  options.forEach((row, i) => row.setAttribute('aria-selected', String(i === index)));
+  const row = options[index];
   if (row) {
     paletteQuery.setAttribute('aria-activedescendant', row.id);
     row.scrollIntoView({ block: 'nearest' });
@@ -9391,17 +9393,46 @@ function chooseFromPalette(session) {
   paletteChoose(session);
 }
 
-function paletteOption(session, index) {
-  const row = sessionButton(session);
-  const snippet = paletteFound?.get(session.id);
-  if (snippet) row.append(node('span', 'session__snippet', snippet));
-  row.id = `palette-option-${index}`;
-  row.role = 'option';
-  row.tabIndex = -1;
-  row.onclick = () => chooseFromPalette(session);
-  row.dataset.tip = session.title;
-  row.oncontextmenu = null;
-  return addFolderLabel(row, session);
+// v3 palette row: glyph, title, then folder and age; a matching message shows in its tooltip.
+function paletteRowOf(glyph, label, meta, run) {
+  const row = Object.assign(node('button', 'navrow'), { type: 'button', role: 'option', tabIndex: -1 });
+  row.append(icon(glyph), node('span', 'navrow__t', label), meta);
+  row.onclick = run;
+  return row;
+}
+
+function paletteOption(session) {
+  const meta = node('span', 'navrow__meta', [folderName(session.cwd), ageText(Date.parse(session.lastAt))].filter(Boolean).join(' · '));
+  const row = paletteRowOf('terminal', session.title, meta, () => chooseFromPalette(session));
+  row.dataset.tip = paletteFound?.get(session.id) ?? session.cwd;
+  return row;
+}
+
+// Commands show in the main palette only, matched by name; a shortcut shows when it has one.
+function paletteCommands() {
+  if ($('palette-ai').hidden) return [];
+  const query = paletteQuery.value.trim().toLocaleLowerCase();
+  const kbd = (keys) => {
+    const element = node('kbd');
+    element.textContent = keys ? keys.replaceAll('+', ' ') : '';
+    element.hidden = !keys;
+    return element;
+  };
+  return [
+    ['palette.cmd.new', 'plus', '', () => $('new').click(), $('new').disabled],
+    ['split.button.label', 'layout-cols', 'Ctrl+\\', () => $('split-view').click(), $('split-view').disabled],
+    ['palette.cmd.settings', 'sliders', '', () => openSettings(), false],
+    ['palette.cmd.rec', 'rec', shortcutOf('rec'), () => toggleRecorder(), false],
+  ].filter(([key, , , , off]) => !off && t(key).toLocaleLowerCase().includes(query))
+    .map(([key, glyph, keys, run]) => paletteRowOf(glyph, t(key), kbd(keys), () => { palette.close(); run(); }));
+}
+
+function paletteGroup(label, rows) {
+  const group = node('div', 'nav');
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', label);
+  group.append(node('div', 'nav__label', label), ...rows);
+  return group;
 }
 
 // Until the search answers, titles are matched here; a filter such as folder: only means something to the search.
@@ -9410,11 +9441,18 @@ function drawPalette() {
   const byId = new Map(paletteSessions.map((session) => [session.id, session]));
   const titled = PALETTE_FILTER.test(paletteQuery.value) ? [] : matchSessions(paletteSessions, paletteQuery.value);
   const matches = paletteAi ?? (paletteFound ? [...paletteFound.keys()].map((id) => byId.get(id)).filter(Boolean) : titled);
-  paletteList.replaceChildren(...matches.map(paletteOption));
+  const commands = paletteLoading || paletteError ? [] : paletteCommands();
+  paletteList.replaceChildren(...[
+    matches.length && paletteGroup(t('palette.list.label'), matches.map(paletteOption)),
+    commands.length && paletteGroup(t('info.commands.label'), commands),
+  ].filter(Boolean));
+  paletteOptions().forEach((row, i) => { row.id = `palette-option-${i}`; });
+  const empty = !matches.length && !commands.length;
   $('palette-empty').textContent = paletteLoading || paletteError || t('palette.empty');
-  $('palette-state').hidden = matches.length > 0 && !paletteLoading && !paletteError;
+  $('palette-empty-text').textContent = empty && !paletteLoading && !paletteError ? t('palette.empty-text') : '';
+  $('palette-state').hidden = !empty && !paletteLoading && !paletteError;
   $('palette-retry').hidden = !paletteError;
-  selectPaletteRow(matches.length ? 0 : -1);
+  selectPaletteRow(empty ? -1 : 0);
 }
 
 function resetPaletteSearch() {
@@ -9455,14 +9493,14 @@ async function askAi() {
   const search = paletteSearch;
   button.disabled = true;
   button.setAttribute('aria-busy', 'true');
-  button.textContent = t('palette.ask.pending');
+  button.querySelector('span').textContent = t('palette.ask.pending');
   paletteLoading = t('palette.searching-ai');
   drawPalette();
   const reply = await deck.searchAi({ effort: $('palette-effort').value, rename: false, excerpts: sendsExcerpts() }, query)
     .catch((error) => ({ error: String(error) }));
   button.disabled = false;
   button.removeAttribute('aria-busy');
-  button.textContent = t('palette.ask.label');
+  button.querySelector('span').textContent = t('palette.ask.label');
   if (search !== paletteSearch || !palette.open) return;
   paletteLoading = '';
   if (reply.error) {
@@ -9484,7 +9522,6 @@ async function loadPalette(load) {
   paletteSessions = [];
   paletteQuery.readOnly = true;
   $('palette-ai').hidden = true;
-  $('palette-sends').hidden = true;
   paletteLoading = t('palette.loading');
   drawPalette();
   let sessions;
@@ -9502,7 +9539,6 @@ async function loadPalette(load) {
     paletteSessions = sessions;
     paletteQuery.readOnly = false;
     $('palette-ai').hidden = load !== deck.getAllSessions;
-    $('palette-sends').hidden = $('palette-ai').hidden;
   }
   drawPalette();
 }
@@ -9515,25 +9551,25 @@ async function showPalette(load, choose, placeholder = t('palette.query.placehol
   paletteChoose = choose;
   paletteQuery.placeholder = placeholder;
   paletteQuery.value = '';
-  $('palette-sends').textContent = sendsExcerpts() ? t('palette.privacy.excerpts') : t('palette.privacy.standard');
+  $('palette-ask').dataset.tip = `${t('palette.ask.tip')}. ${t(sendsExcerpts() ? 'palette.privacy.excerpts' : 'palette.privacy.standard')}`;
   palette.showModal();
   await loadPalette(load);
 }
 
 async function togglePalette() {
-  await showPalette(deck.getAllSessions, resumeSession);
+  await showPalette(deck.getAllSessions, resumeSession, t('palette.query.commands'));
 }
 
 paletteQuery.oninput = searchMessages;
 
 paletteQuery.onkeydown = (event) => {
-  const count = paletteList.children.length;
+  const count = paletteOptions().length;
   if (event.key === 'Enter' && event.ctrlKey && !$('palette-ai').hidden) {
     event.preventDefault();
     askAi();
   } else if (event.key === 'Enter') {
     event.preventDefault();
-    paletteList.children[paletteRow]?.click();
+    paletteOptions()[paletteRow]?.click();
   } else if (count && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
     event.preventDefault();
     selectPaletteRow((paletteRow + (event.key === 'ArrowDown' ? 1 : count - 1)) % count);
