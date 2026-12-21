@@ -109,6 +109,11 @@
   <symbol id="i-sparkle" viewBox="0 0 16 16"><path d="M8 2c.5 3.2 2.8 5.5 6 6-3.2.5-5.5 2.8-6 6-.5-3.2-2.8-5.5-6-6 3.2-.5 5.5-2.8 6-6z"/></symbol>
   <symbol stroke-width="2.25" id="i-brain" viewBox="0 0 24 24"><path d="M12 18V5M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4M17.598 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.598 1.5M17.997 5.125a4 4 0 0 1 2.526 5.77M18 18a4 4 0 0 0 2-7.464M19.967 17.483A4 4 0 1 1 12 18a4 4 0 1 1-7.967-.517M6 18a4 4 0 0 1-2-7.464M6.003 5.125a4 4 0 0 0-2.526 5.77"/></symbol>
   <symbol stroke-width="2.25" id="i-zap" viewBox="0 0 24 24"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></symbol>
+  <symbol stroke-width="2.25" id="i-briefcase" viewBox="0 0 24 24"><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/></symbol>
+  <symbol stroke-width="2.25" id="i-book" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/></symbol>
+  <symbol stroke-width="2.25" id="i-mail" viewBox="0 0 24 24"><path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"/><rect x="2" y="4" width="20" height="16" rx="2"/></symbol>
+  <symbol stroke-width="2.25" id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></symbol>
+  <symbol stroke-width="2.25" id="i-gamepad" viewBox="0 0 24 24"><path d="M6 11h4M8 9v4M15 12h.01M18 10h.01"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"/></symbol>
   <symbol stroke-width="2.25" id="i-signal-low" viewBox="0 0 24 24"><path d="M2 20h.01"/><path d="M7 20v-4"/></symbol>
   <symbol stroke-width="2.25" id="i-signal-medium" viewBox="0 0 24 24"><path d="M2 20h.01"/><path d="M7 20v-4"/><path d="M12 20v-8"/></symbol>
   <symbol stroke-width="2.25" id="i-signal-high" viewBox="0 0 24 24"><path d="M2 20h.01"/><path d="M7 20v-4"/><path d="M12 20v-8"/><path d="M17 20V8"/></symbol>
@@ -356,51 +361,15 @@
   <div class="mdl__foot"><span class="meta nosuggest__aside" id="nosuggest-aside"></span><button class="btn btn--ghost" type="button" id="nosuggest-cancel" data-i18n="common.cancel">Cancel</button><button class="btn btn--accent" type="button" id="nosuggest-go" disabled></button></div>
   </form>
 </dialog>
-<dialog id="sidebar-icon-picker" class="mdl sidebar-icon-picker" closedby="any" aria-labelledby="sidebar-icon-heading">
-  <div class="mdl__head">
-    <div><h3 id="sidebar-icon-heading" data-i18n="sidebar.icon.title">Change icon</h3><p id="sidebar-icon-target"></p></div>
-    <span id="sidebar-icon-current"></span>
-    <button id="sidebar-icon-close" class="btn btn--ghost btn--icon" type="button" aria-label="Close" data-i18n-aria-label="common.close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+<dialog id="sidebar-icon-picker" class="dlg dlg--md" closedby="any" aria-labelledby="sidebar-icon-heading">
+  <div class="dlg__head"><h2 id="sidebar-icon-heading" class="dlg__title" data-i18n="sidebar.icon.title">Change color and icon</h2><button id="sidebar-icon-close" class="btn btn--ghost btn--icon" type="button" aria-label="Close" data-tip="Close" data-i18n-aria-label="common.close" data-i18n-tip="common.close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <div class="dlg__body icdlg">
+    <div class="icdlg__prev"><span id="sidebar-icon-current" class="icdlg__tile"></span><span id="sidebar-icon-target" class="icdlg__name"></span></div>
+    <div><span class="label" data-i18n="sidebar.icon.color">Color</span><div id="sidebar-icon-swatches" class="tints" role="radiogroup" aria-label="Color" data-i18n-aria-label="sidebar.icon.color"></div></div>
+    <div><span class="label" data-i18n="sidebar.icon.line">Icon</span><div id="sidebar-line-choices" class="icgrid" role="group" aria-label="Icon" data-i18n-aria-label="sidebar.icon.line"></div></div>
+    <p id="sidebar-icon-status" class="sidebar-icon-status" role="status"></p>
   </div>
-  <div class="sidebar-icon-tabs" role="tablist" aria-labelledby="sidebar-icon-heading">
-    <button id="sidebar-icon-tab-line" class="btn btn--ghost" type="button" role="tab" aria-controls="sidebar-icon-panel-line" aria-selected="true" data-i18n="sidebar.icon.line">Icon</button>
-    <button id="sidebar-icon-tab-emoji" class="btn btn--ghost" type="button" role="tab" aria-controls="sidebar-icon-panel-emoji" aria-selected="false" tabindex="-1" data-i18n="sidebar.icon.emoji">Emoji</button>
-    <button id="sidebar-icon-tab-image" class="btn btn--ghost" type="button" role="tab" aria-controls="sidebar-icon-panel-image" aria-selected="false" tabindex="-1" data-i18n="sidebar.icon.image">Image</button>
-    <button id="sidebar-icon-tab-generate" class="btn btn--ghost" type="button" role="tab" aria-controls="sidebar-icon-panel-generate" aria-selected="false" tabindex="-1" data-i18n="sidebar.icon.generate">Generate</button>
-  </div>
-  <div id="sidebar-icon-panel-line" role="tabpanel" aria-labelledby="sidebar-icon-tab-line">
-    <div id="sidebar-line-choices" class="sidebar-icon-grid"></div>
-    <div id="sidebar-icon-colors">
-      <span data-i18n="sidebar.icon.color">Tile color</span>
-      <div id="sidebar-icon-swatches"></div>
-    </div>
-  </div>
-  <div id="sidebar-icon-panel-emoji" role="tabpanel" aria-labelledby="sidebar-icon-tab-emoji" hidden>
-    <input id="sidebar-emoji-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search emoji" aria-label="Search emoji" data-i18n-placeholder="sidebar.icon.search" data-i18n-aria-label="sidebar.icon.search">
-    <div id="sidebar-emoji-choices" class="sidebar-icon-grid"></div>
-    <p id="sidebar-emoji-empty" class="empty" role="status" data-i18n="sidebar.icon.empty" hidden>No matching emoji.</p>
-  </div>
-  <div id="sidebar-icon-panel-image" role="tabpanel" aria-labelledby="sidebar-icon-tab-image" hidden>
-    <label for="sidebar-image-file" data-i18n="sidebar.icon.file">PNG, JPG, WebP, SVG or GIF, up to 2 MB</label>
-    <input id="sidebar-image-file" type="file" accept=".png,.jpg,.jpeg,.webp,.svg,.gif" aria-describedby="sidebar-image-status">
-    <p id="sidebar-image-status" class="sidebar-icon-status" role="status"></p>
-    <div id="sidebar-image-preview" hidden>
-      <span id="sidebar-image-sample"></span><span id="sidebar-image-name"></span>
-      <button id="sidebar-image-apply" class="btn btn--accent" type="button" data-i18n="common.apply">Apply</button>
-    </div>
-  </div>
-  <div id="sidebar-icon-panel-generate" role="tabpanel" aria-labelledby="sidebar-icon-tab-generate" hidden>
-    <button id="sidebar-icon-generate" class="btn" type="button" data-i18n="sidebar.icon.suggest">Suggest icons</button>
-    <p id="sidebar-generate-status" class="sidebar-icon-status" role="status"></p>
-    <button id="sidebar-icon-retry" class="btn btn--ghost" type="button" data-i18n="common.retry" hidden>Retry</button>
-    <ul id="sidebar-icon-suggestions"></ul>
-    <span id="sidebar-saved-heading" class="sidebar-icon-section" data-i18n="common.saved" hidden>Saved</span>
-    <ul id="sidebar-icon-saved"></ul>
-    <p id="sidebar-saved-status" class="sidebar-icon-status" role="status"></p>
-    <p id="sidebar-saved-empty" class="empty" role="status" data-i18n="sidebar.icon.saved-empty" hidden>No saved icons yet. Select Suggest icons to create some.</p>
-  </div>
-  <p id="sidebar-icon-status" class="sidebar-icon-status" role="status"></p>
-  <button id="sidebar-icon-reset" class="btn btn--ghost" type="button" data-i18n="sidebar.icon.reset" hidden>Reset icon</button>
+  <div class="dlg__foot"><button id="sidebar-icon-cancel" class="btn btn--ghost" type="button" data-i18n="common.cancel">Cancel</button><button id="sidebar-icon-apply" class="btn btn--accent" type="button" data-i18n="common.apply">Apply</button></div>
 </dialog>
 <div id="chat-pop" class="pop tools-pop" popover="auto" aria-label="Tools" data-i18n-aria-label="bar.tools.label">
   <div class="tools__sec" data-kind="mcp"><div class="nav__label"></div><div class="nav" aria-live="polite"></div></div>

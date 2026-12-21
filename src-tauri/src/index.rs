@@ -1578,9 +1578,14 @@ pub fn save_archived(db: &Connection, ids: &Value, archived: bool) -> Result<boo
 pub(crate) const SIDEBAR_ICONS: &[&str] = &[
     "folder", "workspace", "topic", "terminal", "file", "chat", "tasks", "tools", "palette",
     "sparkle", "activity", "bug", "plug", "puzzle", "shield", "lock", "pin", "bell",
-    "edit", "clock", "cpu", "link", "attach", "inbox",
+    "edit", "clock", "cpu", "link", "attach", "inbox", "briefcase", "rocket", "book", "mail",
+    "code", "gamepad", "zap", "brain",
 ];
-pub(crate) const SIDEBAR_COLORS: &[&str] = &["amber", "rose", "violet", "blue", "teal", "green", "sky"];
+// The v3 tints come from the design tokens (ink is none); the older hues stay valid for icons saved before.
+pub(crate) const SIDEBAR_COLORS: &[&str] = &[
+    "ink", "accent", "cool", "ok", "warn", "pen-red", "pen-amber", "pen-green", "pen-blue",
+    "amber", "rose", "violet", "blue", "teal", "green", "sky",
+];
 pub(crate) const SIDEBAR_EMOJI: &[&str] = &[
     "🚀", "🧭", "🌱", "⚡", "🌙", "⭐", "🔥", "✨", "🪐", "🛰️", "💡", "🛠️", "🔧", "🔬", "💻", "⌨️",
     "📁", "📚", "📝", "📌", "📎", "📦", "📊", "🎯", "🎨", "🎬", "🧩", "🤖", "🛡️", "🔑", "💎", "🏷️",

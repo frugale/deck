@@ -8350,23 +8350,17 @@ async function restoreChats(index) {
 }
 let drawnSignature = '';
 let currentIndex;
-const sidebarColors = { amber: 80, rose: 20, violet: 302, blue: 250, teal: 185, green: 145, sky: 220 };
+// v3 colour and icon dialog: a tint from the tokens (ink is none) and one line icon. Older tints, emoji and images still show.
+const sidebarTints = ['ink', 'accent', 'cool', 'ok', 'warn', 'pen-red', 'pen-amber', 'pen-green', 'pen-blue'];
+const oldTints = { amber: 'pen-amber', rose: 'pen-red', violet: 'pen-blue', blue: 'cool', teal: 'ok', green: 'pen-green', sky: 'cool' };
+const sidebarTint = (color) => oldTints[color] ?? (sidebarTints.includes(color) ? color : 'ink');
 const sidebarIconNames = [
   'folder', 'workspace', 'topic', 'terminal', 'file', 'chat', 'tasks', 'tools', 'palette',
   'sparkle', 'activity', 'bug', 'plug', 'puzzle', 'shield', 'lock', 'pin', 'bell', 'edit',
-  'clock', 'cpu', 'link', 'attach', 'inbox',
+  'clock', 'cpu', 'link', 'attach', 'inbox', 'briefcase', 'rocket', 'book', 'mail', 'code', 'gamepad', 'zap', 'brain',
 ];
-const sidebarEmoji = {
-  '🚀': 'rocket', '🧭': 'compass', '🌱': 'seedling', '⚡': 'lightning', '🌙': 'moon', '⭐': 'star', '🔥': 'fire', '✨': 'sparkle',
-  '🪐': 'planet', '🛰️': 'satellite', '💡': 'light', '🛠️': 'tools', '🔧': 'wrench', '🔬': 'microscope', '💻': 'laptop', '⌨️': 'keyboard',
-  '📁': 'folder', '📚': 'books', '📝': 'memo', '📌': 'pin', '📎': 'attach', '📦': 'box', '📊': 'chart', '🎯': 'target',
-  '🎨': 'palette', '🎬': 'film', '🧩': 'puzzle', '🤖': 'robot', '🛡️': 'shield', '🔑': 'key', '💎': 'gem', '🏷️': 'tag',
-  '🌍': 'earth', '🌊': 'wave', '⛰️': 'mountain', '☁️': 'cloud', '🍃': 'leaf', '🌵': 'cactus', '🐙': 'octopus', '🦊': 'fox',
-};
-const sidebarImageTypes = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', svg: 'image/svg+xml', gif: 'image/gif' };
 const sidebarImages = new Map();
 const iconPicker = $('sidebar-icon-picker');
-const iconTabs = [...iconPicker.querySelectorAll('[role="tab"]')];
 let iconTarget;
 
 function sidebarIcon(target) {
@@ -8374,18 +8368,10 @@ function sidebarIcon(target) {
   return Object.entries(icons).find(([name]) => name.toLowerCase() === target.name.toLowerCase())?.[1];
 }
 
-function sidebarColor(target) {
-  const colors = Object.keys(sidebarColors);
-  let hash = 0;
-  for (const letter of target.name.toLowerCase()) hash = (Math.imul(hash, 31) + letter.codePointAt(0)) >>> 0;
-  return colors[hash % colors.length];
-}
-
 function sidebarMark(target, custom, imageUrl) {
-  const tile = target.kind === 'workspace';
-  const mark = node('span', tile ? 'sidebar-mark sidebar-mark--tile' : 'sidebar-mark');
+  const mark = node('span', 'sidebar-mark');
   mark.setAttribute('aria-hidden', 'true');
-  if (tile) mark.style.setProperty('--tile-hue', sidebarColors[custom?.color] ?? sidebarColors[sidebarColor(target)]);
+  if (custom?.color) mark.style.setProperty('--glyph', `var(--color-${sidebarTint(custom.color)})`);
   const fallback = custom?.type === 'icon' && sidebarIconNames.includes(custom.value) ? custom.value : target.fallback;
   mark.append(custom?.type === 'emoji' ? node('span', 'sidebar-mark__emoji', custom.value) : icon(fallback));
   if (custom?.type === 'image') {
@@ -8420,133 +8406,83 @@ function focusSidebarButton(row, which) {
   if (!button || document.activeElement !== button) row.focus({ preventScroll: true });
 }
 const iconRowKey = (target) => target.kind === 'workspace' ? spaceKey(target.name) : target.name;
-const iconLabel = (type, value) => t(`sidebar.icon.label.${type === 'emoji' ? sidebarEmoji[value] : value}`);
 
 function sidebarIconMenu(target, summary) {
   return [{ label: t('sidebar.icon.change'), icon: 'palette', run: () => openIconPicker(target, summary) }];
 }
 
-function selectIconTab(tab) {
-  for (const option of iconTabs) {
-    const selected = option === tab;
-    option.setAttribute('aria-selected', String(selected));
-    option.tabIndex = selected ? 0 : -1;
-    $(option.getAttribute('aria-controls')).hidden = !selected;
-  }
-}
-
-function iconChoice(target, type, value, color, selected) {
-  const button = Object.assign(node('button', 'btn btn--ghost btn--icon'), { type: 'button' });
-  const label = iconLabel(type, value);
-  button.setAttribute('aria-label', label);
-  button.dataset.tip = label;
-  if (selected === undefined) {
-    button.append(sidebarMark(target, { type, value, color }));
-  } else {
-    button.setAttribute('aria-pressed', String(selected));
-    button.append(type === 'emoji' ? node('span', 'sidebar-mark__emoji', value) : icon(value));
-  }
-  button.onclick = () => savePickedIcon(target, { type, value, color });
-  return button;
+// The swatches and the icon grid are built on first open, once the strings are loaded.
+function drawIconOptions() {
+  $('sidebar-icon-swatches').replaceChildren(...sidebarTints.map((tint) => {
+    const swatch = Object.assign(node('input', 'swatch'), { type: 'radio', name: 'sidebar-tint', value: tint });
+    swatch.style.setProperty('--sw', `var(--color-${tint})`);
+    swatch.setAttribute('aria-label', t(`sidebar.icon.tint.${tint}`));
+    swatch.dataset.tip = t(tint === 'ink' ? 'sidebar.icon.tint.ink-tip' : `sidebar.icon.tint.${tint}`);
+    return swatch;
+  }));
+  $('sidebar-line-choices').replaceChildren(...sidebarIconNames.map((value) => {
+    const button = Object.assign(node('button', 'btn btn--ghost btn--icon'), { type: 'button' });
+    button.dataset.icon = value;
+    button.setAttribute('aria-label', t(`sidebar.icon.label.${value}`));
+    button.dataset.tip = button.getAttribute('aria-label');
+    button.append(icon(value));
+    return button;
+  }));
 }
 
 function drawIconChoices(target) {
-  const image = target.customUpload && 'data:' + sidebarImageTypes[target.custom.value] + ';base64,' + target.customUpload;
-  $('sidebar-icon-current').replaceChildren(sidebarMark(target, target.custom, image));
-  $('sidebar-icon-reset').hidden = !target.custom;
-  const color = target.custom?.color ?? sidebarColor(target);
-  // Line choices use the same marks as groups. Workspace tiles preview the current swatch above.
-  const lineChoices = sidebarIconNames.map((value) =>
-    iconChoice(target, 'icon', value, color, target.custom?.type === 'icon' && target.custom.value === value));
-  $('sidebar-line-choices').replaceChildren(...lineChoices);
-  $('sidebar-icon-colors').hidden = target.kind !== 'workspace';
-  $('sidebar-icon-swatches').replaceChildren(...Object.entries(sidebarColors).map(([value, hue]) => {
-    const button = Object.assign(node('button', 'btn btn--ghost btn--icon sidebar-swatch'), { type: 'button' });
-    button.dataset.tip = iconLabel('color', value);
-    button.setAttribute('aria-label', button.dataset.tip);
-    button.setAttribute('aria-pressed', String(value === color));
-    button.style.setProperty('--tile-hue', hue);
-    button.onclick = () => savePickedIcon(target, { ...(target.custom ?? { type: 'icon', value: target.fallback }), color: value }, target.customUpload, false);
-    return button;
-  }));
-  drawEmojiChoices(target);
+  const { pick } = target;
+  $('sidebar-icon-current').replaceChildren(sidebarMark(target, pick));
+  $('sidebar-line-choices').style.setProperty('--glyph', `var(--color-${pick.color})`);
+  for (const button of $('sidebar-line-choices').children) button.setAttribute('aria-pressed', String(button.dataset.icon === pick.value));
+  for (const swatch of $('sidebar-icon-swatches').children) swatch.checked = swatch.value === pick.color;
 }
 
-function drawEmojiChoices(target) {
-  const normalize = (text) => text.toLocaleLowerCase(currentLanguage()).normalize('NFD').replace(/\p{M}/gu, '');
-  const query = normalize($('sidebar-emoji-search').value.trim());
-  const items = Object.entries(sidebarEmoji).filter(([emoji, key]) =>
-    emoji.includes(query) || key.includes(query) || normalize(iconLabel('emoji', emoji)).includes(query));
-  const color = target.custom?.color ?? sidebarColor(target);
-  $('sidebar-emoji-choices').replaceChildren(...items.map(([emoji]) =>
-    iconChoice(target, 'emoji', emoji, color, target.custom?.type === 'emoji' && target.custom.value === emoji)));
-  $('sidebar-emoji-empty').hidden = items.length > 0;
-}
-
-function iconStatus(key, values, error = false, id = 'sidebar-icon-status') {
-  const status = $(id);
+function iconStatus(key, values, error = false) {
+  const status = $('sidebar-icon-status');
   status.textContent = key ? t(key, values) : '';
   status.classList.toggle('sidebar-icon-error', error);
 }
 
-async function savePickedIcon(target, icon, upload = null, close = true) {
+// The default line icon with no tint is no custom icon at all.
+async function savePickedIcon(target) {
   if (iconTarget !== target || target.saving) return;
+  const { pick } = target;
+  const chosen = pick.value === target.fallback && pick.color === 'ink' ? null : pick;
+  const apply = $('sidebar-icon-apply');
   target.saving = true;
-  iconStatus('sidebar.icon.saving');
+  apply.disabled = true;
+  apply.setAttribute('aria-busy', 'true');
+  iconStatus();
   try {
-    if (target.apply) await target.apply(icon, upload);
-    else await window.__TAURI__.core.invoke('sidebar_icon_set', { kind: target.kind, name: target.name, icon, upload });
-    if (iconTarget !== target) return;
-    if (close) {
-      closeIconPicker(target);
-    } else {
-      target.custom = icon;
-      if (target.apply) target.customUpload = upload;
-      drawIconChoices(target);
-      $('sidebar-icon-swatches').querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
-      iconStatus();
-    }
+    if (target.apply) await target.apply(chosen, null);
+    else await window.__TAURI__.core.invoke('sidebar_icon_set', { kind: target.kind, name: target.name, icon: chosen, upload: null });
+    if (iconTarget === target) closeIconPicker(target);
   } catch (error) {
     if (iconTarget === target) iconStatus('sidebar.icon.error.save', { error }, true);
   } finally {
     target.saving = false;
+    apply.disabled = false;
+    apply.removeAttribute('aria-busy');
   }
 }
 
 function openIconPicker(target, summary, { anchor } = {}) {
   if (iconPicker.open) iconPicker.close();
-  const source = anchor ?? summary.querySelector('button:last-child');
+  const source = anchor ?? summary?.querySelector('button:last-child');
   const parent = source?.closest('dialog') ?? document.body;
   if (iconPicker.parentElement !== parent) parent.append(iconPicker);
-  iconTarget = { ...target, anchor, custom: Object.hasOwn(target, 'custom') ? target.custom : sidebarIcon(target) };
+  if (!$('sidebar-line-choices').childElementCount) drawIconOptions();
+  const custom = Object.hasOwn(target, 'custom') ? target.custom : sidebarIcon(target);
+  const value = custom?.type === 'icon' && sidebarIconNames.includes(custom.value) ? custom.value : target.fallback;
+  iconTarget = { ...target, anchor, custom, pick: { type: 'icon', value, color: sidebarTint(custom?.color) } };
   $('sidebar-icon-target').textContent = target.label;
-  $('sidebar-emoji-search').value = '';
-  $('sidebar-image-file').value = '';
-  $('sidebar-image-file').removeAttribute('aria-invalid');
-  $('sidebar-image-preview').hidden = true;
-  $('sidebar-icon-generate').disabled = false;
-  $('sidebar-icon-generate').removeAttribute('aria-busy');
   iconStatus();
-  iconStatus(null, null, false, 'sidebar-image-status');
-  iconStatus(null, null, false, 'sidebar-generate-status');
-  iconStatus(null, null, false, 'sidebar-saved-status');
   drawIconChoices(iconTarget);
-  loadIconLibrary(iconTarget);
-  selectIconTab(iconTabs[0]);
   iconPicker.showModal();
-  iconTabs[0].focus({ preventScroll: true });
+  $('sidebar-line-choices').querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
 }
 
-for (const tab of iconTabs) tab.onclick = () => selectIconTab(tab);
-iconPicker.querySelector('[role="tablist"]').onkeydown = (event) => {
-  const index = iconTabs.indexOf(event.target);
-  if (index < 0 || !['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
-  event.preventDefault();
-  const next = event.key === 'Home' ? 0 : event.key === 'End' ? iconTabs.length - 1
-    : (index + iconTabs.length + (event.key === 'ArrowRight' ? 1 : -1)) % iconTabs.length;
-  selectIconTab(iconTabs[next]);
-  iconTabs[next].focus();
-};
 iconPicker.addEventListener('close', () => { iconTarget = undefined; });
 function closeIconPicker(target) {
   if (!target) return;
@@ -8562,189 +8498,20 @@ iconPicker.onkeydown = (event) => {
   event.stopPropagation();
   closeIconPicker(iconTarget);
 };
+$('sidebar-line-choices').onclick = (event) => {
+  const button = event.target.closest('[data-icon]');
+  if (!button || !iconTarget) return;
+  iconTarget.pick.value = button.dataset.icon;
+  drawIconChoices(iconTarget);
+};
+$('sidebar-icon-swatches').onchange = (event) => {
+  if (!iconTarget) return;
+  iconTarget.pick.color = event.target.value;
+  drawIconChoices(iconTarget);
+};
 $('sidebar-icon-close').onclick = () => closeIconPicker(iconTarget);
-$('sidebar-icon-reset').onclick = () => savePickedIcon(iconTarget, null);
-$('sidebar-emoji-search').oninput = () => {
-  drawEmojiChoices(iconTarget);
-};
-
-$('sidebar-image-file').onchange = async (event) => {
-  const target = iconTarget;
-  const input = event.target;
-  const file = input.files[0];
-  $('sidebar-image-preview').hidden = true;
-  input.removeAttribute('aria-invalid');
-  iconStatus(null, null, false, 'sidebar-image-status');
-  if (!file) return;
-  const ext = file.name.split('.').pop()?.toLowerCase();
-  const stillCurrent = () => iconTarget === target && input.files[0] === file;
-  try {
-    if (!Object.hasOwn(sidebarImageTypes, ext)) throw 'sidebar.icon.error.format';
-    if (file.size > 2 * 1024 * 1024) throw 'sidebar.icon.error.size';
-    let content = file;
-    if (ext === 'svg') {
-      const root = new DOMParser().parseFromString(await file.text(), 'image/svg+xml').documentElement;
-      if (root.localName !== 'svg' || root.namespaceURI !== 'http://www.w3.org/2000/svg' || root.querySelector('parsererror')) throw 'sidebar.icon.error.format';
-      content = new XMLSerializer().serializeToString(root);
-    } else {
-      const bytes = new Uint8Array(await file.slice(0, 16).arrayBuffer());
-      const header = String.fromCharCode(...bytes);
-      const valid = ext === 'png' ? header.slice(0, 8) === String.fromCharCode(137, 80, 78, 71, 13, 10, 26, 10)
-        : ext === 'gif' ? header.startsWith('GIF87a') || header.startsWith('GIF89a')
-        : ext === 'webp' ? header.startsWith('RIFF') && header.slice(8, 12) === 'WEBP'
-        : bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
-      if (!valid) throw 'sidebar.icon.error.format';
-    }
-    const blob = new Blob([content], { type: sidebarImageTypes[ext] });
-    if (blob.size > 2 * 1024 * 1024) throw 'sidebar.icon.error.size';
-    const url = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject('sidebar.icon.error.decode');
-      reader.readAsDataURL(blob);
-    });
-    const image = Object.assign(new Image(), { src: url });
-    await image.decode().catch(() => { throw 'sidebar.icon.error.decode'; });
-    if (!stillCurrent()) return;
-    const picked = () => ({ type: 'image', value: ext, color: target.custom?.color ?? sidebarColor(target) });
-    $('sidebar-image-sample').replaceChildren(sidebarMark(target, picked(), url));
-    $('sidebar-image-name').textContent = file.name;
-    $('sidebar-image-apply').onclick = () => savePickedIcon(target, picked(), url.slice(url.indexOf(',') + 1));
-    $('sidebar-image-preview').hidden = false;
-  } catch (error) {
-    if (!stillCurrent()) return;
-    input.setAttribute('aria-invalid', 'true');
-    iconStatus(typeof error === 'string' ? error : 'sidebar.icon.error.decode', {}, true, 'sidebar-image-status');
-  }
-};
-
-// Generated icons are sanitized SVG from Rust. They show as an image, so currentColor is set to a fixed ink before they are used.
-const generatedInk = '#d5d9df';
-const iconSvgUrl = (svg) => `data:image/svg+xml;base64,${btoa(svg.replaceAll('currentColor', generatedInk))}`;
-
-function generatedChoice(target, entry, number) {
-  const item = node('li', 'sidebar-icon-suggestion');
-  const pick = Object.assign(node('button', 'btn btn--ghost btn--icon'), { type: 'button' });
-  const label = `${t('sidebar.icon.label.generated')} ${number}`;
-  pick.setAttribute('aria-label', label);
-  pick.dataset.tip = label;
-  const picked = { type: 'image', value: 'svg', color: target.custom?.color ?? sidebarColor(target) };
-  const url = iconSvgUrl(entry.svg);
-  pick.append(sidebarMark(target, picked, url));
-  pick.onclick = () => savePickedIcon(target, picked, url.slice(url.indexOf(',') + 1));
-  const remove = Object.assign(node('button', 'btn btn--ghost btn--icon sidebar-icon-remove'), { type: 'button' });
-  remove.setAttribute('aria-label', t('sidebar.icon.remove'));
-  remove.dataset.tip = t('sidebar.icon.remove');
-  remove.append(icon('x'));
-  remove.onclick = () => removeSavedIcon(target, entry);
-  item.append(pick, remove);
-  return item;
-}
-
-// The top list is the icons just generated, or the saved ones for this name; "Saved" below holds the rest of the library.
-function drawGenerated(target) {
-  const library = target.library ?? [];
-  const top = target.fresh ?? library.filter((entry) => entry.name.toLowerCase() === target.name.toLowerCase());
-  const shown = new Set(top.map((entry) => entry.id));
-  const rest = library.filter((entry) => !shown.has(entry.id));
-  let number = 0;
-  $('sidebar-icon-suggestions').replaceChildren(...top.map((entry) => generatedChoice(target, entry, ++number)));
-  $('sidebar-icon-saved').replaceChildren(...rest.map((entry) => generatedChoice(target, entry, ++number)));
-  $('sidebar-saved-heading').hidden = rest.length === 0;
-  $('sidebar-saved-empty').hidden = !target.library || library.length > 0;
-  const key = top.length ? 'sidebar.icon.generate-new' : 'sidebar.icon.suggest';
-  const button = $('sidebar-icon-generate');
-  button.dataset.i18n = key;
-  button.textContent = t(key);
-}
-
-async function loadIconLibrary(target) {
-  target.library = null;
-  $('sidebar-icon-retry').hidden = true;
-  iconStatus('sidebar.icon.loading', {}, false, 'sidebar-generate-status');
-  drawGenerated(target);
-  try {
-    const library = await window.__TAURI__.core.invoke('sidebar_icon_library');
-    if (iconTarget !== target) return;
-    target.library = library;
-    if (!target.generating) iconStatus(null, null, false, 'sidebar-generate-status');
-  } catch (error) {
-    if (iconTarget !== target) return;
-    $('sidebar-icon-retry').hidden = false;
-    iconStatus('sidebar.icon.error.library', { error }, true, 'sidebar-generate-status');
-  }
-  drawGenerated(target);
-}
-
-async function removeSavedIcon(target, entry) {
-  try {
-    await window.__TAURI__.core.invoke('sidebar_icon_library_remove', { id: entry.id });
-  } catch (error) {
-    if (iconTarget === target) iconStatus('sidebar.icon.error.remove', { error }, true, 'sidebar-saved-status');
-    return;
-  }
-  const fresh = target.fresh?.some((item) => item.id === entry.id);
-  const without = (list) => list?.filter((item) => item.id !== entry.id);
-  target.library = without(target.library);
-  target.fresh = without(target.fresh);
-  if (iconTarget === target) {
-    iconStatus(null, null, false, 'sidebar-saved-status');
-    drawGenerated(target);
-    $('sidebar-icon-generate').focus({ preventScroll: true });
-  }
-  showUndo(t('sidebar.icon.removed'), async () => {
-    try {
-      await window.__TAURI__.core.invoke('sidebar_icon_library_add', { name: entry.name, svg: entry.svg, at: entry.at });
-    } catch (error) {
-      if (iconTarget === target) iconStatus('sidebar.icon.error.remove', { error }, true, 'sidebar-saved-status');
-      else showUndo(t('sidebar.icon.error.remove', { error }), null, true);
-      return;
-    }
-    if (!target.library) return;
-    target.library = [...target.library, entry].sort((a, b) => b.at - a.at);
-    if (fresh) target.fresh = [...target.fresh, entry];
-    if (iconTarget === target) drawGenerated(target);
-  });
-}
-
-$('sidebar-icon-retry').onclick = () => loadIconLibrary(iconTarget);
-
-$('sidebar-icon-generate').onclick = async (event) => {
-  const target = iconTarget;
-  if (!summaries.enabled()) {
-    iconStatus('sidebar.icon.error.disabled', {}, true, 'sidebar-generate-status');
-    return;
-  }
-  const button = event.currentTarget;
-  button.disabled = true;
-  button.setAttribute('aria-busy', 'true');
-  target.generating = true;
-  iconStatus('sidebar.icon.generating', {}, false, 'sidebar-generate-status');
-  const context = target.chats().slice(0, 20).map((chat) => ({
-    title: chat.title?.slice(0, 160),
-    summary: [chat.autoTitle, chat.aiTitle].find((value) => value && value !== chat.title)?.slice(0, 160),
-  }));
-  try {
-    const text = JSON.stringify({ [target.kind]: target.label, chats: context });
-    const icons = await window.__TAURI__.core.invoke('sidebar_icon_generate', { text, name: target.name });
-    if (iconTarget !== target) return;
-    target.fresh = icons;
-    target.library = [...icons, ...(target.library ?? []).filter((old) => !icons.some((entry) => entry.id === old.id))];
-    drawGenerated(target);
-    iconStatus(null, null, false, 'sidebar-generate-status');
-    if (document.activeElement === button || document.activeElement === document.body) {
-      if (!$('sidebar-icon-panel-generate').hidden) $('sidebar-icon-suggestions').querySelector('button')?.focus();
-    }
-  } catch (error) {
-    if (iconTarget === target) iconStatus('sidebar.icon.error.generate', { error }, true, 'sidebar-generate-status');
-  } finally {
-    target.generating = false;
-    if (iconTarget === target) {
-      button.disabled = false;
-      button.removeAttribute('aria-busy');
-    }
-  }
-};
+$('sidebar-icon-cancel').onclick = () => closeIconPicker(iconTarget);
+$('sidebar-icon-apply').onclick = () => savePickedIcon(iconTarget);
 
 const sidebarDays = () => ['7', '30', '90', '0'].find((days) => days === localStorage.getItem('sidebarDays')) ?? '0';
 const NO_TOPIC = 'No topic';
@@ -12168,16 +11935,13 @@ function newProjectDialog(kind, parent, opener, items = []) {
   ], parent?.id);
   if (parentField) body.push(parentField.wrapper);
   let pickedIcon;
-  let pickedUpload;
   const glyph = workspace ? 'workspace' : 'topic';
   const iconButton = projectButton(t('sidebar.icon.change'), (event) => openIconPicker({
     kind, name: input.value.trim(), label: input.value.trim(), fallback: glyph,
-    custom: pickedIcon, customUpload: pickedUpload,
-    apply(icon, upload) {
+    custom: pickedIcon,
+    apply(icon) {
       pickedIcon = icon;
-      pickedUpload = upload;
-      const image = upload && 'data:' + sidebarImageTypes[icon.value] + ';base64,' + upload;
-      iconButton.replaceChildren(sidebarMark({ kind, name: input.value.trim(), fallback: glyph }, icon, image),
+      iconButton.replaceChildren(sidebarMark({ kind, name: input.value.trim(), fallback: glyph }, icon),
         document.createTextNode(t('sidebar.icon.change')));
     },
   }, event.currentTarget, { anchor: event.currentTarget }), 'btn', glyph);
@@ -12208,7 +11972,7 @@ function newProjectDialog(kind, parent, opener, items = []) {
           await step(deck.setProjectMeta(kind, name, '', stored, position));
           if (parent) await placeProjectGroup(owner, parent, step);
           if (pickedIcon) await step(window.__TAURI__.core.invoke('sidebar_icon_set', {
-            kind, name, icon: pickedIcon, upload: pickedUpload,
+            kind, name, icon: pickedIcon, upload: null,
           }));
           for (const [index, item] of items.entries()) {
             for (const session of projectSessionsFor(item)) await placeProjectSession(session, owner, step);
