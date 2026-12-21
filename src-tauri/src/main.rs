@@ -463,6 +463,7 @@ fn main() {
             local_models::local_pull_cancel,
             organizer::search_ai,
             organizer::mcp_from_prompt,
+            organizer::topics_propose,
             mcp::mcp_lookup,
             organizer::perf_suggest,
             organizer::workspaces_estimate,
