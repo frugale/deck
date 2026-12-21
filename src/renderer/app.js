@@ -12,6 +12,7 @@ import { loadLocale, applyI18n, t, tp, languages, currentLanguage, pickLanguage,
 import { initTooltips, tooltipPlacement } from './tips.mjs';
 import { createSummaries, lineCapacity, lineChars, lineRoom, visualLines, LINE_MIN, NEEDED_LINES, SUMMARY_ITEMS, TOKENS_PER_TEXT, taskItem, commandItem } from './summaries.mjs';
 import { createNotifications, readSettings as readNotifySettings } from './notifications.mjs';
+import { capPassed, capReached, passCap, switchTarget } from './caps.mjs';
 import { deckFrugalItems, fallbackFrugalRows, frugalItem, isFrugalServer, isFrugalSettingsCommand, itemText, optionEntry, parseFrugalValue, projectFolders, projectName, serializeFrugalValue } from './frugal-settings.mjs';
 
 import { closePlan, deckAccount, expandHome, groupMessages, ownerMoves, reviewModel, runOutcome, under } from './move-folder.mjs';
@@ -450,6 +451,7 @@ function render() {
   $('notice').hidden = !notice;
   bindSummary($('notice'), 'errors', notice);
   drawHandoff();
+  drawCap();
   $('mcp-servers').disabled = $('plugins-open').disabled = !chat;
   $('path').disabled = !chat;
   $('path').querySelector('span').textContent = chat?.cwd ?? '';
@@ -2218,11 +2220,12 @@ async function switchChatProcess(chat, options) {
 }
 
 // restart: the user chose to stop this chat's turn, or to restart it on its own account.
-async function switchChat(chat, account, restart = false, whenIdle = false, keepPrimary = false) {
+// empty: nothing was sent in this chat yet, so it starts over on the other account.
+async function switchChat(chat, account, restart = false, whenIdle = false, keepPrimary = false, empty = false) {
   const bypass = whenIdle ? chat.bypassOn : chatBypass(chat, null);
   const admin = whenIdle ? chat.adminOn : await confirmAdmin(bypass, chatAdmin(chat, null));
   if (chats.get(chat.id) !== chat) return;
-  const result = await switchChatProcess(chat, { id: chat.id, accountId: account.id, cols: chat.cols, rows: chat.rows, bypass, admin, restart, whenIdle, keepPrimary });
+  const result = await switchChatProcess(chat, { id: chat.id, accountId: account.id, cols: chat.cols, rows: chat.rows, bypass, admin, restart, whenIdle, keepPrimary, empty });
   if (chats.get(chat.id) !== chat) {
     if (result.ok && !chats.has(chat.id)) deck.kill(chat.id);
     return result;
@@ -5325,7 +5328,7 @@ async function drawLive(chat) {
 // The field's text goes in as a paste, so a bracketed paste keeps its lines, then Enter sends it.
 function sendLive(chat) {
   const text = chat.liveArea.value.trim();
-  if (!text) return;
+  if (!text || holdForCap(chat, true)) return;
   chat.term.paste(text);
   deck.input(chat.id, '\r');
   chat.liveArea.value = '';
@@ -5926,7 +5929,7 @@ function makeDock(chat) {
     holdOutput(chat);
     deck.input(chat.id, '\x07');
   });
-  const send = dockButton('send', t('prompt.send.tip'), () => (chat.liveArea?.value.trim() ? sendLive(chat) : deck.input(chat.id, '\r')), 'btn btn--accent send');
+  const send = dockButton('send', t('prompt.send.tip'), () => (chat.liveArea?.value.trim() ? sendLive(chat) : holdForCap(chat) || deck.input(chat.id, '\r')), 'btn btn--accent send');
   send.append(node('span', 'dk-lbl', t('prompt.send.label')));
   edit.dataset.kbd = 'Ctrl+G';
   send.dataset.kbd = 'Enter';
@@ -6227,6 +6230,10 @@ deck.onEdit((id, text) => {
   // A chat the renderer does not hold can never be saved or cancelled by the user.
   const chat = chats.get(id);
   if (!chat) return deck.saveEdit(id, null);
+  if (chat.draftAsk) {
+    chat.draftAsk(text);
+    return deck.saveEdit(id, null);
+  }
   holdOutput(chat, 0);
   promptPanel(chat, text);
 });
@@ -7236,7 +7243,7 @@ async function openChat({ id, cwd, name, resume, group, space, handoff, chain, l
   pauseHiddenDraws(term);
   zoomMouse(term);
 
-  const chat = { id, cwd, name, el, root: shell ?? el, shell, chain: chain?.length ? chain : null, linkFrom, detach, showHistory, term, fit, state: 'starting', trustUntil: null, status: null, busy: false, inputAt: 0, pendingSpace: space, group, tab, pinned: tab?.classList.contains('is-pinned') };
+  const chat = { id, cwd, name, el, root: shell ?? el, shell, chain: chain?.length ? chain : null, linkFrom, detach, showHistory, term, fit, state: 'starting', trustUntil: null, status: null, busy: false, inputAt: 0, messaged: Boolean(resume || handoff), pendingSpace: space, group, tab, pinned: tab?.classList.contains('is-pinned') };
   chats.set(id, chat);
   pendingRestore?.pending.delete(id);
   if (tab) {
@@ -7254,6 +7261,7 @@ async function openChat({ id, cwd, name, resume, group, space, handoff, chain, l
   chat.rows = term.rows;
   term.onData((data) => {
     chat.inputAt = Date.now();
+    if (data === '\r' && holdForCap(chat)) return;
     if (data === '\x07') holdOutput(chat); // Ctrl+G: Claude Code clears the screen before it opens $VISUAL.
     deck.input(id, data);
   });
@@ -7283,6 +7291,7 @@ async function openChat({ id, cwd, name, resume, group, space, handoff, chain, l
     chat.error = result.error;
   } else catchUpSize(chat, size);
   chat.account = result.account;
+  checkCap(chat);
   chat.claudeVersion = result.claudeVersion;
   // A handoff block starts Frugale mode in the new chat.
   chat.frugal = Boolean(handoff) || result.frugal === true;
@@ -8031,6 +8040,7 @@ function setStatus(chat, status) {
   if (chat.status === status) return;
   const wasWorking = chat.status === 'working';
   chat.status = status;
+  if (status === 'working') chat.messaged = true;
   if ((status === 'waiting' || status === 'replied') && wasWorking && !seen(chat)) {
     setAttention(chat, true);
     chime();
@@ -8038,6 +8048,7 @@ function setStatus(chat, status) {
   }
   drawStatus(chat);
   if (chat.live) drawLive(chat);
+  checkCap(chat);
 }
 
 function infoTitleTip(chat) {
@@ -8208,6 +8219,162 @@ function setAccounts(state) {
   accountState = state;
   drawMeters();
   drawInfo(chats.get(activeId));
+  for (const chat of chats.values()) checkCap(chat);
+}
+
+// A cap set for an account also holds its chats, never in the middle of a reply. The plugin's setting says how: ask, switch or off.
+const CAP_ACTION = 'account_cap_action';
+const CAP_RETRY_MS = 5000;
+
+// null while the settings are being read; a plugin without the setting asks.
+function capAction() {
+  if (!frugalSettingsData && !frugalSettingsError) {
+    if (!frugalSettingsLoading) loadFrugalSettings();
+    return null;
+  }
+  return frugalItem(frugalSettingsData, CAP_ACTION, 'choice')?.value ?? 'ask';
+}
+
+const capIdle = (chat) => chat.state === 'running' && !chat.busy && !isWorking(chat);
+
+function checkCap(chat) {
+  const account = accountState.accounts.find((entry) => entry.id === chat.account);
+  const windows = capReached(account);
+  const action = windows && !capPassed(chat.capPassed, account.id, windows) ? capAction() : null;
+  if (!action || action === 'off') chat.cap = null;
+  else {
+    if (chat.cap?.account.id !== account.id) chat.cap = null;
+    chat.cap = Object.assign(chat.cap ?? {}, { windows, account });
+    if (action === 'switch' || chat.cap.move) moveForCap(chat);
+  }
+  drawCap();
+}
+
+// The Enter that would send a message to an account at its cap. Commands, line breaks and answers to Claude's questions pass.
+function holdForCap(chat, live = false) {
+  checkCap(chat);
+  if (!chat.cap || !capIdle(chat)) return false;
+  if (!live) {
+    const text = dictatedText(screenRows(chat.term));
+    if (!text || text.startsWith('/') || text.endsWith('\\')) return false;
+  }
+  chat.cap.held = live ? 'live' : 'prompt';
+  drawCap();
+  return true;
+}
+
+function drawCap() {
+  const chat = chats.get(activeId);
+  const cap = chat?.cap;
+  const box = $('cap-hold');
+  box.hidden = !cap || !capIdle(chat);
+  if (box.hidden) return;
+  const { field, pct, cap: limit } = cap.windows.at(-1);
+  const target = switchTarget(accountState.accounts, chat.account);
+  const percent = (value) => t('common.percent', { percent: Math.round(value) });
+  const lines = [t(field === 'sevenDay' ? 'cap.weekly' : 'cap.five-hour', { name: cap.account.name, used: percent(pct), cap: percent(limit) })];
+  if (!target) lines.push(t('cap.no-target'));
+  else if (cap.waiting) lines.push(t('cap.waiting', { name: target.name }));
+  else if (cap.lossy) lines.push(t('cap.draft'));
+  if (cap.failed) lines.push(cap.failed);
+  const text = lines.join(' ');
+  if ($('cap-text').textContent !== text) $('cap-text').textContent = text;
+  box.classList.toggle('is-held', Boolean(cap.held));
+  $('cap-switch').hidden = !target;
+  $('cap-switch').disabled = Boolean(cap.moving || cap.waiting);
+  if (target) $('cap-switch').textContent = t('cap.switch', { name: target.name });
+}
+
+$('cap-continue').onclick = () => {
+  const chat = chats.get(activeId);
+  if (!chat?.cap) return;
+  const { held, account, windows } = chat.cap;
+  chat.capPassed = passCap(account.id, windows);
+  checkCap(chat);
+  if (held === 'live') sendLive(chat);
+  else if (held) deck.input(chat.id, '\r');
+  chat.term.focus();
+};
+
+$('cap-switch').onclick = () => {
+  const chat = chats.get(activeId);
+  if (!chat?.cap) return;
+  // A second click after the warning gives up the text that cannot be carried over.
+  Object.assign(chat.cap, { move: true, drop: chat.cap.lossy, failed: null });
+  moveForCap(chat);
+  chat.term.focus();
+};
+
+// The unsent prompt, read through Claude Code's own editor because the screen wraps it.
+// null: it cannot be carried over (an open editor, an image or a folded paste, or a screen with no prompt).
+async function readDraft(chat) {
+  chat.term.scrollToBottom();
+  const rows = screenRows(chat.term);
+  if (chat.editPanel || !promptReady(rows)) return null;
+  if (!dictatedText(rows)) return '';
+  const text = await new Promise((resolve) => {
+    chat.draftAsk = resolve;
+    setTimeout(() => resolve(null), 3000);
+    holdOutput(chat);
+    deck.input(chat.id, '\x07');
+  });
+  chat.draftAsk = null;
+  return text === null || /\[(?:Image|Pasted text) #\d/.test(text) ? null : text;
+}
+
+async function restoreDraft(chat, text, held) {
+  if (!text && held !== 'live') return;
+  for (let tries = 0; tries < 40; tries++) {
+    await listenWait(750);
+    if (chats.get(chat.id) !== chat) return;
+    if (chat.state !== 'running' || !promptReady(screenRows(chat.term))) continue;
+    if (text) {
+      // Keys sent before Claude Code reads its input are lost, so the paste counts only once it shows.
+      chat.term.paste(text);
+      await listenWait(750);
+      if (!dictatedText(screenRows(chat.term))) continue;
+    }
+    if (held === 'live') sendLive(chat);
+    else if (held) deck.input(chat.id, '\r');
+    return;
+  }
+  if (!text) return;
+  await navigator.clipboard.writeText(text);
+  showUndo(t('cap.copied'), null, true);
+}
+
+async function moveForCap(chat) {
+  const { cap } = chat;
+  const target = switchTarget(accountState.accounts, chat.account);
+  // Without the user's click it neither drops text nor repeats a switch that failed.
+  if (cap.moving || !target || !capIdle(chat) || (!cap.move && (cap.lossy || cap.failed))) return;
+  const retry = () => {
+    clearTimeout(chat.capTimer);
+    chat.capTimer = setTimeout(() => { if (chats.get(chat.id) === chat) checkCap(chat); }, CAP_RETRY_MS);
+  };
+  const still = () => chats.get(chat.id) === chat && chat.cap === cap && capIdle(chat);
+  cap.moving = true;
+  try {
+    if (!cap.move && !cap.held && Date.now() - chat.inputAt < CAP_RETRY_MS) return retry();
+    cap.waiting = (await busyChats([chat])).length > 0;
+    if (cap.waiting) return retry();
+    if (!still()) return;
+    const draft = cap.drop ? '' : await readDraft(chat);
+    if (draft === null) return void Object.assign(cap, { lossy: true, move: false });
+    if (!still()) return;
+    const { held } = cap;
+    const result = await switchChat(chat, target, true, false, true, !chat.messaged);
+    if (!result || result.error) return void Object.assign(cap, { failed: result?.error ?? t('cap.failed'), move: false });
+    checkCap(chat);
+    showUndo(t('cap.moved', { chat: chat.name, name: target.name }), null, true);
+    await restoreDraft(chat, draft, cap.drop && held !== 'live' ? null : held);
+  } catch (error) {
+    deck.debugLog('chat', `Could not move ${chat.id} off its capped account: ${error}`);
+    Object.assign(cap, { failed: String(error), move: false });
+  } finally {
+    cap.moving = false;
+    drawCap();
+  }
 }
 
 async function loadAccounts(refresh = false) {
@@ -14202,6 +14369,7 @@ function frugalView(key, type, state, draw) {
 function drawFrugalRows() {
   for (const [key, { type, draw }] of frugalViews) draw(frugalItem(frugalSettingsData, key, type));
   drawHandoffAutoHint();
+  for (const chat of chats.values()) checkCap(chat);
   if (projectsVisible()) {
     renderProjectSettings();
     paintProjectIndex();

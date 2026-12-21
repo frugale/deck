@@ -1465,6 +1465,11 @@ body { transition: opacity var(--dur-short) var(--ease-out); }
 
 /* The Ctrl+G prompt editor: opens above the bottom bar of its own chat, never a new window. */
 #editor-slot { display: flow-root; }
+/* The account reached its cap: the next message waits for an answer here. */
+.cap-hold { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-xs); margin: 0 var(--space-sm) var(--space-xs); padding: var(--space-sm); border-radius: var(--radius-card); background: var(--color-paper-2); }
+.cap-hold[hidden] { display: none; }
+.cap-hold.is-held { box-shadow: var(--field-edge-focus); }
+.cap-hold__text { flex: 1 1 20rem; margin: 0; color: var(--color-ink-2); }
 .editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); margin: 0 var(--space-sm) var(--space-xs); padding: var(--space-sm); border: 0; border-radius: var(--radius-card); background: var(--color-paper-2); }
 .editor textarea { min-height: 4.5rem; max-height: 40vh; field-sizing: content; resize: none; padding: var(--space-xs) var(--space-sm); border: 0; border-radius: var(--radius-card); background: var(--field-bg); box-shadow: var(--field-edge); color: var(--color-ink); }
 .editor textarea:focus { background: var(--field-bg-hover); box-shadow: var(--field-edge-focus); outline: none; }
