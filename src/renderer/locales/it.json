@@ -2182,7 +2182,7 @@
   "rec.stop": "Interrompi",
   "rec.system": "Sistema",
   "rec.system.source": "Sistema: sorgente",
-  "rec.space.estimate": "{space} · ~{duration} a {quality}",
+  "rec.space.estimate": "{space} · circa {duration} a {quality}",
   "rec.space.free": "{size} liberi",
   "rec.space.unavailable": "Spazio libero non disponibile",
   "rec.tracks": "Tracce separate",

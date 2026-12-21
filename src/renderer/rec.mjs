@@ -1,7 +1,7 @@
 // Deck Rec: its own window (rec.html), opened by the main window's record button. Every option persists in localStorage
 // 'deckRec' (shared with the main window) and maps to recorder_start; the preview, meters and recordings are live.
 import { loadLocale, applyI18n, t, tp, currentLanguage } from './i18n.mjs';
-import { infoIcons, initTooltips } from './tips.mjs';
+import { initTooltips } from './tips.mjs';
 import { barRect, camRect, cameraInputs, cardRect, fitFramePlacement, frameRect, FULL_FRAME, imageFrame, openCamera, paintFrameImage, saveFrameImage, spaceText } from './rec-live.mjs';
 
 const tauri = window.__TAURI__;
@@ -13,7 +13,6 @@ const root = $('rec');
 
 await loadLocale();
 applyI18n();
-infoIcons();
 for (const label of $$('[data-sec]')) label.lastChild.textContent = t('rec.seconds', { count: Number(label.dataset.sec) });
 document.title = t('settings.recorder.title');
 initTooltips($('tooltip'));
@@ -74,6 +73,18 @@ function svgIcon(id) {
   use.setAttribute('href', `#${id}`);
   svg.append(use);
   return svg;
+}
+
+function iconOption(glyph, label, value) {
+  const option = new Option('', value);
+  const mark = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  mark.setAttribute('class', 'icon');
+  mark.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', `#i-${glyph}`);
+  mark.append(use);
+  option.append(mark, node('span', '', label));
+  return option;
 }
 
 function node(tag, className, text) {
@@ -200,7 +211,7 @@ function draw() {
   pick($('mic-device'), s.micDevice);
   for (const [id, gain] of [['system-gain', s.systemGain], ['mic-gain', s.micGain]]) {
     $(id).value = Math.round(gain * 100);
-    $(id).closest('.ch__fader').querySelector('output').textContent = t('common.percent', { percent: $(id).value });
+    showGain($(id));
   }
   $('noise').checked = s.noise;
   $('gate').checked = s.gate;
@@ -261,7 +272,8 @@ function drawFooter() {
   root.dataset.state = state;
   $('status-text').textContent = message?.text ?? t({ ready: 'rec.ready', recording: 'rec.recording', paused: 'rec.paused' }[state]);
   const { name, size } = source();
-  $('summary').textContent = [`${size || name} → ${s.height ? `${s.height}p` : t('rec.quality.original')}`, t('recorder.fps.value', { fps: s.game ? 60 : s.fps }), 'MP4'].join(' · ');
+  // v3: size, frame rate and format sit apart, not joined by dots.
+  $('summary').replaceChildren(...[`${size || name} → ${s.height ? `${s.height}p` : t('rec.quality.original')}`, t('recorder.fps.value', { fps: s.game ? 60 : s.fps }), 'MP4'].map((part) => node('span', 'summary', part)));
   refreshSpace();
   const button = $('recbtn');
   const on = recording();
@@ -330,8 +342,13 @@ function setField(input) {
 
 document.addEventListener('input', (event) => {
   if (event.target.type !== 'range' || !setField(event.target)) return;
-  event.target.closest('.ch__fader').querySelector('output').textContent = t('common.percent', { percent: event.target.value });
+  if (event.target.closest('.ch__fader')) showGain(event.target);
 });
+// v3 fader: the slider fills up to its value, the percent sits beside the meter.
+function showGain(input) {
+  input.style.setProperty('--fill', `${(input.value - input.min) / (input.max - input.min) * 100}%`);
+  input.closest('.ch__fader').querySelector('output').textContent = t('common.percent', { percent: input.value });
+}
 document.addEventListener('change', (event) => {
   const input = event.target;
   if (input.name === 'tab') return setTab(input.value);
@@ -611,9 +628,11 @@ async function loadSources() {
   for (const { pid, process, title } of windows) {
     if (Number.isInteger(pid) && pid > 0 && !apps.has(pid)) apps.set(pid, `${process} · ${title}`);
   }
-  $('app').replaceChildren($('app').options[0], ...[...apps].map(([pid, name]) => new Option(name, pid)));
-  $('mic-device').replaceChildren($('mic-device').options[0], ...mics.map((mic) => new Option(mic.name, mic.id)));
-  $('system-device').replaceChildren(...[...$('system-device').options].slice(0, 2), ...outputs.map((output) => new Option(output.name, output.id)));
+  // v3: each source carries an icon; the select keeps its button and the built-in first options.
+  const keep = (select, count) => [select.querySelector('button'), ...[...select.options].slice(0, count)].filter(Boolean);
+  $('app').replaceChildren(...keep($('app'), 1), ...[...apps].map(([pid, name]) => iconOption('app-window', name, pid)));
+  $('mic-device').replaceChildren(...keep($('mic-device'), 1), ...mics.map((mic) => iconOption(/cam/i.test(mic.name) ? 'webcam' : 'mic-vocal', mic.name, mic.id)));
+  $('system-device').replaceChildren(...keep($('system-device'), 2), ...outputs.map((output) => iconOption(/head|auric|kopfh|casque|cuff/i.test(output.name) ? 'headphones' : 'speaker', output.name, output.id)));
   if (!monitors[s.monitor]) Object.assign(s, { monitor: 0, rect: null });
   if (!windows.some((window) => window.hwnd === s.hwnd)) s.hwnd = windows[0]?.hwnd ?? null;
   if (s.app !== null && !apps.has(s.app)) s.app = null;

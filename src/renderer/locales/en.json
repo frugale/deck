@@ -2180,7 +2180,7 @@
   "rec.stop": "Stop",
   "rec.system": "System",
   "rec.system.source": "System: source",
-  "rec.space.estimate": "{space} · ~{duration} at {quality}",
+  "rec.space.estimate": "{space} · about {duration} at {quality}",
   "rec.space.free": "{size} free",
   "rec.space.unavailable": "Disk space unavailable",
   "rec.tracks": "Separate tracks",

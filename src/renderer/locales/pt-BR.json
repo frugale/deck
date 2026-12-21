@@ -2182,7 +2182,7 @@
   "rec.stop": "Parar",
   "rec.system": "Sistema",
   "rec.system.source": "Sistema: fonte",
-  "rec.space.estimate": "{space} · ~{duration} em {quality}",
+  "rec.space.estimate": "{space} · cerca de {duration} em {quality}",
   "rec.space.free": "{size} livres",
   "rec.space.unavailable": "Espaço livre indisponível",
   "rec.tracks": "Faixas separadas",

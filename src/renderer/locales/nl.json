@@ -2180,7 +2180,7 @@
   "rec.stop": "Stoppen",
   "rec.system": "Systeem",
   "rec.system.source": "Systeem: bron",
-  "rec.space.estimate": "{space} · ~{duration} bij {quality}",
+  "rec.space.estimate": "{space} · ongeveer {duration} bij {quality}",
   "rec.space.free": "{size} vrij",
   "rec.space.unavailable": "Vrije schijfruimte niet beschikbaar",
   "rec.tracks": "Aparte sporen",
