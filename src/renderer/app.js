@@ -6226,6 +6226,10 @@ function resumeSession(session, saved = []) {
   if (history) return;
 
   const chat = chats.get(id);
+  if (!currentIndex) {
+    chat.awaitingHistory = true;
+    return;
+  }
   const savedChain = chat.chain;
   deck.getAllSessions().then((all) => {
     if (chats.get(id) !== chat || chat.chain !== savedChain) return;
@@ -6257,17 +6261,21 @@ function reconcileHistory(chat, sessions) {
   if (!chain) return false;
   if (parent) chain.push(parent);
   if (!parent || chain.length >= (chat.chain?.length ?? 0)) updateHistory(chat, chain.filter((id) => id !== chat.id));
+  delete chat.awaitingHistory;
   return true;
 }
 
 function refreshHistories(index, open = [...chats.values()]) {
-  const sessions = sessionsById(index?.sessions);
-  const missing = open.filter((chat) => (chat.linkFrom || sessions.has(chat.id)) && !reconcileHistory(chat, sessions));
+  if (!index) return;
+  const sessions = sessionsById(index.sessions);
+  const missing = open.filter((chat) => (chat.awaitingHistory || chat.linkFrom || sessions.has(chat.id)) && !reconcileHistory(chat, sessions));
   if (!missing.length) return;
   deck.getAllSessions().then((all) => {
     if (currentIndex !== index) return;
     const sessions = sessionsById(all);
-    for (const chat of missing) if (chats.get(chat.id) === chat) reconcileHistory(chat, sessions);
+    for (const chat of missing) {
+      if (chats.get(chat.id) === chat && !reconcileHistory(chat, sessions) && !index.indexing) delete chat.awaitingHistory;
+    }
   }).catch((error) => deck.debugLog('history', `Could not refresh chats: ${error}`));
 }
 
@@ -8375,20 +8383,35 @@ function applyRestoredSessions(sessions, complete) {
   }
 }
 
+function prepareRestore() {
+  let saved = {};
+  try {
+    if (reopensChats()) saved = JSON.parse(localStorage.getItem('openChats')) ?? {};
+  } catch {}
+  const ids = Array.isArray(saved.ids) ? saved.ids.filter((id) => typeof id === 'string') : [];
+  if (activeId != null) {
+    saved.active = activeId;
+    if (split) saved.split = { tree: split, focus: activeId };
+  }
+  return { saved, ids, pending: new Set(ids.filter((id) => !chats.has(id))), active: activeId, layout: JSON.stringify(split) };
+}
+
 async function restoreChats(index) {
+  if (restored || restoring) return;
   restoring = true;
   try {
-    if (!pendingRestore) {
-      let saved = {};
+    pendingRestore ??= prepareRestore();
+    if (!index) {
+      if (!pendingRestore.pending.size) return;
+      let saved = [];
       try {
-        if (reopensChats()) saved = JSON.parse(localStorage.getItem('openChats')) ?? {};
-      } catch {}
-      const ids = Array.isArray(saved.ids) ? saved.ids.filter((id) => typeof id === 'string') : [];
-      if (activeId != null) {
-        saved.active = activeId;
-        if (split) saved.split = { tree: split, focus: activeId };
+        saved = await deck.getSavedSessions([...pendingRestore.pending]);
+      } catch (error) {
+        deck.debugLog('history', `Could not read saved chats: ${error}`);
       }
-      pendingRestore = { saved, ids, pending: new Set(ids.filter((id) => !chats.has(id))), active: activeId, layout: JSON.stringify(split) };
+      applyRestoredSessions(sessionsById(saved), false);
+      index = currentIndex;
+      if (restored || !index) return;
     }
     for (;;) {
       const sessions = sessionsById(index.sessions);
@@ -9320,6 +9343,7 @@ function drawIndexStatus(index) {
 }
 
 function renderSessions(index) {
+  if (!index) return;
   const first = index.cached && !currentIndex?.cached;
   const started = first ? performance.now() : null;
   currentIndex = index;
@@ -17385,6 +17409,7 @@ let sidebarUpdates = 0;
 let sidebarFrame = 0;
 let pendingSidebar;
 function queueSidebar(index) {
+  if (!index.cached) return drawIndexStatus(index);
   if (!currentIndex) return renderSessions(index);
   pendingSidebar = { index, update: sidebarUpdates };
   if (sidebarFrame) return;
@@ -17410,6 +17435,7 @@ deck.onSessionProgress((progress) => {
   drawIndexStatus(currentIndex);
   if (projectsVisible()) paintProjectIndexState();
 });
+if (reopensChats()) restoreChats();
 deck.onSessions((index) => {
   if (index.days !== Number(sidebarDays())) return;
   sidebarUpdates++;

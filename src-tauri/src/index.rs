@@ -1395,16 +1395,40 @@ fn move_and_ingest(db: &Connection, roots: &[PathBuf], journal: &Path, from: Pat
 }
 
 pub fn list_index(db: &Connection) -> Result<Value> {
+    list_index_for(db, None)
+}
+
+fn linked_sessions<'a>(links: &'a ChatLinks, ids: &'a HashSet<String>) -> HashSet<&'a str> {
+    let mut edges: HashMap<&str, Vec<&str>> = HashMap::new();
+    let parents = links.parents.iter();
+    let candidates = links.ambiguous.iter().flat_map(|(id, candidates)| candidates.iter().map(move |parent| (id, parent)));
+    for (id, parent) in parents.chain(candidates) {
+        edges.entry(id).or_default().push(parent);
+        edges.entry(parent).or_default().push(id);
+    }
+    let mut found = HashSet::new();
+    let mut stack: Vec<_> = ids.iter().map(String::as_str).collect();
+    while let Some(id) = stack.pop() {
+        if found.insert(id) { stack.extend(edges.get(id).into_iter().flatten().copied()); }
+    }
+    found
+}
+
+fn list_index_for(db: &Connection, ids: Option<&HashSet<String>>) -> Result<Value> {
+    let links = chat_links(db)?;
+    let selection = ids.map(|ids| serde_json::to_string(&linked_sessions(&links, ids))).transpose()?;
+    let filter = if selection.is_some() { "AND sessions.id IN (SELECT value FROM json_each(?))" } else { "" };
     let moves = FolderMoves::load(db)?;
     let temp = folder_key(&std::env::temp_dir());
     let mut folders = HashMap::new();
     let mut sessions = Vec::new();
-    for mut row in all(db, r#"SELECT id, file, cwd, COALESCE(st.title, NULLIF(custom_title, ''), NULLIF(a.title, ''), NULLIF(ai_title, ''), first_prompt, 'Untitled') AS title, st.title AS deckTitle, last_at AS lastAt, started_at AS startedAt, turns, COALESCE(pinned, 0) AS pinned, space, COALESCE(tags, '[]') AS tags,
+    for mut row in all(db, &format!(r#"SELECT id, file, cwd, COALESCE(st.title, NULLIF(custom_title, ''), NULLIF(a.title, ''), NULLIF(ai_title, ''), first_prompt, 'Untitled') AS title, st.title AS deckTitle, last_at AS lastAt, started_at AS startedAt, turns, COALESCE(pinned, 0) AS pinned, space, COALESCE(tags, '[]') AS tags,
       CASE WHEN g.name = '' THEN NULL ELSE COALESCE(g.name, a.topic) END AS topic, NULLIF(g.name, '') AS userGroup, COALESCE(g.name = '', 0) AS noGroup, a.title AS autoTitle, COALESCE(st.title, NULLIF(custom_title, '')) AS customTitle, NULLIF(ai_title, '') AS aiTitle, first_prompt AS firstPrompt, summary, code_title AS codeTitle, ar.at AS archivedAt,
       EXISTS(SELECT 1 FROM deck_sessions d WHERE d.id = sessions.id) AS deck
     FROM sessions LEFT JOIN session_org o ON o.session_id = id LEFT JOIN session_auto a ON a.session_id = id LEFT JOIN session_group g ON g.session_id = id LEFT JOIN session_archived ar ON ar.session_id = id LEFT JOIN session_title st ON st.session_id = id
     WHERE turns > 0 AND cwd IS NOT NULL AND last_at IS NOT NULL AND COALESCE(entrypoint, '') <> 'sdk-cli'
-    ORDER BY last_at DESC"#, [])? {
+    {filter}
+    ORDER BY last_at DESC, sessions.rowid"#), rusqlite::params_from_iter(selection.iter()))? {
         let cwd = row["cwd"].as_str().unwrap();
         let (effective, temporary, missing) = folders.entry(cwd.to_owned()).or_insert_with(|| {
             let effective = moves.resolve(Path::new(cwd)).unwrap_or_else(|| PathBuf::from(cwd));
@@ -1434,7 +1458,7 @@ pub fn list_index(db: &Connection) -> Result<Value> {
         }).collect();
         crate::suggest::pick_join(&joined[0], &joined[1..]).map(|at| kept[at].clone())
     };
-    let ChatLinks { mut parents, ambiguous } = chat_links(db)?;
+    let ChatLinks { mut parents, ambiguous } = links;
     let mut unresolved = Vec::new();
     for (id, candidates) in ambiguous {
         let Some(info) = listed.get(&id) else { continue };
@@ -2267,8 +2291,30 @@ const SIDEBAR_LIMIT: usize = 500;
 const PER_GROUP: usize = 20;
 const DEBOUNCE: Duration = Duration::from_secs(1);
 
+#[derive(Default, PartialEq)]
+enum SidebarUpdate {
+    #[default]
+    Idle,
+    Scheduled,
+    Sending,
+}
+
+impl SidebarUpdate {
+    fn request(&mut self) -> bool {
+        std::mem::replace(self, Self::Scheduled) == Self::Idle
+    }
+
+    fn finish(&mut self) -> bool {
+        if *self == Self::Scheduled { return false; }
+        *self = Self::Idle;
+        true
+    }
+}
+
 pub struct Index {
     state: Mutex<Value>,
+    early: Mutex<Value>,
+    sidebar_update: Mutex<SidebarUpdate>,
     jobs: Mutex<Option<mpsc::Sender<Msg>>>,
     sidebar_days: AtomicU64,
     // Undo can restore image references after they disappear from sidebar_icon.
@@ -2279,7 +2325,8 @@ impl Default for Index {
     fn default() -> Self {
         let state = json!({ "indexing": true, "sessions": [], "error": null, "ambiguous": [], "modelJoins": 0, "workspaces": {},
             "workspaceParents": {}, "groupParents": {}, "projectMeta": {"workspace": {}, "group": {}, "chat": {}}, "modelWorkspaces": 0 });
-        Index { state: Mutex::new(state), jobs: Mutex::new(None), sidebar_days: AtomicU64::new(0), project_snapshot_images: Mutex::new(HashSet::new()) }
+        Index { state: Mutex::new(state), early: Mutex::default(), sidebar_update: Mutex::default(), jobs: Mutex::new(None),
+            sidebar_days: AtomicU64::new(0), project_snapshot_images: Mutex::new(HashSet::new()) }
     }
 }
 
@@ -2297,8 +2344,21 @@ impl Index {
         self.state.lock().unwrap()[key].clone()
     }
 
+    fn with_launch_index<T>(&self, read: impl FnOnce(&Value) -> T) -> T {
+        let state = self.state.lock().unwrap();
+        if state["cached"] == true { read(&state) } else { read(&self.early.lock().unwrap()) }
+    }
+
     pub fn session(&self, id: &str) -> Option<Value> {
-        self.state.lock().unwrap()["sessions"].as_array()?.iter().find(|s| s["id"] == id).cloned()
+        self.with_launch_index(|index| index["sessions"].as_array()?.iter().find(|s| s["id"] == id).cloned())
+    }
+
+    pub(crate) fn archived_chat_ids(&self, id: &str) -> Option<Value> {
+        self.with_launch_index(|index| {
+            let sessions = index["sessions"].as_array()?;
+            let chat = &sessions.iter().find(|s| s["id"] == id && s["archived"] == true)?["chatId"];
+            Some(json!(sessions.iter().filter(|s| &s["chatId"] == chat).map(|s| &s["id"]).collect::<Vec<_>>()))
+        })
     }
 
     pub fn has_cwd(&self, cwd: &str) -> bool {
@@ -2310,12 +2370,12 @@ impl Index {
     }
 
     pub fn workspaces_of(&self, space: &Value, topic: Option<&str>, folder: &str) -> Vec<String> {
-        workspaces_of(&self.state.lock().unwrap(), space, topic, folder)
+        self.with_launch_index(|index| workspaces_of(index, space, topic, folder))
     }
 
     // chats.mjs groupChats: a chat's group and workspace come from any of its sessions, so a session continued from it has them too.
     pub fn chat_place(&self, id: &str) -> (Option<String>, Value) {
-        chat_place(&self.state.lock().unwrap(), id)
+        self.with_launch_index(|index| chat_place(index, id))
     }
 }
 
@@ -2386,15 +2446,29 @@ fn sidebar_of(app: &AppHandle) -> Value {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
         crate::elevated::iso(now.as_millis().saturating_sub(u128::from(days) * 86_400_000) as u64)
     });
+    let live = chats.live_ids();
     let state = index.state.lock().unwrap();
-    let mut snapshot = sidebar(&state, since.as_deref(), |id| chats.is_live(id));
+    let mut snapshot = sidebar(&state, since.as_deref(), |id| live.contains(id));
     snapshot["days"] = json!(days);
     snapshot
 }
 
 // Also sent when the open chats change, so a new chat shows in the sidebar before its first turn is indexed.
 pub fn changed(app: &AppHandle) {
-    let _ = app.emit("sessions:changed", [sidebar_of(app)]);
+    if !app.state::<Index>().sidebar_update.lock().unwrap().request() { return; }
+    let app = app.clone();
+    thread::spawn(move || {
+        let index = app.state::<Index>();
+        loop {
+            thread::sleep(Duration::from_millis(100));
+            *index.sidebar_update.lock().unwrap() = SidebarUpdate::Sending;
+            let snapshot = sidebar_of(&app);
+            if snapshot["cached"] == true || !snapshot["error"].is_null() {
+                let _ = app.emit("sessions:changed", [snapshot]);
+            }
+            if index.sidebar_update.lock().unwrap().finish() { break; }
+        }
+    });
 }
 
 pub(crate) fn publish(app: &AppHandle, next: Value) {
@@ -2402,6 +2476,9 @@ pub(crate) fn publish(app: &AppHandle, next: Value) {
         let index = app.state::<Index>();
         let mut state = index.state.lock().unwrap();
         state["error"] = Value::Null;
+        if state["cached"] != true && next["cached"] == true {
+            *index.early.lock().unwrap() = Value::Null;
+        }
         if let Value::Object(next) = next { state.as_object_mut().unwrap().extend(next); }
     }
     changed(app);
@@ -2666,11 +2743,42 @@ pub fn sessions_get(app: AppHandle, days: u64) -> Value {
 #[tauri::command]
 pub fn sessions_all(index: State<Index>, ids: Option<HashSet<String>>) -> Value {
     let state = index.state.lock().unwrap();
-    let sessions = &state["sessions"];
     match ids {
-        None => sessions.clone(),
-        Some(ids) => json!(sessions.as_array().into_iter().flatten().filter(|s| s["id"].as_str().is_some_and(|id| ids.contains(id))).collect::<Vec<_>>()),
+        None => state["sessions"].clone(),
+        Some(ids) => sessions_matching(&state, &ids),
     }
+}
+
+fn sessions_matching(index: &Value, ids: &HashSet<String>) -> Value {
+    json!(index["sessions"].as_array().into_iter().flatten().filter(|s| s["id"].as_str().is_some_and(|id| ids.contains(id))).collect::<Vec<_>>())
+}
+
+#[tauri::command]
+pub async fn sessions_saved(app: AppHandle, ids: Vec<String>) -> Value {
+    let result = tauri::async_runtime::spawn_blocking(move || -> std::result::Result<Value, String> {
+        if ids.len() > 200 || ids.iter().any(|id| !is_uuid(id)) { return Err("Invalid saved session IDs".into()); }
+        if ids.is_empty() { return Ok(json!([])); }
+        let ids = ids.into_iter().collect();
+        let index = app.state::<Index>();
+        {
+            let state = index.state.lock().unwrap();
+            if state["cached"] == true { return Ok(sessions_matching(&state, &ids)); }
+        }
+        let early = (|| -> Result<Value> {
+            let db = open_read()?;
+            let tx = db.unchecked_transaction()?;
+            list_index_for(&tx, Some(&ids))
+        })().map_err(|error| error.to_string())?;
+        let state = index.state.lock().unwrap();
+        if state["cached"] == true { return Ok(sessions_matching(&state, &ids)); }
+        let sessions = sessions_matching(&early, &ids);
+        *index.early.lock().unwrap() = early;
+        Ok(sessions)
+    }).await.map_err(|error| error.to_string()).and_then(|result| result);
+    result.unwrap_or_else(|error| {
+        crate::debug_log!("index", "Could not read saved sessions: {error}");
+        json!([])
+    })
 }
 
 // The palette's search: ranked chats, each with the words around the match in its messages.
@@ -3453,6 +3561,50 @@ mod tests {
     }
 
     #[test]
+    fn partial_index_preserves_joined_rows_and_placement() {
+        let f = Fixture::new();
+        f.joined();
+        f.write(1, &f.user("unrelated", "2026-04-02T00:00:00Z"));
+        f.sync(1);
+        save_group(&f.db, &id(9), Some("Manual")).unwrap();
+        save_workspace(&f.db, Some("Manual"), Some("Work")).unwrap();
+        save_workspace_parent(&f.db, "Work", "Root").unwrap();
+        assert!(save_archived(&f.db, &json!([id(9)]), true).unwrap());
+
+        let full = f.index();
+        let partial = list_index_for(&f.db, Some(&HashSet::from([id(10)]))).unwrap();
+        let mut expected = full.clone();
+        expected["sessions"] = sessions_matching(&full, &HashSet::from([id(9), id(10), id(11)]));
+        assert_eq!(partial, expected);
+        let index = Index::default();
+        *index.early.lock().unwrap() = partial;
+        assert_eq!(index.session(&id(10)), Some(f.session(10)));
+        assert_eq!(index.archived_chat_ids(&id(9)), Some(json!([id(11), id(10), id(9)])));
+        let (topic, space) = index.chat_place(&id(10));
+        assert_eq!(index.workspaces_of(&space, topic.as_deref(), &f.cwd), ["Work", "Root"]);
+
+        let mut published = full;
+        published["cached"] = json!(true);
+        published["sessions"] = json!([]);
+        *index.state.lock().unwrap() = published;
+        assert!(index.session(&id(10)).is_none());
+    }
+
+    #[test]
+    fn sidebar_updates_coalesce_until_sending_and_keep_the_next_update() {
+        let mut update = SidebarUpdate::default();
+        assert!(update.request());
+        assert!(!update.request());
+        update = SidebarUpdate::Sending;
+        assert!(!update.request());
+        assert!(!update.request());
+        assert!(!update.finish());
+        update = SidebarUpdate::Sending;
+        assert!(update.finish());
+        assert!(update.request());
+    }
+
+    #[test]
     fn startup_imports_only_an_unambiguous_quoted_handoff() {
         let mut f = Fixture::new();
         let block = "Goal: Keep the chat together\nDone 11-04: Indexed the transcript\nPending 11-05, in order: Restore tabs\nNext step: Resume the chat";
@@ -3482,6 +3634,10 @@ mod tests {
         let links = chat_links(&f.db).unwrap();
         assert!(!links.parents.contains_key(&id(2)));
         assert!(links.ambiguous.iter().any(|(child, candidates)| child == &id(2) && candidates.len() == 2));
+        let full = f.index();
+        let partial = list_index_for(&f.db, Some(&HashSet::from([id(4)]))).unwrap();
+        assert_eq!(partial["sessions"], sessions_matching(&full, &HashSet::from([id(1), id(2), id(4)])));
+        assert_eq!(partial["ambiguous"], full["ambiguous"]);
         save_link(&f.db, &id(2), Some(&id(1)), "user", &mut None).unwrap();
         assert_eq!(session_parent(&f.db, &id(2)).unwrap(), Some(id(1)));
     }

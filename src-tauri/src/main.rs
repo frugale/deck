@@ -304,6 +304,7 @@ fn main() {
             debug::debug_reveal,
             index::sessions_get,
             index::sessions_all,
+            index::sessions_saved,
             index::record_folder_move,
             projects_move::projects_move,
             chats_export::chats_export,

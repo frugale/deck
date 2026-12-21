@@ -115,6 +115,10 @@ impl Chats {
         self.live.lock().unwrap().contains_key(id)
     }
 
+    pub(crate) fn live_ids(&self) -> HashSet<String> {
+        self.live.lock().unwrap().keys().cloned().collect()
+    }
+
     pub fn open_accounts(&self) -> HashSet<String> {
         self.live.lock().unwrap().values().filter_map(|chat| Some(chat.info.as_ref()?.account.clone())).collect()
     }
@@ -648,10 +652,10 @@ fn start(app: &AppHandle, options: StartOptions, output: Channel<Value>) -> Valu
         if let Some(effort) = options.effort.as_str().filter(|e| ["low", "medium", "high", "xhigh", "max"].contains(e)) { flags.extend(["--effort", effort]); }
     }
     // Reopening an archived session brings its whole chat back to the sidebar.
-    if let Some(chat) = index.session(&options.id).filter(|s| resume && s["archived"] == true).map(|s| s["chatId"].clone()) {
-        let ids: Vec<Value> = index.get("sessions").as_array().into_iter().flatten().filter(|s| s["chatId"] == chat).map(|s| s["id"].clone()).collect();
-        let ids = Value::Array(ids);
-        index.run(move |db, _| crate::index::save_archived(db, &ids, false));
+    if resume {
+        if let Some(ids) = index.archived_chat_ids(&options.id) {
+            index.run(move |db, _| crate::index::save_archived(db, &ids, false));
+        }
     }
     let mut started = launch(app, &options.id, &options.id, folder, (options.cols, options.rows), resume, &options.group, &options.space, &account, prompt, &flags, options.bypass == true, options.admin == true, true, output, None);
     if started["ok"] == true {
