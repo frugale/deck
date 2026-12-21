@@ -9390,11 +9390,28 @@ function sideButton(glyph, label, run, className = 'btn btn--ghost btn--xs btn--
   }, className);
 }
 
+// The v3 large-group note: a neutral "Large" chip beside the name opens the convert dialog.
+function largeChip(count, go) {
+  const chip = node('button', 'chip chip--accent lgnote__go', t('projects.large-chip'));
+  chip.type = 'button';
+  chip.prepend(icon('layers'));
+  chip.dataset.tip = t('projects.large-tip', { count });
+  chip.onclick = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    go(chip);
+  };
+  const note = node('span', 'lgnote');
+  note.append(chip);
+  return note;
+}
+
 function addNodeActions(summary, kind, name, count) {
   const acts = actsOf(summary);
   if (kind === 'group' && projectLargeNote(ownerKey(kind, name), count)) {
-    acts.before(sideButton('circle-alert', t('projects.large-warning'),
-      (button) => withSideProject(kind, name, button, (item) => convertProjectDialog(item, button)), 'btn btn--icon btn--ghost warn-btn'));
+    summary.classList.add('has-lg');
+    acts.before(largeChip(count, (button) => withSideProject(kind, name, button, (item) => convertProjectDialog(item, button))));
+    acts.append(sideButton('eye-off', t('projects.large-skip'), (button) => withSideProject(kind, name, button, (item) => setProjectNoSuggest([item], true))));
   }
   acts.append(sideButton('plus', t('projects.new-group-in', { label: name }), (button) => {
     button.closest('details').open = true;
@@ -11107,8 +11124,9 @@ function projectBranch(key, label, mark, body, item) {
     title.append(mark, node('span', 'row__t', label));
     row.append(title);
     if (item.kind === 'group' && projectLargeNote(item.id, item.count)) {
-      row.append(projectIconButton('circle-alert', t('projects.large-warning'),
-        (event) => convertProjectDialog(item, event.currentTarget), 'btn btn--icon btn--ghost warn-btn'));
+      row.classList.add('has-lg');
+      row.append(largeChip(item.count, (button) => convertProjectDialog(item, button)),
+        projectIconButton('eye-off', t('projects.large-skip'), () => setProjectNoSuggest([item], true)));
     }
     row.append(projectIconButton('plus', t('projects.new-group-in', { label }), (event) => newProjectDialog('group', item, event.currentTarget)), projectMore(item));
   } else {
