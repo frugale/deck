@@ -1991,12 +1991,12 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 .pane__bar { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-md); }
 #settings-dialog .group:has(> .accts) { --box-pad: var(--space-md); }
 .accts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-xs); }
-.acct { --box-pad: var(--space-md); display: grid; grid-template-rows: auto 1fr auto; gap: var(--space-sm); min-width: 0; }
+.acct { --box-pad: var(--space-md); display: grid; grid-template-rows: auto 1fr auto; gap: var(--space-xs); min-width: 0; }
 .acct__head { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
 .acct__id { display: grid; flex: 1; min-width: 0; }
 .acct__name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); font-weight: 500; overflow-wrap: anywhere; }
 .acct__state { display: inline-flex; align-items: center; gap: var(--space-3xs); }
-.acct__lims { display: grid; align-content: start; gap: var(--space-sm); min-width: 0; }
+.acct__lims { display: grid; align-content: start; gap: var(--space-xs); min-width: 0; }
 .acct__acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-xs); }
 .acct__acts .account__more { width: var(--size-control-sm); min-height: var(--size-control-sm); }
 .acct__acts .account__more .icon { width: var(--icon); height: var(--icon); }
