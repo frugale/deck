@@ -250,9 +250,9 @@
 .ch__mute { width: var(--size-control-xs); min-height: var(--size-control-xs); height: var(--size-control-xs); }
 .ch[data-muted] .ch__mute { color: var(--color-bad); }
 .ch[data-muted] .ch__name { color: var(--color-muted); text-decoration: line-through; }
-.ch__fader { display: grid; grid-template-columns: minmax(0, 1fr) 3.5ch; align-items: center; column-gap: var(--space-sm); row-gap: var(--space-2xs); }
+.ch__fader { display: grid; grid-template-columns: minmax(0, 1fr) minmax(3.5ch, auto); align-items: center; column-gap: var(--space-sm); row-gap: var(--space-2xs); }
 .ch__fader > :is(.vu, .range, .scale) { grid-column: 1; }
-.ch__val { grid-column: 2; grid-row: 1 / span 2; color: var(--color-ink-2); font-family: var(--font-outlier); font-size: 0.6875rem; text-align: end; }
+.ch__val { grid-column: 2; grid-row: 1 / span 2; white-space: nowrap; color: var(--color-ink-2); font-family: var(--font-outlier); font-size: 0.6875rem; text-align: end; }
 .ch__fader > .vu { display: grid; grid-template-columns: repeat(28, 1fr); gap: 2px; height: var(--size-bar); }
 .vu i { border-radius: 1px; background: var(--color-paper-3); box-shadow: var(--shadow-inset); }
 .vu i.on { background: var(--color-ok); box-shadow: none; }
