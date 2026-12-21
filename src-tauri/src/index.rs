@@ -561,7 +561,7 @@ fn sync_transcript(db: &Connection, file: &str, size: u64, mtime: i64, mut hando
         if rebuild { db.execute("DELETE FROM session_tools WHERE session_id = ?", [&id])?; }
         if rebuild && had_row {
             db.execute("DELETE FROM session_handoffs WHERE session_id = ?", [&id])?;
-            remove_session_text(db, &id, text_rows.filter(|_| needs_import))?;
+            remove_session_text(db, &id, text_rows)?;
         }
         db.prepare_cached(r#"INSERT OR REPLACE INTO sessions (id, file, size, offset, cwd, entrypoint, custom_title, ai_title, first_prompt, turns, last_at, started_at, handoff_hash, handoff_goal, mtime, handoff_quote, summary, code_title)
     VALUES (:id, :file, :size, :offset, :cwd, :entrypoint, :custom_title, :ai_title, :first_prompt, :turns, :last_at, :started_at, :handoff_hash, :handoff_goal, :mtime, :handoff_quote, :summary, :code_title)"#)?.execute(named_params! {
@@ -688,9 +688,27 @@ fn scan_roots(db: &Connection, roots: &ScanRoots, mut on_batch: impl FnMut(usize
             }
         }
     }
+    let total = files.len();
+    let mut candidates = Vec::new();
+    for (file, id, entry) in files {
+        if let Some(serve) = between.as_mut().filter(|_| served.elapsed() >= SERVE_EVERY) {
+            serve();
+            served = Instant::now();
+        }
+        if let Ok((size, mtime)) = entry.metadata().and_then(|metadata| Ok((metadata.len(), modified(&metadata)?))) {
+            let same = known.get(&id).is_some_and(|(_, old_size, old_mtime)| {
+                *old_mtime == Some(mtime) && u64::try_from(*old_size).ok() == Some(size) && known_paths[id.as_str()] == roots.file_key(&file)
+            });
+            if !same { candidates.push((file, id, size, mtime)); }
+        }
+    }
+    candidates.sort_unstable_by_key(|(_, _, _, mtime)| std::cmp::Reverse(*mtime));
     // FTS does not index its session_id column: deleting by it reads the whole table (0.1 s a session on a 225 MB deck.db).
-    // A migration or a removal reads the row IDs once and deletes by rowid.
-    let text_rows = if known.iter().any(|(id, (_, _, mtime))| mtime.is_none() || !seen.contains_key(id)) {
+    // A migration, a removal or an indexed transcript read again from its start reads the row IDs once and deletes by rowid.
+    let again = |(file, id, size, _): &(String, String, u64, i64)| known.get(id).is_some_and(|(_, old_size, _)| {
+        u64::try_from(*old_size).is_ok_and(|old| *size <= old) || known_paths[id.as_str()] != roots.file_key(file)
+    });
+    let text_rows = if known.iter().any(|(id, (_, _, mtime))| mtime.is_none() || !seen.contains_key(id)) || candidates.iter().any(again) {
         let mut rows = HashMap::<String, Vec<i64>>::new();
         let mut after = i64::MIN;
         loop {
@@ -715,21 +733,6 @@ fn scan_roots(db: &Connection, roots: &ScanRoots, mut on_batch: impl FnMut(usize
         Some(rows)
     } else { None };
     let text_rows_of = |id: &str| text_rows.as_ref().map(|rows| rows.get(id).map(Vec::as_slice).unwrap_or_default());
-    let total = files.len();
-    let mut candidates = Vec::new();
-    for (file, id, entry) in files {
-        if let Some(serve) = between.as_mut().filter(|_| served.elapsed() >= SERVE_EVERY) {
-            serve();
-            served = Instant::now();
-        }
-        if let Ok((size, mtime)) = entry.metadata().and_then(|metadata| Ok((metadata.len(), modified(&metadata)?))) {
-            let same = known.get(&id).is_some_and(|(_, old_size, old_mtime)| {
-                *old_mtime == Some(mtime) && u64::try_from(*old_size).ok() == Some(size) && known_paths[id.as_str()] == roots.file_key(&file)
-            });
-            if !same { candidates.push((file, id, size, mtime)); }
-        }
-    }
-    candidates.sort_unstable_by_key(|(_, _, _, mtime)| std::cmp::Reverse(*mtime));
     on_batch(0, total);
     let mut done = 0usize;
     let mut changed = false;
