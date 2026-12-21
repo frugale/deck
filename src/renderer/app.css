@@ -1768,6 +1768,10 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 #settings-dialog .main__id h2 { flex: 0 1 auto; min-width: 0; }
 #settings-dialog .pv-panel { display: grid; gap: var(--space-lg); }
 #settings-dialog .pv-panel[hidden] { display: none; }
+/* Add account and Add key float at the bottom right of the panel and stay there while it scrolls (feedback 2026-12-20). */
+#settings-dialog .pv-panel:has(> .pane__bar):not([hidden]) { display: flex; flex-direction: column; min-block-size: calc(100cqh - 2 * var(--space-lg) - var(--size-control) - var(--space-xl)); }
+#settings-dialog .pv-panel > .pane__bar { position: sticky; inset-block-end: 0; z-index: var(--z-raised); margin-block-start: auto; pointer-events: none; }
+#settings-dialog .pv-panel > .pane__bar > .btn { pointer-events: auto; box-shadow: var(--shadow-float); }
 #settings-dialog .pv-panel { position: relative; scroll-margin-top: var(--space-sm); }
 #settings-dialog .pv-panel.is-flash::after { content: ""; position: absolute; inset: calc(-1 * var(--space-xs)); border-radius: var(--radius-card); background: color-mix(in oklch, var(--color-ink) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-ink) 35%, transparent); pointer-events: none; animation: pv-flash var(--dur-settings-flash) var(--ease-out) forwards; }
 @keyframes pv-flash { 0%, 40% { opacity: 1; } 100% { opacity: 0; } }
