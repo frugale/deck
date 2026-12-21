@@ -1486,15 +1486,18 @@ body { transition: opacity var(--dur-short) var(--ease-out); }
 /* Sits in the terminal pane's top-right corner; slides in and out, and its bar runs the countdown. */
 .handoff {
   position: absolute;
-  top: var(--space-md);
-  right: var(--space-md);
+  top: var(--space-xs);
+  right: var(--space-xs);
   display: grid;
   gap: var(--space-sm);
-  width: min(40rem, calc(100% - 2 * var(--space-md)));
-  padding: var(--space-md);
+  width: calc(100% - 2 * var(--space-xs));
+  max-height: 22rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: var(--space-sm) var(--space-md);
   border: 0;
-  border-radius: var(--radius-card);
-  background: var(--color-control-2);
+  border-radius: var(--inner-radius);
+  background: var(--color-paper-2);
   box-shadow: var(--shadow-float);
   z-index: calc(var(--z-raised) + 2 * var(--z-base));
   transform-origin: top right;
@@ -1515,8 +1518,21 @@ body { transition: opacity var(--dur-short) var(--ease-out); }
 .handoff__text:hover:not(:disabled) { background: var(--field-bg-hover); box-shadow: var(--field-edge-hover); }
 .handoff__text:focus { background: var(--field-bg-hover); box-shadow: var(--field-edge-focus); }
 .handoff__note { min-height: 2lh; max-height: 20vh; }
-.handoff__extra { display: flex; align-items: flex-end; gap: var(--space-xs); }
-.handoff__extra > textarea { flex: 1; min-width: 0; }
+.handoff__extra { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0 var(--space-xs); }
+.handoff__extra > .label { grid-column: 1 / -1; margin: 0 0 var(--space-2xs); }
+.handoff__extra[hidden] { display: none; }
+.handoff__intro { margin: 0; color: var(--color-muted); }
+/* the prompt it hands on: read only, folded, as in deck.html */
+.hp > summary { height: var(--size-control-sm); padding-inline: var(--space-xs); list-style: none; cursor: pointer; }
+.hp > summary::-webkit-details-marker { display: none; }
+.hp > summary .chev { transition: rotate var(--dur-short) var(--ease-out); }
+.hp[open] > summary .chev { rotate: 180deg; }
+.hp__text { max-height: 11rem; margin-block-start: var(--space-2xs); padding-block: var(--space-xs); overflow-y: auto; overflow-x: hidden; color: var(--color-ink-2); font-size: var(--text-xs); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+@media (prefers-reduced-motion: no-preference) {
+  .hp { interpolate-size: allow-keywords; }
+  .hp::details-content { block-size: 0; overflow: clip; opacity: 0; transition: block-size var(--dur-tree) var(--ease-out), opacity var(--dur-tree) var(--ease-out), content-visibility var(--dur-tree) allow-discrete; }
+  .hp[open]::details-content { block-size: auto; opacity: 1; }
+}
 .handoff__actions { display: flex; justify-content: flex-end; gap: var(--space-xs); }
 
 /* The Ctrl+G prompt editor: opens above the bottom bar of its own chat, never a new window. */

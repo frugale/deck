@@ -7366,8 +7366,10 @@ function drawHandoff() {
   drawHandoffWait(wait);
   if (!handoff) return;
   $('handoff-title').textContent = t('handoff.title');
+  // The prompt is read only, as in deck.html; what to add goes in the note.
   const text = $('handoff-text');
-  if (document.activeElement !== text) text.value = handoff.prompt;
+  if (text.textContent !== handoff.prompt) text.textContent = handoff.prompt;
+  $('handoff-continue').textContent = t(handoffMode() === 'new' ? 'handoff.continue.label' : 'handoff.continue.same');
   const note = $('handoff-note');
   note.parentElement.hidden = !handoffNotes();
   if (document.activeElement !== note) note.value = handoff.note;
@@ -7546,7 +7548,6 @@ function offerHandoff(id, { prompt, tokens }) {
   drawHandoff();
 }
 
-$('handoff-text').addEventListener('focus', pauseCountdown);
 $('handoff-rules').addEventListener('focus', pauseCountdown);
 $('handoff-rules').onchange = (event) => {
   const handoff = chats.get(activeId)?.handoff;
@@ -7555,10 +7556,6 @@ $('handoff-rules').onchange = (event) => {
   drawHandoff();
 };
 $('handoff-note').addEventListener('focus', pauseCountdown);
-$('handoff-text').addEventListener('input', (event) => {
-  const chat = chats.get(activeId);
-  if (chat?.handoff) chat.handoff.prompt = event.target.value;
-});
 $('handoff-note').addEventListener('input', (event) => {
   const chat = chats.get(activeId);
   if (chat?.handoff) chat.handoff.note = event.target.value;
