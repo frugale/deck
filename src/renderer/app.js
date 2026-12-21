@@ -6488,8 +6488,8 @@ $('account-provider').addEventListener('change', () => {
 // Step one lists the account types; picking one shows its form in the same dialog, and Back returns to the list.
 const accountTypes = $('account-types');
 for (const [kind, name] of ACCOUNT_KINDS) {
-  // DeepSeek keys are added through API key; its accounts still list as their own kind.
-  if (kind === 'deepseek') continue;
+  // Keys are added from Providers > API keys (Add key…), not from here.
+  if (keyListed({ kind })) continue;
   const option = node('button', 'acct-type');
   option.type = 'button';
   option.dataset.kind = kind;
@@ -6512,7 +6512,8 @@ function accountView(view) {
   $('account-title').textContent = t('account.title');
   $('account-detail').hidden = !form;
   $('account-submit').hidden = !form;
-  $('account-back').hidden = !form;
+  // Add key… opens on its form: it has no list to go back to.
+  $('account-back').hidden = !form || $('account-kind').value === 'api';
   $('account-sub').textContent = form ? kindName($('account-kind').value) : t('account.type.intro');
 }
 
