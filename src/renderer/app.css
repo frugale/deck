@@ -555,6 +555,8 @@ body { container: deck / inline-size; zoom: var(--ui-zoom); height: calc(100dvh 
 .side .chats > li > :is(.row.session, .row.more) { padding-inline-start: var(--chat-pad); }
 .side .chats .row.session { font-weight: 400; }
 .side .session .status { flex: none; width: var(--icon-sm); height: var(--icon-sm); }
+/* chat rows sit closer than group rows (feedback 2026-12-20) */
+.side .navrow.session { height: calc(var(--size-row) - var(--space-2xs)); }
 .side .session .status--working { color: var(--color-ink-2) !important; }
 .side .session .status--waiting { color: var(--color-warn) !important; }
 .side .session .status--replied { color: var(--color-ok) !important; }
