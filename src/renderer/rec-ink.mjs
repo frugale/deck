@@ -9,16 +9,26 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
 let session = null;
 let drawing = null;
 let spotting = false;
+// The marks Clear all took away, until the next stroke: Undo puts them back.
+let cleared = null;
 
 function remove(mark) {
   clearTimeout(mark.fade);
   mark.remove();
 }
-const clear = () => {
+const clear = (keep = false) => {
   drawing = null;
+  const marks = [...ink.children].filter((mark) => !mark.hasAttribute('data-fading'));
   [...ink.children].forEach(remove);
+  cleared = keep && marks.length ? marks : null;
 };
 function undo() {
+  if (cleared) {
+    ink.append(...cleared);
+    if (session?.penFade) cleared.forEach((mark) => (mark.fade = setTimeout(fade, FADE_AFTER, mark)));
+    cleared = null;
+    return;
+  }
   const mark = ink.lastElementChild;
   if (!mark) return;
   if (mark === drawing?.mark) drawing = null;
@@ -66,6 +76,7 @@ ink.addEventListener('pointerdown', (event) => {
   mark.style.stroke = `var(--color-${session.penColor})`;
   mark.setAttribute('d', path);
   ink.append(mark);
+  cleared = null;
   drawing = { mark, start, path };
 });
 ink.addEventListener('pointermove', (event) => {
@@ -118,6 +129,6 @@ function draw(next) {
 await startPage();
 await tauri.event.listen('rec-ink-cmd', ({ payload }) => {
   if (payload?.cmd === 'undo') undo();
-  else if (payload?.cmd === 'clear') clear();
+  else if (payload?.cmd === 'clear') clear(true);
 });
 await joinSession(draw);
