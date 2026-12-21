@@ -30,6 +30,8 @@ struct Info {
     voice: bool,
     // An untouched chat can be recreated before there is a transcript to resume.
     fresh: Option<(Value, Value)>,
+    // Its group and workspace, for a chat the renderer says has sent nothing yet.
+    place: (Value, Value),
 }
 
 // Shared with the pump. A switch mutes the old chat, so its last output and its exit never reach the restarted one.
@@ -186,6 +188,9 @@ pub struct SwitchOptions {
     when_idle: bool,
     #[serde(default)]
     keep_primary: bool,
+    // Nothing was sent in this chat: with no transcript to resume, it starts over on the other account.
+    #[serde(default)]
+    empty: bool,
     cols: u16,
     rows: u16,
     #[serde(default)]
@@ -460,7 +465,8 @@ fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u
         env.insert("CLAUDE_CODE_NO_FLICKER".into(), "1".into());
     }
     let dir = Path::new(account["configDir"].as_str().unwrap_or_default());
-    let fresh = (!resume && prompt.is_none()).then(|| (group.clone(), space.clone()));
+    let origin = (group.clone(), space.clone());
+    let fresh = (!resume && prompt.is_none()).then(|| origin.clone());
     let group = group.as_str().filter(|group| !group.is_empty());
     let prepared = (|| -> Result<_, Box<dyn std::error::Error>> {
         let (folder, file) = crate::index::launch_paths(&index, &folder, resume.then_some(id))?;
@@ -560,7 +566,7 @@ fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u
         command.arg("--dangerously-skip-permissions");
     }
     crate::debug_log!("chat", "{id}: claude {} in {} on {}, bypass {bypass}, admin {admin}", if resume { "--resume" } else { "--session-id" }, folder.display(), account["id"]);
-    let info = Info { account: account["id"].as_str().unwrap_or_default().to_owned(), folder, bypass, admin, voice, fresh };
+    let info = Info { account: account["id"].as_str().unwrap_or_default().to_owned(), folder, bypass, admin, voice, fresh, place: origin };
     let exit_token = token.clone();
     let exit_id = id.to_owned();
     if let Err(error) = spawn_reserved(app, slot, command, size, Some(info), output, true, move |app, _| {
@@ -712,7 +718,7 @@ fn switch_account(app: &AppHandle, o: SwitchOptions, output: Channel<Value>) -> 
     let moving = info.account != account_id;
     // Anthropic voice turns on at launch (Claude Code reads the voice setting only then), so a chat started without it restarts once.
     let flags_changed = bypass != info.bypass || admin != info.admin || (crate::voice::anthropic_voice() && !info.voice);
-    let fresh = info.fresh.as_ref().filter(|_| o.when_idle || (o.restart && !moving));
+    let fresh = info.fresh.as_ref().filter(|_| o.when_idle || (o.restart && !moving)).or((o.empty && moving).then_some(&info.place));
     if o.when_idle && (moving || (session.is_none() && fresh.is_none())) { return json!({ "retry": true }); }
     if (!o.restart || o.when_idle) && must_wait(session.is_some() || fresh.is_some(), moving || flags_changed || o.when_idle, chat.activity.last_output.lock().unwrap().elapsed()) {
         if o.when_idle { return json!({ "retry": true }); }
@@ -735,7 +741,7 @@ fn switch_account(app: &AppHandle, o: SwitchOptions, output: Channel<Value>) -> 
         return json!({ "ok": true, "account": account_id });
     }
     let info = live[&o.id].info.as_ref().unwrap();
-    let fresh = info.fresh.as_ref().filter(|_| o.when_idle || (o.restart && !moving));
+    let fresh = info.fresh.as_ref().filter(|_| o.when_idle || (o.restart && !moving)).or((o.empty && moving).then_some(&info.place));
     let (folder, resume, group, space) = match (session, fresh) {
         (Some(session), _) => (session["cwd"].as_str().map(PathBuf::from).unwrap_or_else(|| info.folder.clone()), true, Value::Null, Value::Null),
         (None, Some((group, space))) => (info.folder.clone(), false, group.clone(), space.clone()),
