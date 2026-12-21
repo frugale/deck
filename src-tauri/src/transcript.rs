@@ -4,7 +4,7 @@
 use flate2::read::GzDecoder;
 use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
@@ -146,16 +146,23 @@ fn record_messages(record: &Value, model: &mut Option<String>, out: &mut Vec<Val
     }
 }
 
-// Reads up to `limit` messages; the model is the first one an assistant line names.
-fn read_transcript(reader: impl Read, limit: usize) -> (Vec<Value>, Option<String>) {
+// Reads up to `limit` messages; the model is the first one an assistant line names. The tokens are the ones Claude wrote:
+// each block of an answer repeats the answer's count under the same id, so the last one stands for it.
+fn read_transcript(reader: impl Read, limit: usize) -> (Vec<Value>, Option<String>, u64) {
     let mut messages = Vec::new();
     let mut model = None;
+    let mut wrote = HashMap::new();
     for line in BufReader::new(reader).split(b'\n').map_while(|line| line.ok()) {
         if messages.len() >= limit { break; }
-        if let Ok(record) = serde_json::from_slice::<Value>(&line) { record_messages(&record, &mut model, &mut messages); }
+        let Ok(record) = serde_json::from_slice::<Value>(&line) else { continue };
+        let answer = &record["message"];
+        if let (Some(id), Some(tokens), false) = (answer["id"].as_str(), answer["usage"]["output_tokens"].as_u64(), index::truthy(&record["isSidechain"])) {
+            wrote.insert(id.to_owned(), tokens);
+        }
+        record_messages(&record, &mut model, &mut messages);
     }
     messages.truncate(limit);
-    (messages, model)
+    (messages, model, wrote.values().sum())
 }
 
 fn load(id: &str, limit: usize) -> Result<Value> {
@@ -167,8 +174,8 @@ fn load(id: &str, limit: usize) -> Result<Value> {
     let path = if file.exists() { file } else { archive::copy_path(&home, &file).filter(|copy| copy.exists()).ok_or_else(missing)? };
     let archived = archive::is_copy(&path.to_string_lossy());
     let source = File::open(&path)?;
-    let (messages, model) = if archived { read_transcript(GzDecoder::new(source), limit) } else { read_transcript(source, limit) };
-    Ok(json!({"path": path.to_string_lossy(), "archived": archived, "model": model, "messages": messages}))
+    let (messages, model, tokens) = if archived { read_transcript(GzDecoder::new(source), limit) } else { read_transcript(source, limit) };
+    Ok(json!({"path": path.to_string_lossy(), "archived": archived, "model": model, "tokens": tokens, "messages": messages}))
 }
 
 // The session's messages, with the path of the file they came from. A limit of 1 reads only the opening prompt.
@@ -209,12 +216,12 @@ mod tests {
     const TRANSCRIPT: &str = r#"
 {"type":"user","uuid":"u1","timestamp":"2026-01-01T10:00:00Z","message":{"role":"user","content":"Fix the <b>login</b> page\n<system-reminder>hook noise</system-reminder>"}}
 {"type":"attachment","uuid":"a0","attachment":{"type":"hook_success"}}
-{"type":"assistant","uuid":"a1","timestamp":"2026-01-01T10:00:01Z","message":{"model":"claude-opus-4","content":[{"type":"thinking","thinking":"hmm"},{"type":"text","text":"Reading it first."},{"type":"tool_use","name":"Edit","input":{"file_path":"C:\\app\\src\\app.js","old_string":"a"}}]}}
+{"type":"assistant","uuid":"a1","timestamp":"2026-01-01T10:00:01Z","message":{"id":"m1","usage":{"output_tokens":30},"model":"claude-opus-4","content":[{"type":"thinking","thinking":"hmm"},{"type":"text","text":"Reading it first."},{"type":"tool_use","name":"Edit","input":{"file_path":"C:\\app\\src\\app.js","old_string":"a"}}]}}
 {"type":"user","uuid":"u2","toolUseResult":{"stdout":"x"},"message":{"content":[{"type":"tool_result","content":"edited"}]}}
 {"type":"user","uuid":"u3","message":{"content":[{"type":"tool_result","content":"no marker"}]}}
-{"type":"assistant","uuid":"a2","timestamp":"2026-01-01T10:00:02Z","message":{"model":"claude-opus-4","content":[{"type":"tool_use","name":"Bash","input":{"command":"git   push\norigin main"}}]}}
+{"type":"assistant","uuid":"a2","timestamp":"2026-01-01T10:00:02Z","message":{"id":"m1","usage":{"output_tokens":42},"model":"claude-opus-4","content":[{"type":"tool_use","name":"Bash","input":{"command":"git   push\norigin main"}}]}}
 {"type":"user","uuid":"u4","isMeta":true,"message":{"content":"skill text"}}
-{"type":"assistant","uuid":"a3","isSidechain":true,"message":{"content":[{"type":"text","text":"subagent"}]}}
+{"type":"assistant","uuid":"a3","isSidechain":true,"message":{"id":"m2","usage":{"output_tokens":7},"content":[{"type":"text","text":"subagent"}]}}
 {"type":"assistant","uuid":"a4","message":{"model":"<synthetic>","content":[{"type":"text","text":"No response requested."}]}}
 {"type":"user","uuid":"u5","message":{"content":"<system-reminder>only noise</system-reminder>"}}
 {"type":"user","uuid":"u6","message":{"content":"<command-message>frugal</command-message><command-name>/frugal</command-name><command-args>Goal: ship it</command-args>"}}
@@ -224,7 +231,7 @@ not json
 
     #[test]
     fn transcript_keeps_the_conversation_and_collapses_tools() {
-        let (messages, model) = read_transcript(TRANSCRIPT.as_bytes(), usize::MAX);
+        let (messages, model, tokens) = read_transcript(TRANSCRIPT.as_bytes(), usize::MAX);
         let rows: Vec<_> = messages.iter().map(|m| (m["role"].as_str().unwrap(), m["text"].as_str().unwrap(), m["uuid"].as_str().unwrap())).collect();
         assert_eq!(rows, vec![
             ("user", "Fix the <b>login</b> page", "u1"),
@@ -237,7 +244,8 @@ not json
         ]);
         assert_eq!(messages[0]["time"], "2026-01-01T10:00:00Z");
         assert_eq!(model.as_deref(), Some("claude-opus-4"));
-        let (first, _) = read_transcript(TRANSCRIPT.as_bytes(), 1);
+        assert_eq!(tokens, 42);
+        let (first, ..) = read_transcript(TRANSCRIPT.as_bytes(), 1);
         assert_eq!(first.len(), 1);
         assert_eq!(first[0]["uuid"], "u1");
     }
@@ -255,7 +263,7 @@ not json
             json!({"type":"user","uuid":"c1","message":{"content":"<command-message>model</command-message>\n<command-name>/model</command-name>\n<command-args>opus</command-args>"}}),
             json!({"type":"user","uuid":"p1","message":{"content":"Please explain the <task-notification> tag"}}),
         ].map(|line| line.to_string()).join("\n");
-        let (messages, _) = read_transcript(lines.as_bytes(), usize::MAX);
+        let (messages, ..) = read_transcript(lines.as_bytes(), usize::MAX);
         let kinds: Vec<_> = messages.iter().map(|m| (m["role"].as_str().unwrap(), m["kind"].as_str().unwrap_or(""), m["uuid"].as_str().unwrap())).collect();
         assert_eq!(kinds, vec![
             ("event", "task", "t1"), ("event", "bash", "b1"), ("event", "command-output", "o1"), ("event", "command-output", "o2"),
