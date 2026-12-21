@@ -991,35 +991,41 @@ fn names(dir: &Path) -> Vec<String> {
     let mut entries: Vec<String> = fs::read_dir(dir).into_iter().flatten().filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     entries.sort(); entries.reverse(); entries
 }
-fn newest_rollout(dir: &Path) -> Option<PathBuf> {
+// A day's Codex sessions, newest first.
+fn rollouts(dir: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
-    for entry in fs::read_dir(dir).ok()? {
-        let entry = entry.ok()?;
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.starts_with("rollout-") && name.ends_with(".jsonl") { files.push((entry.metadata().ok()?.modified().ok()?, entry.path())); }
+        if name.starts_with("rollout-") && name.ends_with(".jsonl") {
+            if let Ok(at) = entry.metadata().and_then(|m| m.modified()) { files.push((at, entry.path())); }
+        }
     }
     files.sort_by(|a, b| b.0.cmp(&a.0));
-    files.first().map(|(_, p)| p.clone())
+    files.into_iter().map(|(_, p)| p).collect()
 }
+// Once a limit is hit, Codex writes readings with no window in them; the last one that has a window still stands.
+// frugale: looks through the 20 newest sessions; raise it if a longer run of limited ones hides the reading.
 pub fn codex_limits(home: &Path) -> Value {
     let read = || -> Result<Value> {
         let sessions = home.join("sessions");
-        let mut file = None;
+        let mut files = Vec::new();
         'years: for y in names(&sessions) { for m in names(&sessions.join(&y)) { for d in names(&sessions.join(&y).join(&m)) {
-            file = newest_rollout(&sessions.join(&y).join(&m).join(d));
-            if file.is_some() { break 'years; }
+            files.extend(rollouts(&sessions.join(&y).join(&m).join(d)));
+            if files.len() >= 20 { break 'years; }
         } } }
-        let Some(file) = file else { return Ok(Value::Null); };
-        let at = fs::metadata(&file)?.modified()?.duration_since(UNIX_EPOCH)?.as_secs_f64() * 1000.0;
-        let mut limits = Value::Null;
-        for line in fs::read_to_string(file)?.lines().filter(|s| s.contains("\"rate_limits\"")) {
-            if let Ok(v) = serde_json::from_str::<Value>(line) {
-                let candidate = coalesce(&v["payload"]["rate_limits"], v["rate_limits"].clone());
-                if !candidate.is_null() { limits = candidate; }
+        let mut found = None;
+        for file in files.iter().take(20) {
+            for line in fs::read_to_string(file)?.lines().filter(|s| s.contains("\"rate_limits\"")) {
+                if let Ok(v) = serde_json::from_str::<Value>(line) {
+                    let candidate = coalesce(&v["payload"]["rate_limits"], v["rate_limits"].clone());
+                    if ["primary", "secondary"].iter().any(|key| candidate[key].is_object()) { found = Some((file, candidate)); }
+                }
             }
+            if found.is_some() { break; }
         }
-        if !truthy(&limits) { return Ok(Value::Null); }
+        let Some((file, limits)) = found else { return Ok(Value::Null); };
+        let at = fs::metadata(file)?.modified()?.duration_since(UNIX_EPOCH)?.as_secs_f64() * 1000.0;
         let mut result = json!({"fiveHour": null, "sevenDay": null, "at": at});
         for key in ["primary", "secondary"] {
             let window = &limits[key];
@@ -2009,6 +2015,11 @@ pub(crate) mod tests {
         assert_eq!(limits["sevenDay"], json!({"pct": 39.0, "resetsAt": 1794417951}));
         let empty = TempDir::new();
         assert_eq!(codex_limits(&empty.0), Value::Null);
+        // A session started past the limit reports no windows: the earlier session's reading stays.
+        let next = dir.0.join("sessions/2026/11/10");
+        fs::create_dir_all(&next).unwrap();
+        fs::write(next.join("rollout-b.jsonl"), json!({"payload": {"rate_limits": {"limit_id": "premium", "primary": null, "secondary": null}}}).to_string()).unwrap();
+        assert_eq!(codex_limits(&dir.0), limits);
     }
 
     // accounts.js:494-516,533-552: all 12 inline sharing, move and deletion assertions.
