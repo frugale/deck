@@ -112,6 +112,31 @@ fn fixed_path(old: &str) -> Option<String> {
     (new != old && (Path::new(&new).exists() || !Path::new(old).exists())).then_some(new)
 }
 
+// A path inside <home>\.frugal (either slash style, any letter case) at the same place under <home>\.frugale\plugin.
+fn plugin_path(path: &str, home: &str) -> Option<String> {
+    // Both replacements keep the byte length, so positions in the plain text are positions in the stored one.
+    let plain = |text: &str| text.replace('\\', "/").to_ascii_lowercase();
+    let prefix = format!("{}/{OLD_PLUGIN_DATA}", plain(home).trim_end_matches('/'));
+    let rest = plain(path).strip_prefix(&prefix)?.to_owned();
+    if !rest.is_empty() && !rest.starts_with('/') { return None; }
+    let start = prefix.len() - OLD_PLUGIN_DATA.len();
+    let (before, after) = (&path[..start], &path[prefix.len()..]);
+    let separator = before.chars().last()?;
+    Some(format!("{before}{}{after}", NEW_PLUGIN_DATA.replace('/', &separator.to_string())))
+}
+
+// The plugin's accounts.json keeps account folders as absolute paths; left as they are, the tools create ~/.frugal again.
+fn plugin_paths(value: &mut Value, home: &str, changes: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => map.values_mut().for_each(|value| plugin_paths(value, home, changes)),
+        Value::Array(items) => items.iter_mut().for_each(|value| plugin_paths(value, home, changes)),
+        Value::String(text) => {
+            if let Some(new) = plugin_path(text, home) { changes.push(format!("{text} -> {new}")); *text = new; }
+        }
+        _ => {}
+    }
+}
+
 // Renames the keys of `object` (old name -> new name) without overwriting; returns what was renamed.
 fn rename_keys(object: Option<&mut Value>, names: &[(&str, &str)]) -> Vec<String> {
     let Some(map) = object.and_then(Value::as_object_mut) else { return Vec::new() };
@@ -229,6 +254,15 @@ fn migrate_settings(home: &Path, report: &mut Report) {
     }
 }
 
+// Why projects.py did not move a folder. A refusal says it in `error`; a move it gave up on (a file in use, say) leaves
+// `blockers` empty and says it in the failed `items`.
+fn refusal(answer: &Value) -> String {
+    if let Some(error) = answer["error"].as_str() { return error.to_owned(); }
+    let failed: Vec<String> = answer["items"].as_array().into_iter().flatten().filter(|item| item["status"] == "failed")
+        .map(|item| format!("{}: {}", item["app"].as_str().unwrap_or("?"), item["error"].as_str().unwrap_or("failed"))).collect();
+    if failed.is_empty() { answer.to_string() } else { failed.join("; ") }
+}
+
 fn projects_folder(places: &Places, mover: Mover) -> Step {
     let (old, new) = (places.home.join(OLD_FOLDER), places.home.join(NEW_FOLDER));
     if !old.exists() { return Step::Skipped(String::new()); }
@@ -236,7 +270,7 @@ fn projects_folder(places: &Places, mover: Mover) -> Step {
     match mover(&old, &new) {
         Ok(answer) if answer["ok"] == true && new.is_dir() => Step::Done(format!("{} -> {}, chat folders rewritten by the plugin's projects.py", shown(&old), shown(&new))),
         // A refusal (an app or terminal is inside the folder) or a rolled back move.
-        Ok(answer) => Step::Retry(format!("the plugin did not move {}: {}", shown(&old), answer["error"].as_str().map_or_else(|| answer["blockers"].to_string(), str::to_owned))),
+        Ok(answer) => Step::Retry(format!("the plugin did not move {}: {}", shown(&old), refusal(&answer))),
         Err(error) => Step::Skipped(format!("{} stays where it is, projects.py could not run: {error}", shown(&old))),
     }
 }
@@ -309,6 +343,12 @@ pub fn run_with(places: &Places, mover: Mover) -> bool {
     for old in OLD_DECKS { report.add(&format!("~\\{old}"), rename_once(&home.join(old), &under(home, NEW_DECK))); }
     move_app_folders(places, &mut report);
     report.add("~\\.frugal", rename_once(&home.join(OLD_PLUGIN_DATA), &under(home, NEW_PLUGIN_DATA)));
+    // Also when both folders exist: the new one is used, so its paths must not lead back to the old one.
+    report.add("accounts.json", edit_json(&under(home, NEW_PLUGIN_DATA).join("accounts.json"), |accounts| {
+        let mut changes = Vec::new();
+        plugin_paths(accounts, &shown(home), &mut changes);
+        changes
+    }));
     migrate_store(home, &mut report);
     migrate_settings(home, &mut report);
     report.add("Deck settings.json", edit_json(&deck_dir(home).join("settings.json"), deck_ids));
@@ -583,6 +623,44 @@ mod tests {
         assert!(run_with(&places, &|_: &Path, _: &Path| Err("no python".into())));
         assert!(places.home.join("Frugal Deck/a.txt").is_file() && !places.home.join("Frugale Deck").exists());
         assert!(fs::read_to_string(places.home.join(".frugale/deck").join(LOG)).unwrap().contains("no python"));
+    }
+
+    #[test]
+    fn account_folders_follow_the_plugin_data_even_when_both_folders_exist() {
+        let temp = Temp::new();
+        let places = temp.places();
+        let home = &places.home;
+        let (old, new) = (home.join(".frugal"), home.join(".frugale").join("plugin"));
+        fs::create_dir_all(&old).unwrap();
+        let file = new.join("accounts.json");
+        write(&file, &json!({"accounts": [{"id": "agy", "home": old.join("antigravity-agy")}, {"id": "test", "data_dir": old.join("opencode-test"), "used": 1}, {"config_dir": home.join(".claude")}]}).to_string());
+        assert!(run_with(&places, &never));
+        assert_eq!(read(&file), json!({"accounts": [{"id": "agy", "home": new.join("antigravity-agy")}, {"id": "test", "data_dir": new.join("opencode-test"), "used": 1}, {"config_dir": home.join(".claude")}]}));
+        assert!(old.is_dir());
+        let log = fs::read_to_string(home.join(".frugale/deck").join(LOG)).unwrap();
+        assert!(log.contains("both exist") && log.contains("accounts.json: done"), "{log}");
+        let mut again = read(&file);
+        let mut changes = Vec::new();
+        plugin_paths(&mut again, &shown(home), &mut changes);
+        assert!(changes.is_empty());
+    }
+
+    #[test]
+    fn only_paths_inside_the_old_plugin_folder_are_moved() {
+        let home = r"C:\Users\a";
+        assert_eq!(plugin_path(r"c:\users\A\.frugal\x", home).unwrap(), r"c:\users\A\.frugale\plugin\x");
+        assert_eq!(plugin_path("C:/Users/a/.frugal/x/y", home).unwrap(), "C:/Users/a/.frugale/plugin/x/y");
+        assert_eq!(plugin_path(r"C:\Users\a\.frugal", home).unwrap(), r"C:\Users\a\.frugale\plugin");
+        for other in [r"C:\Users\a\.frugal-deck\x", r"C:\Users\a\.frugale\plugin\x", r"D:\Users\a\.frugal\x", r"C:\Users\ab\.frugal", "opencode/model"] {
+            assert_eq!(plugin_path(other, home), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_move_that_failed_logs_the_reason_in_its_items() {
+        let failed = json!({"ok": false, "blockers": [], "items": [{"app": "Project", "status": "failed", "error": "file in use"}, {"app": "Git", "status": "restored"}]});
+        assert_eq!(refusal(&failed), "Project: file in use");
+        assert_eq!(refusal(&json!({"ok": false, "blockers": []})), r#"{"ok":false,"blockers":[]}"#);
     }
 
     #[test]
