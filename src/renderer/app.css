@@ -1409,10 +1409,11 @@ body { transition: opacity var(--dur-short) var(--ease-out); }
   position: absolute;
   top: var(--space-xs);
   right: var(--space-xs);
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: var(--space-sm);
   width: calc(100% - 2 * var(--space-xs));
-  max-height: 22rem;
+  max-height: calc(100% - 2 * var(--space-xs));
   overflow-x: hidden;
   overflow-y: auto;
   padding: var(--space-sm) var(--space-md);
@@ -1424,6 +1425,9 @@ body { transition: opacity var(--dur-short) var(--ease-out); }
   transform-origin: top right;
   transition: opacity var(--dur-short) var(--ease-out), translate var(--dur-short) var(--ease-out), scale var(--dur-short) var(--ease-out), display var(--dur-short) allow-discrete;
 }
+.handoff > * { flex: none; }
+/* Only the prompt gives way and scrolls, so the buttons stay in view. */
+.handoff > .hp[open] { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 8rem; }
 .handoff[hidden] { opacity: 0; translate: 0 -8px; scale: 0.98; pointer-events: none; }
 @starting-style { .handoff { opacity: 0; translate: 0 -8px; scale: 0.98; } }
 .handoff__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2xs) var(--space-sm); }
@@ -1447,14 +1451,17 @@ body { transition: opacity var(--dur-short) var(--ease-out); }
 .hp > summary { height: var(--size-control-sm); padding-inline: var(--space-xs); list-style: none; cursor: pointer; }
 .hp > summary::-webkit-details-marker { display: none; }
 .hp > summary .chev { transition: rotate var(--dur-short) var(--ease-out); }
-.hp[open] > summary .chev { rotate: 180deg; }
-.hp__text { max-height: 11rem; margin-block-start: var(--space-2xs); padding-block: var(--space-xs); overflow-y: auto; overflow-x: hidden; color: var(--color-ink-2); font-size: var(--text-xs); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.hp[open] > summary .chev { rotate: 90deg; }
+.hp > summary { flex: none; }
+.hp::details-content { min-height: 0; }
+.hp[open]::details-content { display: flex; flex-direction: column; }
+.hp__text { max-height: 24rem; min-height: 0; margin-block-start: var(--space-2xs); padding-block: var(--space-xs); overflow-y: auto; overflow-x: hidden; color: var(--color-ink-2); font-size: var(--text-xs); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 @media (prefers-reduced-motion: no-preference) {
   .hp { interpolate-size: allow-keywords; }
   .hp::details-content { block-size: 0; overflow: clip; opacity: 0; transition: block-size var(--dur-tree) var(--ease-out), opacity var(--dur-tree) var(--ease-out), content-visibility var(--dur-tree) allow-discrete; }
   .hp[open]::details-content { block-size: auto; opacity: 1; }
 }
-.handoff__actions { display: flex; justify-content: flex-end; gap: var(--space-xs); }
+.handoff__actions { position: sticky; bottom: calc(-1 * var(--space-sm)); display: flex; justify-content: flex-end; gap: var(--space-xs); margin-block-end: calc(-1 * var(--space-sm)); padding-block-end: var(--space-sm); background: var(--color-paper-2); }
 
 /* The Ctrl+G prompt editor: opens above the bottom bar of its own chat, never a new window. */
 #editor-slot { display: flow-root; }
