@@ -595,9 +595,9 @@ body { container: deck / inline-size; zoom: var(--ui-zoom); height: calc(100dvh 
   @keyframes swap-in { from { opacity: 0; translate: 0 var(--nudge); } }
 }
 .kv { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-2xs) var(--space-sm); margin: var(--space-xs) 0 0; font-size: var(--text-xs); }
-.kv dt { display: flex; align-items: center; gap: var(--space-2xs); color: var(--color-muted); }
+.kv dt { display: flex; align-items: center; gap: var(--space-2xs); color: var(--color-muted); white-space: nowrap; }
 .kv dd { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2xs); min-width: 0; margin: 0; color: var(--color-ink); font-variant-numeric: tabular-nums; text-align: end; }
-.kv__v { min-width: 0; overflow-wrap: anywhere; }
+.kv__v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kv dd > .icon { flex: none; color: var(--color-ink-2); }
 .kv__link { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; transition: color var(--dur-micro) var(--ease-out); }
 .kv__link:hover { color: var(--color-ink); }

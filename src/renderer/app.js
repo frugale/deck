@@ -3236,7 +3236,8 @@ function infoRow(name, label, value, id, actions = [], tip, valueMark) {
   if (id) text.id = id;
   if (tip) text.dataset.tip = tip;
   if (valueMark) {
-    valueMark.classList.add('icon--sm');
+    // The working mark keeps its 16px frame, as in the v3 details panel.
+    if (!valueMark.classList.contains('st')) valueMark.classList.add('icon--sm');
     valueMark.setAttribute('aria-hidden', 'true');
     detail.append(valueMark);
   }
