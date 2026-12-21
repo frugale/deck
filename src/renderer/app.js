@@ -10181,6 +10181,8 @@ function jumpToSettingsSub(name, sub) {
   settingsUserScroll = false;
   panel.scrollIntoView({ block: 'start' });
   for (const flash of settingsBody.querySelectorAll('.is-flash')) flash.classList.remove('is-flash');
+  // Only a small section among others lights up; one that is the page, or fills most of it, needs no pointer.
+  if (settingsPaged(name) || settingsOnePanel(name) || panel.offsetHeight > settingsBody.clientHeight * 0.75) return;
   void panel.offsetWidth;
   panel.classList.add('is-flash');
 }
