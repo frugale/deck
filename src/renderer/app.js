@@ -10749,7 +10749,7 @@ function nodeMenu(item, anchor, x, y, session) {
   const separator = { separator: true };
   // The sidebar's menus add Open in Projects; inside Projects it is already open.
   const inProjects = settingsDialog.open ? [] : [action('menu.open-projects', 'projects', () => openInProjects(item))];
-  const rename = action('account.rename.menu', 'edit', () => renameProjectDialog(item, anchor), pending);
+  const rename = action('common.rename', 'edit', () => requestAnimationFrame(() => renameInline(item, anchor)), pending);
   const look = action('sidebar.icon.change', 'palette', () => openProjectIconPicker(item, anchor));
   const mcp = action('mcp.title', 'plug', () => {
     if (!settingsDialog.open) return openSideMcp(item);
@@ -12103,6 +12103,47 @@ async function removeProjectChats(items) {
     }
   }, { select: items[0].id });
   focusProject(items[0].id);
+}
+
+// v3: Rename turns the row's title into a field. Enter or leaving it saves, Escape cancels; a row without a title opens the dialog.
+function renameInline(item, anchor) {
+  const row = anchor?.closest?.('.navrow');
+  const title = row?.querySelector(':scope > .navrow__t');
+  if (!title) return renameProjectDialog(item, anchor);
+  const input = node('input', 'input rename');
+  input.value = item.name;
+  input.maxLength = item.kind === 'workspace' ? 40 : 120;
+  input.spellcheck = false;
+  input.setAttribute('aria-label', t('projects.field-title'));
+  const draggable = row.draggable;
+  row.draggable = false;
+  title.replaceWith(input);
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = (save) => {
+    if (done) return;
+    const name = input.value.trim();
+    const changed = save && name !== item.name.trim();
+    const error = changed && nameError(name, item.kind, projectModel.items, item.id);
+    if (error && save !== 'blur') {
+      input.setAttribute('aria-invalid', 'true');
+      showUndo(error, null, true);
+      return;
+    }
+    done = true;
+    row.draggable = draggable;
+    input.replaceWith(title);
+    if (changed && !error) runProjectAction(() => saveProjectDetails(item, name, item.description));
+  };
+  input.addEventListener('keydown', (event) => {
+    event.stopPropagation();
+    if (event.key === 'Enter') { event.preventDefault(); finish(true); }
+    if (event.key === 'Escape') { event.preventDefault(); finish(false); }
+  });
+  input.addEventListener('input', () => input.removeAttribute('aria-invalid'));
+  input.addEventListener('click', (event) => { event.stopPropagation(); event.preventDefault(); });
+  input.addEventListener('blur', () => finish('blur'));
 }
 
 function renameProjectDialog(item, opener) {
