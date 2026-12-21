@@ -609,21 +609,60 @@ pub fn scan(db: &Connection, roots: &[String], on_batch: impl FnMut(usize, usize
     scan_serving(db, roots, on_batch, None)
 }
 
+struct ScanRoots {
+    unique: Vec<PathBuf>,
+    aliases: HashMap<String, PathBuf>,
+}
+
+fn scan_key(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    if cfg!(windows) { path.replace('/', "\\").to_lowercase() } else { path.into_owned() }
+}
+
+impl ScanRoots {
+    fn new(roots: impl IntoIterator<Item = PathBuf>) -> Self {
+        let mut real = HashSet::new();
+        let mut unique = Vec::new();
+        let mut aliases = HashMap::new();
+        for root in roots {
+            let target = fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+            if real.insert(scan_key(&target)) { unique.push(root.clone()); }
+            aliases.insert(scan_key(&root), target);
+        }
+        Self { unique, aliases }
+    }
+
+    fn file_key(&self, file: &str) -> String {
+        let path = Path::new(file);
+        if let Some((project, root)) = path.parent().and_then(|p| Some((p.file_name()?, p.parent()?))) {
+            if let Some(real) = self.aliases.get(&scan_key(root)) {
+                return scan_key(&real.join(project).join(path.file_name().unwrap()));
+            }
+        }
+        scan_key(path)
+    }
+}
+
 const SERVE_EVERY: Duration = Duration::from_millis(200);
 // SQLite's lock is not fair: without a gap the scan takes it again before another connection's busy handler retries.
 const YIELD: Duration = Duration::from_millis(30);
 
 // `between` runs with no transaction open, so other writes to the index do not wait for the whole scan.
-fn scan_serving(db: &Connection, roots: &[String], mut on_batch: impl FnMut(usize, usize), mut between: Option<&mut dyn FnMut()>) -> Result<bool> {
+fn scan_serving(db: &Connection, roots: &[String], on_batch: impl FnMut(usize, usize), between: Option<&mut dyn FnMut()>) -> Result<bool> {
+    scan_roots(db, &ScanRoots::new(roots.iter().map(PathBuf::from)), on_batch, between)
+}
+
+fn scan_roots(db: &Connection, roots: &ScanRoots, mut on_batch: impl FnMut(usize, usize), mut between: Option<&mut dyn FnMut()>) -> Result<bool> {
     let mut known = db.prepare("SELECT id, file, size, mtime FROM sessions")?;
     let known: HashMap<String, (String, i64, Option<i64>)> = known.query_map([], |row| {
         Ok((row.get(0)?, (row.get(1)?, row.get(2)?, row.get(3)?)))
     })?.collect::<rusqlite::Result<_>>()?;
+    let known_paths: HashMap<&str, String> = known.iter().map(|(id, (path, _, _))| (id.as_str(), roots.file_key(path))).collect();
     let mut seen = HashMap::new();
-    let mut files: Vec<(String, fs::DirEntry)> = Vec::new();
+    let mut files: Vec<(String, String, fs::DirEntry)> = Vec::new();
     if let Some(serve) = between.as_mut() { serve(); }
     let mut served = Instant::now();
-    for root in roots.iter().filter(|r| Path::new(r).exists()) {
+    for root in roots.unique.iter().filter(|root| root.exists()) {
         for project in fs::read_dir(root)? {
             let project = project?;
             if !project.file_type()?.is_dir() { continue; }
@@ -637,14 +676,14 @@ fn scan_serving(db: &Connection, roots: &[String], mut on_batch: impl FnMut(usiz
                 if !entry.file_type()?.is_file() || !(file.ends_with(".jsonl") || archive::is_copy(&file)) { continue; }
                 let id = session_id(&file);
                 if let Some(&i) = seen.get(&id) {
-                    let (previous, _): &(String, _) = &files[i];
+                    let (previous, _, _): &(String, _, _) = &files[i];
                     // After a merge conflict, keep the indexed transcript if both files still exist.
-                    if archive::is_copy(previous) == archive::is_copy(&file) && known.get(&id).is_some_and(|row| row.0 == file) {
-                        files[i] = (file, entry);
+                    if archive::is_copy(previous) == archive::is_copy(&file) && known_paths.get(id.as_str()).is_some_and(|path| *path == roots.file_key(&file)) {
+                        files[i] = (file, id, entry);
                     }
                 } else {
-                    seen.insert(id, files.len());
-                    files.push((file, entry));
+                    seen.insert(id.clone(), files.len());
+                    files.push((file, id, entry));
                 }
             }
         }
@@ -677,36 +716,43 @@ fn scan_serving(db: &Connection, roots: &[String], mut on_batch: impl FnMut(usiz
     } else { None };
     let text_rows_of = |id: &str| text_rows.as_ref().map(|rows| rows.get(id).map(Vec::as_slice).unwrap_or_default());
     let total = files.len();
+    let mut candidates = Vec::new();
+    for (file, id, entry) in files {
+        if let Some(serve) = between.as_mut().filter(|_| served.elapsed() >= SERVE_EVERY) {
+            serve();
+            served = Instant::now();
+        }
+        if let Ok((size, mtime)) = entry.metadata().and_then(|metadata| Ok((metadata.len(), modified(&metadata)?))) {
+            let same = known.get(&id).is_some_and(|(_, old_size, old_mtime)| {
+                *old_mtime == Some(mtime) && u64::try_from(*old_size).ok() == Some(size) && known_paths[id.as_str()] == roots.file_key(&file)
+            });
+            if !same { candidates.push((file, id, size, mtime)); }
+        }
+    }
+    candidates.sort_unstable_by_key(|(_, _, _, mtime)| std::cmp::Reverse(*mtime));
     on_batch(0, total);
+    let mut done = 0usize;
     let mut changed = false;
     if let Some(serve) = between.as_mut() { serve(); }
     served = Instant::now();
     let mut tx = db.unchecked_transaction()?;
-    for (i, (file, entry)) in files.into_iter().enumerate() {
-        if let Ok((size, mtime)) = entry.metadata().and_then(|metadata| Ok((metadata.len(), modified(&metadata)?))) {
-            let id = session_id(&file);
-            let same = known.get(&id).is_some_and(|(path, old_size, old_mtime)| {
-                path == &file && u64::try_from(*old_size).ok() == Some(size) && *old_mtime == Some(mtime)
-            });
-            if !same {
-                // A slow transcript must not start on a budget the files before it already spent.
-                if let Some(serve) = between.as_mut().filter(|_| served.elapsed() >= SERVE_EVERY) {
-                    tx.commit()?;
-                    serve();
-                    thread::sleep(YIELD);
-                    served = Instant::now();
-                    tx = db.unchecked_transaction()?;
-                }
-                // The directory entry of a hard link can lag behind the file, so ask the file itself.
-                let (size, mtime) = fs::metadata(&file).and_then(|metadata| Ok((metadata.len(), modified(&metadata)?))).unwrap_or((size, mtime));
-                match sync_transcript(&tx, &file, size, mtime, None, text_rows_of(&id)) {
-                    Ok(updated) => changed |= updated,
-                    Err(error) if is_busy(&*error) => return Err(error),
-                    Err(error) => crate::debug_log!("index", "Could not index {file}: {error}"),
-                }
-            }
+    for (file, id, size, mtime) in candidates {
+        // A slow transcript must not start on a budget the files before it already spent.
+        if let Some(serve) = between.as_mut().filter(|_| served.elapsed() >= SERVE_EVERY) {
+            tx.commit()?;
+            serve();
+            thread::sleep(YIELD);
+            served = Instant::now();
+            tx = db.unchecked_transaction()?;
         }
-        let done = i + 1;
+        // The directory entry of a hard link can lag behind the file, so ask the file itself.
+        let (size, mtime) = fs::metadata(&file).and_then(|metadata| Ok((metadata.len(), modified(&metadata)?))).unwrap_or((size, mtime));
+        match sync_transcript(&tx, &file, size, mtime, None, text_rows_of(&id)) {
+            Ok(updated) => changed |= updated,
+            Err(error) if is_busy(&*error) => return Err(error),
+            Err(error) => crate::debug_log!("index", "Could not index {file}: {error}"),
+        }
+        done += 1;
         let batch = done.is_multiple_of(BATCH);
         if batch || (between.is_some() && served.elapsed() >= SERVE_EVERY) {
             tx.commit()?;
@@ -734,6 +780,8 @@ fn scan_serving(db: &Connection, roots: &[String], mut on_batch: impl FnMut(usiz
         }
     }
     tx.commit()?;
+    // Unchanged files still count toward progress even though they need no writes.
+    for batch in (done / BATCH + 1)..=(total / BATCH) { on_batch(batch * BATCH, total); }
     on_batch(total, total);
     Ok(changed)
 }
@@ -2387,7 +2435,7 @@ fn index_loop(app: &AppHandle, jobs: mpsc::Sender<Msg>, inbox: mpsc::Receiver<Ms
     let journal = data.join("moves.jsonl");
     // Archive copies come after the live roots, so a transcript still on disk wins.
     let all_roots: Vec<PathBuf> = roots.iter().cloned().chain(roots.iter().filter_map(|root| archive::mirror(&home, root))).collect();
-    let names: Vec<String> = all_roots.iter().map(|root| root.to_string_lossy().into_owned()).collect();
+    let scanning = ScanRoots::new(all_roots.iter().cloned());
     let watched_journal = journal.clone();
     let watched_data = data.clone();
     let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
@@ -2398,7 +2446,7 @@ fn index_loop(app: &AppHandle, jobs: mpsc::Sender<Msg>, inbox: mpsc::Receiver<Ms
         }
     })?;
     watcher.watch(&data, RecursiveMode::NonRecursive)?;
-    for root in roots.iter().filter(|root| root.exists()) {
+    for root in scanning.unique.iter().filter(|root| roots.contains(root) && root.exists()) {
         watcher.watch(root, RecursiveMode::Recursive)?;
     }
 
@@ -2423,14 +2471,23 @@ fn index_loop(app: &AppHandle, jobs: mpsc::Sender<Msg>, inbox: mpsc::Receiver<Ms
             },
         ], |db| serve_jobs(db, &inbox, &mut held, &mut last_link, |next| report(app, next)))?;
         let mut last = Instant::now();
-        let changed = scan_serving(&db, &names, |done, total| {
+        let mut last_publish = last;
+        let mut published_changes = db.total_changes();
+        let changed = scan_roots(&db, &scanning, |done, total| {
             if last.elapsed() >= Duration::from_secs(1) && done < total {
                 last = Instant::now();
                 let progress = json!({ "done": done, "total": total });
                 app.state::<Index>().state.lock().unwrap()["progress"] = progress.clone();
                 let _ = app.emit("sessions:progress", [progress]);
             }
-        }, Some(&mut || serve_jobs(&db, &inbox, &mut held, &mut last_link, |next| report(app, next))))?;
+        }, Some(&mut || {
+            serve_jobs(&db, &inbox, &mut held, &mut last_link, |next| report(app, next));
+            if db.total_changes() != published_changes && last_publish.elapsed() >= Duration::from_secs(1) {
+                report(app, listed(&db, true));
+                published_changes = db.total_changes();
+                last_publish = Instant::now();
+            }
+        }))?;
         if changed { publish(app, listed(&db, false)?); }
         else { publish(app, json!({ "indexing": false, "progress": null })); }
         if let Err(error) = moves { report(app, Err(error)); }
@@ -2442,9 +2499,11 @@ fn index_loop(app: &AppHandle, jobs: mpsc::Sender<Msg>, inbox: mpsc::Receiver<Ms
     crate::debug_log!("index", "Startup scan and sidebar ready in {:?}", started.elapsed());
 
     // Subagent transcripts live one level deeper and are not sessions.
-    let session_file = |path: &Path| path.to_string_lossy().ends_with(".jsonl") && roots.iter().any(|root| path.strip_prefix(root).is_ok_and(|rel| rel.components().count() == 2));
+    let live_roots: HashSet<_> = roots.iter().map(|root| scan_key(root)).collect();
+    let session_file = |path: &Path| path.extension().is_some_and(|ext| ext == "jsonl")
+        && path.parent().and_then(Path::parent).is_some_and(|root| live_roots.contains(&scan_key(root)));
     let rescan = |held: &mut VecDeque<Msg>, last_link: &mut Option<LastLink>| {
-        scan_serving(&db, &names, |_, _| {}, Some(&mut || serve_jobs(&db, &inbox, held, last_link, |next| {
+        scan_roots(&db, &ScanRoots::new(all_roots.iter().cloned()), |_, _| {}, Some(&mut || serve_jobs(&db, &inbox, held, last_link, |next| {
             report(app, next.map(|mut next| { next["indexing"] = json!(false); next }))
         })))
     };
@@ -2498,12 +2557,18 @@ fn index_loop(app: &AppHandle, jobs: mpsc::Sender<Msg>, inbox: mpsc::Receiver<Ms
                 let mut changed = Vec::new();
                 let swept = pending.drain().try_for_each(|path| {
                     let file = path.to_string_lossy();
-                    if path.exists() { changed.push(file.clone().into_owned()); }
-                    if sync_file(&db, &file, Some(&mut handoffs)).is_err() && !path.exists() &&
-                        db.query_row("SELECT EXISTS(SELECT 1 FROM sessions WHERE file = ?)", [file.as_ref()], |r| r.get(0))? {
-                        match archive::copy_path(&home, &path).filter(|copy| copy.exists()) {
-                            Some(copy) => { sync_file(&db, &copy.to_string_lossy(), None)?; }
-                            None => remove_session(&db, &file, None)?,
+                    let synced = sync_file(&db, &file, Some(&mut handoffs));
+                    let stored: Option<String> = db.query_row("SELECT file FROM sessions WHERE id = ?", [session_id(&file)], |r| r.get(0)).optional()?;
+                    if let Some(stored) = stored.filter(|stored| scanning.file_key(stored) == scanning.file_key(&file)) {
+                        if path.exists() {
+                            changed.push(stored);
+                        } else if synced.is_err() && !Path::new(&stored).exists() {
+                            let copy = [&stored, file.as_ref()].into_iter()
+                                .filter_map(|file| archive::copy_path(&home, Path::new(file))).find(|copy| copy.exists());
+                            match copy {
+                                Some(copy) => { sync_file(&db, &copy.to_string_lossy(), None)?; }
+                                None => remove_session(&db, &stored, None)?,
+                            }
                         }
                     }
                     Ok(())
@@ -3808,6 +3873,34 @@ mod tests {
         assert_eq!(f.index()["projectMeta"], json!({"workspace": {}, "group": {}, "chat": {}}));
         restore_projects(&f.db, &snapshot).unwrap();
         assert_eq!(f.index()["projectMeta"], created["projectMeta"]);
+    }
+
+    #[test]
+    fn scan_keeps_an_unchanged_row_under_a_junction_alias() {
+        let f = Fixture::new();
+        let root = f.dir.0.join("projects");
+        let alias = f.dir.0.join("alias");
+        crate::accounts::make_junction(&alias, &root.canonicalize().unwrap()).unwrap();
+        let roots = ScanRoots::new([root.clone(), alias.clone()]);
+        assert_eq!(roots.unique, [root.clone()]);
+        assert_eq!(ScanRoots::new([alias.clone(), root]).unique, [alias.clone()]);
+        f.write(1, &f.user("hello", "2026-01-01T00:00:00Z"));
+        let file = alias.join("p").join(format!("{}.jsonl", id(1)));
+        assert_eq!(roots.file_key(file.to_str().unwrap()), roots.file_key(&f.file(1)));
+        #[cfg(windows)]
+        assert_eq!(roots.file_key(&file.to_string_lossy().to_uppercase()), roots.file_key(&f.file(1)));
+        sync_file(&f.db, file.to_str().unwrap(), None).unwrap();
+        let initial = f.db.total_changes();
+        let row = f.row(1);
+        assert_eq!(row["file"], json!(file));
+        assert!(!scan_roots(&f.db, &roots, |_, total| assert_eq!(total, 1), None).unwrap());
+        assert_eq!(f.db.total_changes(), initial);
+        assert_eq!(f.row(1), row);
+        assert_eq!(f.listed(), [json!(id(1))]);
+
+        fs::remove_file(f.file(1)).unwrap();
+        assert!(scan_roots(&f.db, &roots, |_, total| assert_eq!(total, 0), None).unwrap());
+        assert!(f.listed().is_empty());
     }
 
     #[test]
