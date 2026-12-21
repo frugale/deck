@@ -2475,6 +2475,7 @@ fn index_loop(app: &AppHandle, jobs: mpsc::Sender<Msg>, inbox: mpsc::Receiver<Ms
         ], |db| serve_jobs(db, &inbox, &mut held, &mut last_link, |next| report(app, next)))?;
         let mut last = Instant::now();
         let mut last_publish = last;
+        let mut publish_every = Duration::from_secs(1);
         let mut published_changes = db.total_changes();
         let changed = scan_roots(&db, &scanning, |done, total| {
             if last.elapsed() >= Duration::from_secs(1) && done < total {
@@ -2485,9 +2486,13 @@ fn index_loop(app: &AppHandle, jobs: mpsc::Sender<Msg>, inbox: mpsc::Receiver<Ms
             }
         }, Some(&mut || {
             serve_jobs(&db, &inbox, &mut held, &mut last_link, |next| report(app, next));
-            if db.total_changes() != published_changes && last_publish.elapsed() >= Duration::from_secs(1) {
+            // The newest transcripts come first, so a chat missing from the cached list shows after the first second. Listing
+            // takes longer than indexing a batch: at most a tenth of the scan goes to it.
+            if db.total_changes() != published_changes && last_publish.elapsed() >= publish_every {
+                let listing = Instant::now();
                 report(app, listed(&db, true));
                 published_changes = db.total_changes();
+                publish_every = Duration::from_secs(1).max(listing.elapsed() * 10);
                 last_publish = Instant::now();
             }
         }))?;
