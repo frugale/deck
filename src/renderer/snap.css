@@ -140,7 +140,7 @@ input[type="color"].sw::-webkit-color-swatch-wrapper, input[type="color"].sw::-w
 .ocr__state { display: grid; place-content: center; justify-items: center; gap: var(--space-sm); padding: var(--space-md); border-radius: var(--radius-card); background: var(--color-paper-2); color: var(--color-muted); font-size: var(--text-sm); text-align: center; }
 .ocr__state .icon { width: var(--icon-lg); height: var(--icon-lg); }
 .ocr__state[data-s="error"] .icon { color: var(--color-bad); }
-.spin { width: 20px; height: 20px; border: 2px solid var(--color-accent-soft); border-top-color: var(--color-accent); border-radius: 50%; animation: spin 700ms linear infinite; }
+.spin { width: 20px; height: 20px; border: 2px solid var(--color-accent-soft); border-top-color: var(--color-accent); border-radius: 50%; animation: spin var(--dur-spin) var(--ease-linear) infinite; }
 .ocr-box { fill: oklch(80% 0.15 80 / 0.16); stroke: oklch(62% 0.15 70); stroke-width: 1.5; }
 .ocr:not([data-state="result"]) .ocr-boxes { display: none; }
 
@@ -248,3 +248,13 @@ input[type="color"].sw::-webkit-color-swatch-wrapper, input[type="color"].sw::-w
 .ed .status__state { color: var(--color-ink); font-size: var(--text-xs); font-weight: 500; }
 .ed .summary { font-family: inherit; font-size: var(--text-xs); }
 #snap-new { margin-inline-start: var(--space-xs); }
+
+/* Motion, as snap.html: views and tabs slide in, the capture pops, the OCR panel slides from the side. */
+@keyframes shot-pop { from { opacity: 0; scale: 0.94; } }
+@keyframes slide-in { from { opacity: 0; translate: calc(var(--nudge) * 4) 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  :is(#launch, #launch-body, #lp-recent):not([hidden]) { animation: view-in var(--dur-view) var(--ease-out); }
+  #editor:not([hidden]) .shot { animation: shot-pop var(--dur-once) var(--ease-out); }
+  :is(#pick, #sel, #cropbar, #toast):not([hidden]), .ocr[data-state="result"] .ocr-boxes { animation: fade-in var(--dur-short) var(--ease-out); }
+  .ed.ocr .rx-side > [data-s]:not([hidden]) { animation: slide-in var(--dur-short) var(--ease-out); }
+}

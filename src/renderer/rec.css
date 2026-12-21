@@ -415,3 +415,12 @@
 .done h3 { font-size: var(--text-md); }
 .done > :is(.done__acts, .done__meta) { grid-column: 1 / -1; }
 .done__acts { margin-block-start: 0; }
+
+/* Motion, as rec.html: panes, tabs and Full-only parts slide in when they show; new notes pop. Floating bar parts only fade, their translate centres them. */
+@keyframes pop-in { from { opacity: 0; scale: 0.6; } }
+@media (prefers-reduced-motion: no-preference) {
+  .pane:not([hidden]), .lib, .rec__body > :not(.lib), .rec:not([data-mode="basic"]) [data-full], .lib__head > :is(.seg, .btn), .lib .empty--center,
+  .targets > [data-for], .monitor__live, .rx-meter, .frame, .pane__hint:not([hidden]), .done, .done__acts > * { animation: view-in var(--dur-view) var(--ease-out); }
+  :is(.mini, .rx-sub, .notepop):not([hidden]) { animation: fade-in var(--dur-short) var(--ease-out); }
+  .notes > div:last-child { animation: pop-in var(--dur-once) var(--ease-out); }
+}

@@ -160,6 +160,13 @@ function source() {
 }
 
 function draw() {
+  // Basic and Full swap the stage in again, as rec.html does.
+  if (root.dataset.mode && root.dataset.mode !== s.mode) {
+    const stage = document.querySelector('.rx-stage');
+    stage.classList.remove('is-view-in');
+    void stage.offsetWidth;
+    stage.classList.add('is-view-in');
+  }
   root.dataset.mode = s.mode;
   check('mode', s.mode);
   check('kind', s.kind);
