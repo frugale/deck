@@ -583,6 +583,9 @@ body { container: deck / inline-size; zoom: var(--ui-zoom); height: calc(100dvh 
   .info__scroll > .sec[open]::details-content { block-size: auto; opacity: 1; }
   .info__scroll :is(.acts, .procs) > li { animation: info-row-in var(--dur-short) var(--ease-out); }
   @keyframes info-row-in { from { opacity: 0; translate: 0 var(--nudge); } }
+  .info__scroll :is(.acts, .procs) > li.is-kept { animation: none; }
+  :is(.act__out, .act__files).is-swap { animation: swap-in var(--dur-short) var(--ease-out); }
+  @keyframes swap-in { from { opacity: 0; translate: 0 var(--nudge); } }
 }
 .kv { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-2xs) var(--space-sm); margin: var(--space-xs) 0 0; font-size: var(--text-xs); }
 .kv dt { display: flex; align-items: center; gap: var(--space-2xs); color: var(--color-muted); }
@@ -1370,6 +1373,13 @@ body { transition: opacity var(--dur-short) var(--ease-out); }
 .tab { transition: background-color var(--dur-micro) var(--ease-out), opacity var(--dur-micro) var(--ease-out), translate var(--dur-micro) var(--ease-out); }
 @starting-style { .tabs:not(.is-sorting) .tab { opacity: 0; translate: 0 4px; } }
 .leaving { opacity: 0; translate: 0 4px; pointer-events: none; }
+@keyframes row-in { from { opacity: 0; translate: 0 var(--nudge); } }
+@keyframes row-out { to { opacity: 0; translate: calc(var(--nudge) * -2) 0; } }
+.is-row-out { pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .is-row-new { animation: row-in var(--dur-short) var(--ease-out); }
+  .is-row-out { animation: row-out var(--dur-short) var(--ease-out) forwards; }
+}
 
 .ws::details-content { opacity: 0; transition: opacity var(--dur-short) var(--ease-out), content-visibility var(--dur-short) allow-discrete; }
 .ws[open]::details-content { opacity: 1; }

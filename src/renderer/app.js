@@ -396,6 +396,13 @@ tabsMoreMenu.addEventListener('beforetoggle', (event) => {
 });
 
 
+// Rows play row-out before the redraw that takes them away.
+async function leaveRows(rows) {
+  if (!rows.length || !motionAllowed()) return;
+  for (const row of rows) row.classList.add('is-row-out');
+  await Promise.allSettled(rows.flatMap((row) => row.getAnimations().map((animation) => animation.finished)));
+}
+
 function fadeOut(element) {
   element.classList.add('leaving');
   Promise.allSettled(element.getAnimations().map((animation) => animation.finished)).then(() => element.remove());
@@ -4492,6 +4499,7 @@ function patchChildren(parent, next) {
   const markup = (child) => (child.markup ??= child.outerHTML ?? `#${child.textContent}`);
   const cardRows = (child) => (child.matches?.('[data-card]') ? [child] : [...(child.querySelectorAll?.('[data-card]') ?? [])]);
   const old = [...parent.childNodes];
+  const before = new Set(old);
   const kept = next.map((child) => {
     const built = markup(child); // Cached now, even when nothing shows yet.
     const at = old.findIndex((entry) => markup(entry) === built);
@@ -4502,6 +4510,17 @@ function patchChildren(parent, next) {
     cardRows(entry).forEach((row, index) => { row.card = fresh[index].card; });
     return entry;
   });
+  // A row redrawn with new data keeps its place: only its changed text swaps, as deck.html does for a running delegate.
+  const keyOf = (child) => cardRows(child)[0]?.dataset.card;
+  const gone = new Map(old.map((child) => [keyOf(child), child]).filter(([key]) => key));
+  for (const child of kept) {
+    const was = !before.has(child) && gone.get(keyOf(child));
+    if (!was) continue;
+    child.classList.add('is-kept');
+    for (const part of child.querySelectorAll('.act__out, .act__files')) {
+      if (part.textContent !== was.querySelector(`.${part.classList[0]}`)?.textContent) part.classList.add('is-swap');
+    }
+  }
   for (const child of old) child.remove();
   kept.forEach((child, index) => {
     if (parent.childNodes[index] !== child) parent.insertBefore(child, parent.childNodes[index] ?? null);
@@ -9582,6 +9601,7 @@ function drawGroupNames(index) {
 }
 
 let drawnView;
+let sideSeen = null;
 const spaceSelect = $('space-filter');
 let drawnSpaces = '';
 let spaceFilter = '';
@@ -9695,6 +9715,11 @@ function renderSessions(index) {
   );
   // Only a change of view fades: the list also rebuilds while transcripts update.
   const view = JSON.stringify([sessionView, spaceFilter]);
+  // Rows that were not there on the last draw of this view slide in, as deck.html does.
+  const keyed = [...list.querySelectorAll('[data-session], details.tree > summary')];
+  const rowKey = (row) => row.dataset.session ?? row.parentElement.dataset.treeKey;
+  if (view === drawnView && sideSeen) for (const row of keyed) if (!sideSeen.has(rowKey(row))) row.classList.add('is-row-new');
+  sideSeen = new Set(keyed.map(rowKey));
   if (view !== drawnView) {
     drawnView = view;
     list.classList.remove('fade-in');
@@ -9974,9 +9999,10 @@ $('workspace-form').onsubmit = () => {
   if (movingGroup) placeGroup(movingGroup, $('workspace-name').value);
 };
 $('workspace-cancel').onclick = () => workspaceDialog.close();
-$('organize-archive').onclick = () => {
+$('organize-archive').onclick = async () => {
   organize.close();
   const ids = currentIndex.sessions.filter((s) => s.chatId === organizing.chatId).map((s) => s.id);
+  await leaveRows([...$('groups').querySelectorAll('[data-session]')].filter((row) => ids.includes(row.dataset.session)));
   deck.setArchived(ids, true);
   showUndo(t('organize.archived'), () => deck.setArchived(ids, false));
 };
