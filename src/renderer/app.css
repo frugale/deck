@@ -1059,7 +1059,13 @@ meter::-webkit-meter-even-less-good-value { background: var(--color-bad); border
 .organize { width: min(26rem, calc(100% - 2rem)); padding: 0; border: 0; border-radius: var(--radius-card); background: var(--color-paper); box-shadow: var(--shadow-card); color: var(--color-ink); }
 .organize::backdrop { background: var(--color-scrim); }
 .mdl { scrollbar-width: thin; scrollbar-color: var(--color-control) transparent; }
-.mdl[open]:not(:has(form)) { display: grid; gap: var(--space-md); padding: var(--space-lg); }
+/* v3 .dlg look: head, padded body, then the footer bar; children of the form (or of a dialog without one) take the body padding. */
+.mdl form, .mdl[open]:not(:has(form)) { display: grid; gap: var(--space-md); padding: 0; }
+:is(.mdl form, .mdl:not(:has(form))) > * { margin-inline: var(--space-md); }
+:is(.mdl form, .mdl:not(:has(form))) > :last-child:not(.mdl__foot) { margin-block-end: var(--space-md); }
+.mdl .mdl__head { margin: 0; padding: var(--space-md) var(--space-xs) 0 var(--space-md); }
+.mdl__head :is(h2, h3) { line-height: var(--size-control-sm); }
+.mdl .mdl__foot { margin: 0; padding: var(--space-sm) var(--space-md); border-block-start: var(--rule-hair) solid var(--color-rule); background: var(--color-paper-2); }
 .mdl__head > :first-child { flex: 1; min-width: 0; }
 .mdl__head p { overflow-wrap: anywhere; }
 .mdl__head p:empty { display: none; }
@@ -1070,7 +1076,8 @@ meter::-webkit-meter-even-less-good-value { background: var(--color-bad); border
 .organize__text { margin: 0; color: var(--color-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .organize__check { display: flex; align-items: center; gap: var(--space-sm); font-size: var(--text-sm); }
 .organize__check[hidden] { display: none; }
-.organize__field { display: grid; gap: var(--space-2xs); color: var(--color-muted); font-size: var(--text-sm); }
+.organize__field { display: grid; gap: var(--space-2xs); color: var(--color-ink-2); font-size: var(--text-xs); font-weight: 500; }
+.organize__field > :is(input, select, textarea) { color: var(--color-ink); font-size: var(--text-sm); font-weight: 400; }
 .organize__field[hidden] { display: none; }
 .organize__pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-sm); }
 .organize__pair[hidden] { display: none; }
@@ -2110,12 +2117,16 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 #settings-dialog .settings__title--act { display: flex; align-items: center; justify-content: space-between; gap: var(--space-xs); }
 .settings__title--act .btn { height: var(--size-control-xs); }
 /* The models dialog (.mdl): what the account delegates to, with Remove and Undo, and one to add. */
-.mdl { width: min(26rem, calc(100% - 2rem)); padding: 0; border: 0; border-radius: var(--radius-card); background: var(--color-paper); box-shadow: var(--shadow-card); color: var(--color-ink); font-size: var(--text-sm); line-height: 1.5; }
-.mdl::backdrop { background: var(--color-scrim); }
-.mdl form { display: grid; gap: var(--space-md); padding: var(--space-lg); }
+.mdl { width: min(var(--dialog-sm), calc(100% - 2 * var(--space-xl))); max-block-size: calc(100% - 2 * var(--space-xl)); overflow-x: hidden; overflow-y: auto; padding: 0; border: 0; border-radius: var(--radius-card); background: var(--color-paper); box-shadow: var(--shadow-card); color: var(--color-ink); font-size: var(--text-sm); line-height: 1.5;
+  opacity: 0; scale: 0.97; transition: opacity var(--dur-short) var(--ease-out), scale var(--dur-short) var(--ease-out), display var(--dur-short) allow-discrete, overlay var(--dur-short) allow-discrete; }
+.mdl[open] { opacity: 1; scale: 1; }
+@starting-style { .mdl[open] { opacity: 0; scale: 0.97; } }
+.mdl::backdrop { background: var(--color-scrim); opacity: 0; transition: opacity var(--dur-short) var(--ease-out), display var(--dur-short) allow-discrete, overlay var(--dur-short) allow-discrete; }
+.mdl[open]::backdrop { opacity: 1; }
+@starting-style { .mdl[open]::backdrop { opacity: 0; } }
 .mdl__head { display: flex; align-items: start; justify-content: space-between; gap: var(--space-sm); }
 .mdl__head h3 { margin: 0; font-size: var(--text-md); font-weight: 500; }
-.mdl__head p { margin: var(--space-3xs) 0 0; color: var(--color-muted); font-size: var(--text-xs); }
+.mdl__head p { margin: 0; color: var(--color-ink-2); font-size: var(--text-sm); }
 .mdl__list { display: grid; margin: 0; padding: 0; list-style: none; }
 .mdl__list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-sm); min-height: var(--size-row); }
 .mdl__list li + li { border-block-start: var(--rule-hair) solid var(--color-rule); }
@@ -2124,7 +2135,6 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 .mdl__list .is-stale { color: var(--color-muted); }
 .mdl__add { display: flex; gap: var(--space-xs); }
 .mdl__add select { flex: 1; width: auto; }
-.mdl__foot { display: flex; justify-content: flex-end; gap: var(--space-xs); }
 .mdl form > p:empty { display: none; }
 .mdl select { border: 0; border-radius: var(--radius-pill); background: var(--field-bg); box-shadow: var(--field-edge); filter: none; transition: background-color var(--dur-micro) var(--ease-out), box-shadow var(--dur-micro) var(--ease-out); }
 .mdl select:hover:not(:disabled) { background: var(--field-bg-hover); box-shadow: var(--field-edge-hover); }
