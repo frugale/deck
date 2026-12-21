@@ -13648,6 +13648,7 @@ async function loadActivity() {
   $('activity-status').textContent = t('settings.activity.loading');
   $('activity-status').dataset.failed = false;
   $('activity-retry').hidden = true;
+  $('activity-text').hidden = true;
   const entries = await deck.activityList().catch(() => null);
   if (pendingActivity !== live) return;
   pendingActivity = null;
@@ -13661,6 +13662,7 @@ async function loadActivity() {
   const key = ({ at, kind, text }) => JSON.stringify([at, kind, text]);
   const seen = new Set(entries.map(key));
   $('activity-status').textContent = t('settings.activity.empty');
+  $('activity-text').hidden = false;
   showActivity([...entries, ...live.filter((entry) => !seen.has(key(entry)))]);
 }
 
@@ -17023,9 +17025,13 @@ async function openTasks() {
   summary.classList.remove('empty');
   summary.classList.add('is-loading');
   summary.textContent = t('tasks.loading');
+  // v3: no delegate tasks group until there is a task or an error; Activity's empty state covers it.
+  const group = $('tasks-list').closest('.group');
+  group.hidden = true;
   const tasks = await deck.allTasks().catch(() => null);
   if (load !== tasksLoad || !settingsDialog.open) return;
   summary.classList.remove('is-loading');
+  group.hidden = Boolean(tasks && !tasks.length);
   if (!tasks) {
     summary.classList.add('empty');
     summary.textContent = t('tasks.error');

@@ -1167,8 +1167,9 @@
           <div class="group" data-group="activity">
           <h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-pulse"/></svg></span><span data-i18n="settings.activity.title">Activity</span></h3>
           <div class="group__rows">
-            <div id="activity-state" class="empty empty--center"><span class="tile"><svg class="icon" aria-hidden="true"><use href="#i-pulse"/></svg></span>
-              <p id="activity-status" class="sort__status" role="status">Loading activity…</p>
+            <div id="activity-state" class="state"><span class="state__icon"><svg class="icon" aria-hidden="true"><use href="#i-pulse"/></svg></span>
+              <p id="activity-status" class="state__title" role="status">Loading activity…</p>
+              <p id="activity-text" class="state__text" hidden data-i18n="settings.activity.empty-text">Delegated tasks and background work show up here while they run.</p>
               <button id="activity-retry" class="btn" type="button" hidden data-i18n="common.retry">Retry</button>
             </div>
             <ul id="activity-log" class="feed" aria-label="Activity" data-i18n-aria-label="settings.activity.title" hidden></ul>
