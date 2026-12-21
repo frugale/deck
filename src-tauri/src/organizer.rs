@@ -628,6 +628,12 @@ impl Organizer {
     }
 }
 
+// Stops the run in progress: ask_claude kills the claude it waits on and the run replies { stopped: true }.
+#[tauri::command]
+pub fn organizer_stop(organizer: State<Organizer>) {
+    organizer.stop();
+}
+
 fn slice(list: &Value) -> &[Value] {
     list.as_array().map_or(&[][..], Vec::as_slice)
 }

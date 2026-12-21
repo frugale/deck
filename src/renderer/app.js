@@ -12309,8 +12309,16 @@ function convertWorkspaceDialog(item, opener) {
     S.review = { groups, rest, restOpen: !groups.length };
   };
 
+  // Leaving the AI step stops its run, so Cancel or Back frees the model at once.
+  const stopPropose = () => {
+    if (!S.proposing) return;
+    S.proposing = 0;
+    window.__TAURI__.core.invoke('organizer_stop').catch(() => {});
+  };
+
   function go(step) {
     S.step = step;
+    stopPropose();
     const token = ++S.token;
     const source = `<p class="cvsrc">${svg('info', ' icon--sm')}${esc(t('projects.convert-from', { name: item.name }))} · ${esc(tp('projects.convert-chats', chats.length))}</p>`;
     let html = '';
@@ -12335,17 +12343,23 @@ function convertWorkspaceDialog(item, opener) {
       html = `<div class="cvstep" aria-busy="true"><div class="state cvstate"><span class="state__icon"><span class="spinner"></span></span><p class="state__title">${esc(tp('projects.convert-reading', chats.length))}</p><p class="state__text">${esc(t('projects.convert-reading-text'))}</p></div>
         <div class="box cvskel" aria-hidden="true">${'<span class="skel"></span>'.repeat(6)}</div></div>`;
       actions = button('btn--ghost', 'cancel', t('common.cancel'));
-      // One session per chat goes to the model, titles only. Cancel leaves the run to finish and drops its reply.
+      // One session per chat goes to the model, titles only. Cancel stops the run.
       const fail = (error) => {
         body.querySelector('.cvstep').outerHTML = `<div class="cvstep"><div class="state state--bad cvstate" role="alert"><span class="state__icon">${svg('alert')}</span><p class="state__title">${esc(t('projects.convert-ai-failed'))}</p><p class="state__text">${esc(error)}</p><button class="btn" type="button" data-cw="to-ai">${esc(t('common.retry'))}</button></div></div>`;
         foot.innerHTML = button('btn--ghost', 'back-ai', t('common.back'));
       };
+      S.proposing = token;
+      const settled = () => { if (S.proposing === token) S.proposing = 0; };
       window.__TAURI__.core.invoke('topics_propose', { name: item.name, ids: chats.map((chat) => chat.session.id) }).then((reply) => {
+        settled();
         if (!dialog.open || S.token !== token) return;
         if (reply?.error || !Array.isArray(reply?.items)) return fail(reply?.error ?? t('error.invalid-request'));
         propose(reply.items);
         go('review');
-      }, (error) => { if (dialog.open && S.token === token) fail(String(error)); });
+      }, (error) => {
+        settled();
+        if (dialog.open && S.token === token) fail(String(error));
+      });
     } else {
       heading = t('projects.convert-review-title');
       const note = S.review.groups.length ? t('projects.convert-review', {
@@ -12526,6 +12540,7 @@ function convertWorkspaceDialog(item, opener) {
 
   dialog.oncancel = (event) => { if (projectBusy) event.preventDefault(); };
   dialog.onclose = () => {
+    stopPropose();
     S.token++;
     dialog.classList.remove('dlg--md');
     if (opener?.isConnected && !opener.closest('[hidden]')) opener.focus({ preventScroll: true });

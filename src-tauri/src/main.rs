@@ -464,6 +464,7 @@ fn main() {
             organizer::search_ai,
             organizer::mcp_from_prompt,
             organizer::topics_propose,
+            organizer::organizer_stop,
             mcp::mcp_lookup,
             organizer::perf_suggest,
             organizer::workspaces_estimate,
