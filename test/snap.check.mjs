@@ -86,6 +86,7 @@ assert.match(read('src-tauri/capabilities/default.json'), /"snap"\]/);
 assert.match(snap, /emitTo\('main', 'snap-send'/);
 assert.match(app, /listen\('snap-send'.*emitTo\('snap', 'snap-sent', sendSnap\(payload\)\)/);
 const pasted = [];
+const activated = [];
 const chat = { state: 'running', cwd: 'C:\\fake\\my-project', term: { paste: (text) => pasted.push(text), focus() {} } };
 const chats = new Map();
 const sendSnap = runInNewContext(`${section(app, 'function sendSnap', "window.__TAURI__.event.listen('snap-send'")} sendSnap;`, {
@@ -93,6 +94,7 @@ const sendSnap = runInNewContext(`${section(app, 'function sendSnap', "window.__
   activeId: 'a',
   settingsDialog: { open: false },
   t: (key) => key,
+  activate: (id) => activated.push(id),
   attach: (_, files) => pasted.push(...files),
   backToTerminal: () => {},
   folderName: (cwd) => cwd.split('\\').pop(),
@@ -103,6 +105,11 @@ assert.deepEqual(plain(sendSnap({ path: 'C:\\fake\\snap-1.png' })), { folder: 'm
 assert.deepEqual(plain(sendSnap({ text: 'two\nlines' })), { folder: 'my-project' });
 assert.deepEqual(plain(sendSnap({})), { error: 'snap.send.failed' });
 assert.deepEqual(pasted, ['C:\\fake\\snap-1.png', 'two\nlines']);
+// Send to: a running chat it names gets the capture and comes forward; a closed one falls back to the active chat.
+chats.set('b', { ...chat, cwd: 'C:\\fake\\other' });
+assert.deepEqual(plain(sendSnap({ text: 'to b', chat: 'b' })), { folder: 'other' });
+assert.deepEqual(plain(sendSnap({ text: 'gone', chat: 'z' })), { folder: 'my-project' });
+assert.deepEqual(activated, ['b']);
 
 // ---------- Annotation editor: shape model, history, crop ----------
 const ed = await import('../src/renderer/snap-editor.mjs');

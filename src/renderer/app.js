@@ -16693,9 +16693,12 @@ async function showSnapFolder() {
 }
 
 // Deck Snap's Send to chat: the saved image, or the text it read, goes into the open chat's prompt, unsent.
-function sendSnap({ path, text } = {}) {
-  const chat = chats.get(activeId);
+// Deck Snap's Send to: the chat it names when that chat is still running, else the active one.
+function sendSnap({ path, text, chat: target } = {}) {
+  const chosen = chats.get(target);
+  const chat = chosen?.state === 'running' ? chosen : chats.get(activeId);
   if (chat?.state !== 'running') return { error: t('snap.no-chat') };
+  if (chat === chosen && target !== activeId) activate(target);
   if (path) attach(chat, [path]);
   else if (text) {
     chat.term.paste(text);
@@ -16706,6 +16709,11 @@ function sendSnap({ path, text } = {}) {
   return { folder: folderName(chat.cwd) };
 }
 window.__TAURI__.event.listen('snap-send', ({ payload }) => window.__TAURI__.event.emitTo('snap', 'snap-sent', sendSnap(payload)));
+// The running chats for Deck Snap's Send to, the active one first.
+window.__TAURI__.event.listen('snap-chats', () => window.__TAURI__.event.emitTo('snap', 'snap-chats', [...chats.values()]
+  .filter((chat) => chat.state === 'running')
+  .sort((a, b) => (b.id === activeId) - (a.id === activeId))
+  .map((chat) => ({ id: chat.id, title: chat.title || chat.name, folder: folderName(chat.cwd), active: chat.id === activeId }))));
 
 const openSnap = async () => {
   const result = await callSnap('snap_open');

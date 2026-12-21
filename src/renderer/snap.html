@@ -10,6 +10,7 @@
 </head>
 <body class="snap-page">
 <svg hidden>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
   <symbol id="snap-mark" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 16 16"><path d="M4 1.75V12h10.25M1.75 4H12v10.25"/></symbol>
@@ -81,6 +82,7 @@
       <div class="opt"><span class="opt__text"><span class="opt__label" data-i18n="snap.hotkey">Global hotkey</span><span class="opt__hint" data-i18n="snap.hotkey.tip">Starts a capture from any app</span></span><span class="keys"><kbd>Alt</kbd><kbd>Shift</kbd><kbd>S</kbd></span></div>
       <div class="opt"><span class="opt__text"><span class="opt__label" data-i18n="snap.pointer">Include the pointer</span><span class="opt__hint" data-i18n="snap.pointer.tip">Draws the mouse pointer in the image</span></span><input id="cursor" class="switch" type="checkbox" role="switch" aria-label="Include the pointer" data-i18n-aria-label="snap.pointer"></div>
       <div class="opt"><span class="opt__text"><span class="opt__label" data-i18n="snap.after">After capture</span></span><div class="seg" id="after" role="radiogroup" aria-label="After capture" data-i18n-aria-label="snap.after"><label data-i18n-tip="snap.after.editor"><input type="radio" name="after" value="editor"><span data-i18n="snap.after.short.editor">Editor</span></label><label data-i18n-tip="snap.after.copy"><input type="radio" name="after" value="copy"><span data-i18n="snap.after.short.copy">Copy</span></label><label data-i18n-tip="rec.send"><input type="radio" name="after" value="send"><span data-i18n="snap.after.short.send">Send</span></label></div></div>
+      <div class="opt"><span class="opt__text"><label class="opt__label" for="send-to" data-i18n="snap.send-to">Send to</label><span class="opt__hint" data-i18n="snap.send-to.hint">Chat that receives captures</span></span><select id="send-to" class="select"><button><selectedcontent></selectedcontent></button></select></div>
       <div class="opt"><span class="opt__label" data-i18n="settings.recorder.folder">Folder</span><button id="folder" class="btn btn--ghost" type="button" data-tip="Change folder" data-i18n-tip="rec.folder.change"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-folder"/></svg></button></div>
     </div>
     </div>

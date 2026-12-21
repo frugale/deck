@@ -103,6 +103,36 @@ tauri.event.listen('snap-start', () => {
 // The main window's answer to Send to chat.
 let answer = null;
 tauri.event.listen('snap-sent', ({ payload }) => answer?.(payload ?? {}));
+// Send to: the open chats the main window lists, the active one first. Not saved: chat ids last one Deck session.
+let sendTo = '';
+const askChats = () => tauri.event.emitTo('main', 'snap-chats').catch(() => {});
+tauri.event.listen('snap-chats', ({ payload }) => drawSendTo(Array.isArray(payload) ? payload : []));
+function drawSendTo(list) {
+  const select = $('send-to');
+  if (!list.some((chat) => chat.id === sendTo)) sendTo = list.find((chat) => chat.active)?.id ?? list[0]?.id ?? '';
+  const option = (value, label, tip) => {
+    const item = new Option('', value);
+    const mark = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    mark.setAttribute('class', 'icon');
+    mark.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', '#i-chat');
+    mark.append(use);
+    const text = document.createElement('span');
+    text.textContent = label;
+    item.append(mark, text);
+    if (tip) item.dataset.tip = tip;
+    return item;
+  };
+  select.replaceChildren(select.querySelector('button') ?? '', ...(list.length
+    ? list.map((chat) => option(chat.id, chat.title, chat.active ? t('snap.send-to.active') : chat.folder))
+    : [option('', t('snap.send-to.none'))]));
+  select.value = sendTo;
+  select.disabled = !list.length;
+}
+$('send-to').onchange = (event) => { sendTo = event.target.value; };
+$('send-to').addEventListener('pointerdown', askChats);
+$('send-to').addEventListener('focus', askChats);
 
 await loadLocale();
 applyI18n();
@@ -242,6 +272,7 @@ addEventListener('focus', () => {
 
 // ---------- Launcher ----------
 function drawLaunch() {
+  askChats();
   check('mode', s.mode);
   check('delay', s.delay);
   $('cursor').checked = s.cursor;
@@ -935,7 +966,7 @@ function toMain(details) {
 async function sendImage() {
   const saved = await writeFile();
   if (saved.error) return saveFailed(saved.error);
-  const result = await toMain({ path: saved.path });
+  const result = await toMain({ path: saved.path, chat: sendTo });
   if (result.error) return toast(result.error, { bad: true, act: [t('snap.copy-instead'), () => runAct('copy')] });
   toast(t('snap.sent', { folder: result.folder }));
 }
@@ -1000,7 +1031,7 @@ $('ocr-send').onclick = async () => {
   if (!text.trim()) return;
   const button = $('ocr-send');
   button.disabled = true;
-  const result = await toMain({ text });
+  const result = await toMain({ text, chat: sendTo });
   button.disabled = false;
   if (result.error) toast(result.error, { bad: true });
   else flash(t('snap.ocr.sent', { folder: result.folder }));
