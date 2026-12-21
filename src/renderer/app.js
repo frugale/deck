@@ -7733,7 +7733,6 @@ function applyZoom() {
   fitDockSoon();
   if (menu.matches(':popover-open')) menu.hidePopover();
   if (cardRow) placeCard();
-  placeIconPicker();
   aimTooltip(null);
 }
 
@@ -8434,15 +8433,6 @@ function selectIconTab(tab) {
     option.tabIndex = selected ? 0 : -1;
     $(option.getAttribute('aria-controls')).hidden = !selected;
   }
-  placeIconPicker();
-}
-
-function placeIconPicker() {
-  if (!iconPicker.matches(':popover-open') || !iconTarget) return;
-  const row = iconTarget.anchor ?? sidebarRow(iconRowKey(iconTarget));
-  const bounds = (iconTarget.anchor ?? row?.closest('.side'))?.getBoundingClientRect();
-  const margin = parseFloat(token('--space-xs')) * deckScale();
-  placePopup(iconPicker, { x: (bounds?.right ?? 0) + margin, y: row?.getBoundingClientRect().top ?? margin, pad: margin });
 }
 
 function iconChoice(target, type, value, color, selected) {
@@ -8497,7 +8487,6 @@ function iconStatus(key, values, error = false, id = 'sidebar-icon-status') {
   const status = $(id);
   status.textContent = key ? t(key, values) : '';
   status.classList.toggle('sidebar-icon-error', error);
-  placeIconPicker();
 }
 
 async function savePickedIcon(target, icon, upload = null, close = true) {
@@ -8525,7 +8514,7 @@ async function savePickedIcon(target, icon, upload = null, close = true) {
 }
 
 function openIconPicker(target, summary, { anchor } = {}) {
-  if (iconPicker.matches(':popover-open')) iconPicker.hidePopover();
+  if (iconPicker.open) iconPicker.close();
   const source = anchor ?? summary.querySelector('button:last-child');
   const parent = source?.closest('dialog') ?? document.body;
   if (iconPicker.parentElement !== parent) parent.append(iconPicker);
@@ -8544,8 +8533,7 @@ function openIconPicker(target, summary, { anchor } = {}) {
   drawIconChoices(iconTarget);
   loadIconLibrary(iconTarget);
   selectIconTab(iconTabs[0]);
-  iconPicker.showPopover({ source });
-  placeIconPicker();
+  iconPicker.showModal();
   iconTabs[0].focus({ preventScroll: true });
 }
 
@@ -8559,12 +8547,10 @@ iconPicker.querySelector('[role="tablist"]').onkeydown = (event) => {
   selectIconTab(iconTabs[next]);
   iconTabs[next].focus();
 };
-iconPicker.addEventListener('beforetoggle', (event) => {
-  if (event.newState === 'closed') iconTarget = undefined;
-});
+iconPicker.addEventListener('close', () => { iconTarget = undefined; });
 function closeIconPicker(target) {
   if (!target) return;
-  iconPicker.hidePopover();
+  iconPicker.close();
   if (target.anchor) {
     if (target.anchor.isConnected) target.anchor.focus({ preventScroll: true });
     else focusProject(target.anchor.dataset.project, target.anchor.dataset.part);
@@ -8580,9 +8566,7 @@ $('sidebar-icon-close').onclick = () => closeIconPicker(iconTarget);
 $('sidebar-icon-reset').onclick = () => savePickedIcon(iconTarget, null);
 $('sidebar-emoji-search').oninput = () => {
   drawEmojiChoices(iconTarget);
-  placeIconPicker();
 };
-window.addEventListener('resize', placeIconPicker);
 
 $('sidebar-image-file').onchange = async (event) => {
   const target = iconTarget;
@@ -8632,7 +8616,6 @@ $('sidebar-image-file').onchange = async (event) => {
     input.setAttribute('aria-invalid', 'true');
     iconStatus(typeof error === 'string' ? error : 'sidebar.icon.error.decode', {}, true, 'sidebar-image-status');
   }
-  placeIconPicker();
 };
 
 // Generated icons are sanitized SVG from Rust. They show as an image, so currentColor is set to a fixed ink before they are used.
@@ -8673,7 +8656,6 @@ function drawGenerated(target) {
   const button = $('sidebar-icon-generate');
   button.dataset.i18n = key;
   button.textContent = t(key);
-  placeIconPicker();
 }
 
 async function loadIconLibrary(target) {
@@ -11508,7 +11490,7 @@ $('selection-move').onclick = (event) => {
   if (items.length) openProjectMenu(anchor, batchProjectActions(items, anchor));
 };
 settingsDialog.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape' || settingsSection !== 'projects' || !projectsVisible() || !projectMarked.size || menu.matches(':popover-open') || iconPicker.matches(':popover-open') || projectsFormDialog.open) return;
+  if (event.key !== 'Escape' || settingsSection !== 'projects' || !projectsVisible() || !projectMarked.size || menu.matches(':popover-open') || iconPicker.open || projectsFormDialog.open) return;
   event.preventDefault();
   event.stopPropagation();
   clearProjectSelection();

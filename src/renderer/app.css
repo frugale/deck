@@ -1297,7 +1297,7 @@ option:not(:has(.opt__meta))::checkmark { margin-inline-start: auto; }
 .opt__meta { margin-inline-start: auto; color: var(--color-muted); font-family: var(--font-outlier); font-size: var(--text-xs); font-weight: 400; }
 /* Menus and popovers: the Settings preview's menu. A floating surface, rows like options, a hair rule between groups. */
 .sidebar-icon-picker { width: min(22rem, calc(100vw / var(--ui-zoom) - 16px)); min-width: 0; max-height: calc(100dvh / var(--ui-zoom) - 16px); padding: var(--space-sm); }
-.sidebar-icon-picker:popover-open { display: grid; align-items: start; gap: var(--space-xs); }
+.sidebar-icon-picker[open] { display: grid; align-items: start; gap: var(--space-xs); }
 .sidebar-icon-picker .mdl__head { align-items: center; }
 .sidebar-icon-picker .mdl__head h3, .sidebar-icon-picker .mdl__head p { overflow-wrap: anywhere; }
 .sidebar-icon-tabs, #sidebar-icon-swatches { display: flex; flex-wrap: wrap; gap: var(--space-2xs); }

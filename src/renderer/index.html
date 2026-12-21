@@ -356,7 +356,7 @@
   <div class="mdl__foot"><span class="meta nosuggest__aside" id="nosuggest-aside"></span><button class="btn btn--ghost" type="button" id="nosuggest-cancel" data-i18n="common.cancel">Cancel</button><button class="btn btn--accent" type="button" id="nosuggest-go" disabled></button></div>
   </form>
 </dialog>
-<div id="sidebar-icon-picker" class="menu sidebar-icon-picker" popover="auto" role="dialog" aria-labelledby="sidebar-icon-heading">
+<dialog id="sidebar-icon-picker" class="mdl sidebar-icon-picker" closedby="any" aria-labelledby="sidebar-icon-heading">
   <div class="mdl__head">
     <div><h3 id="sidebar-icon-heading" data-i18n="sidebar.icon.title">Change icon</h3><p id="sidebar-icon-target"></p></div>
     <span id="sidebar-icon-current"></span>
@@ -401,7 +401,7 @@
   </div>
   <p id="sidebar-icon-status" class="sidebar-icon-status" role="status"></p>
   <button id="sidebar-icon-reset" class="btn btn--ghost" type="button" data-i18n="sidebar.icon.reset" hidden>Reset icon</button>
-</div>
+</dialog>
 <div id="chat-pop" class="pop tools-pop" popover="auto" aria-label="Tools" data-i18n-aria-label="bar.tools.label">
   <div class="tools__sec" data-kind="mcp"><div class="nav__label"></div><div class="nav" aria-live="polite"></div></div>
   <div class="menu__separator" role="separator"></div>
