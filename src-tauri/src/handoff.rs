@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
 
 // main.js:396-402: every live end_turn comes as an entry without a prompt; a handoff block adds one with it.
@@ -64,19 +65,48 @@ fn read_waiting(dir: &Path) -> Vec<Value> {
     waiting
 }
 
+// A pending file not touched for this long belongs to a cut job, not a running one; the plugin uses the same limit.
+const CUT_S: f64 = 90.0;
+
+// The plugin rewrites the wait file only on the chat's next prompt or tool call, so the running tasks come from `<data>/pending`.
+fn keep_running(waiting: Vec<Value>, pending: &Path, now_s: f64) -> Vec<Value> {
+    if waiting.is_empty() {
+        return waiting;
+    }
+    let mut running: Vec<(String, String)> = fs::read_dir(pending).into_iter().flatten().flatten().filter_map(|entry| {
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+            return None;
+        }
+        let job: Value = serde_json::from_str(&fs::read_to_string(&path).ok()?).ok()?;
+        (now_s - job["updated"].as_f64()? <= CUT_S).then_some((job["session"].as_str()?.to_owned(), path.file_stem()?.to_str()?.to_owned()))
+    }).collect();
+    running.sort();
+    waiting.into_iter().filter_map(|mut entry| {
+        let tasks: Vec<&str> = running.iter().filter(|(session, _)| entry["session"] == session.as_str()).map(|(_, id)| id.as_str()).collect();
+        if tasks.is_empty() {
+            return None;
+        }
+        entry["waiting"] = json!(tasks.len());
+        entry["tasks"] = json!(tasks.into_iter().take(MAX_TASKS).collect::<Vec<_>>());
+        Some(entry)
+    }).collect()
+}
+
 // The Deck polls this while chats are open: one entry per chat whose handoff waits for running tasks.
 #[tauri::command]
 pub async fn handoff_waiting(app: AppHandle) -> Vec<Value> {
     tauri::async_runtime::spawn_blocking(move || {
         let home = app.state::<Mutex<crate::accounts::Accounts>>().lock().unwrap().home.clone();
-        read_waiting(&crate::compat::data_dir(&home).join("handoff"))
+        let data = crate::compat::data_dir(&home);
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64();
+        keep_running(read_waiting(&data.join("handoff")), &data.join("pending"), now)
     }).await.unwrap_or_default()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
     fn reads_a_due_file_with_its_pending_tasks() {
@@ -116,6 +146,21 @@ mod tests {
         let waiting = parse_waiting("s", &format!(r#"{{"due":true,"waiting":80,"tasks":[{}]}}"#, ids.join(","))).unwrap();
         assert_eq!(waiting["waiting"], 80);
         assert_eq!(waiting["tasks"].as_array().unwrap().len(), MAX_TASKS);
+    }
+
+    #[test]
+    fn a_finished_or_cut_task_no_longer_holds_the_chat() {
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("deck-pending-{}-{stamp}", std::process::id()));
+        let wait = |session: &str| json!({ "session": session, "waiting": 1, "tasks": ["ended"], "updated": 0 });
+        assert!(keep_running(vec![wait("a")], &dir, 1000.0).is_empty());
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("cut.json"), r#"{"session":"a","updated":800}"#).unwrap();
+        fs::write(dir.join("live.json"), r#"{"session":"b","updated":950.5}"#).unwrap();
+        fs::write(dir.join("half.json"), "{").unwrap();
+        let waiting = keep_running(vec![wait("a"), wait("b")], &dir, 1000.0);
+        assert_eq!(waiting, [json!({ "session": "b", "waiting": 1, "tasks": ["live"], "updated": 0 })]);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
