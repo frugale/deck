@@ -282,4 +282,10 @@ for (const [kind, expected] of [['edit', 'Check the footer links at 360 px'], ['
   assert.equal(logged.length, 1);
 }
 
+// "One line" in Settings: a running, cut or finished task never gets a second line.
+for (const extra of [{ running: true, lastOutput: 'Reading files' }, { cut: true }, { status: 'done' }]) {
+  const drawn = (two) => taskRow({ key: 'chat:one', name: 'one', description: 'one', kind: 'edit', ...extra }, two).querySelectorAll('.act__sub').length;
+  assert.deepEqual([drawn(false), drawn(true)], [0, 1], JSON.stringify(extra));
+}
+
 console.log('details ok');

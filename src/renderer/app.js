@@ -4609,10 +4609,10 @@ function taskRow(task, twoLine = false) {
   const time = taskSpan(seconds) || infoTime(task.updatedAt);
   const rest = [type !== 'run' && account, cost, time].filter(Boolean).join(' · ');
   const row = actRow(task.key, state, status, title, {
-    end: !twoLine && [local ? t('info.local.label') : account, taskSpan(seconds)].filter(Boolean).join(' · '),
+    end: !twoLine && [cut && status, local ? t('info.local.label') : account, taskSpan(seconds)].filter(Boolean).join(' · '),
   });
   if (cut) row.classList.add('act--cut');
-  if (twoLine || cut || output) {
+  if (twoLine) {
     row.classList.add('act--2');
     const main = row.querySelector('.act__main');
     main.classList.add('act__body');
@@ -4620,7 +4620,7 @@ function taskRow(task, twoLine = false) {
     if (cut) sub.append(node('span', 'chip', status));
     if (old) sub.append(node('span', 'chip', t('info.tasks.old')));
     if (output) sub.append(node('span', 'act__out', output));
-    else if (twoLine) {
+    else {
       if (!cut) sub.append(typeChip(type, typeLabel));
       sub.append(node('span', wrong ? 'act__m r' : 'act__m', [wrong && status, rest].filter(Boolean).join(' · ')));
     }
@@ -4709,7 +4709,7 @@ function drawSubagents(tasks, commands) {
     items.push({ command, running: isRunningCommand(command), at: Date.parse(command.at) || 0 });
   }
   items.sort((a, b) => b.running - a.running || b.at - a.at);
-  drawActivitySection('info-tasks', items, infoTasksExpanded, ({ task, command }) => task ? taskRow(task, taskDisplay() === 'two') : commandRow(command), 'info.tasks.more');
+  drawActivitySection('info-tasks', items, infoTasksExpanded, ({ task, command }) => task ? taskRow(task, taskDisplay() === 'two') : commandRow(command, taskDisplay() === 'one'), 'info.tasks.more');
   const running = items.filter((item) => item.running).length;
   sectionSum('info-tasks', running && t('info.sum.running', { count: running }), String(items.length));
 }
@@ -4719,7 +4719,7 @@ $('info-tasks-more').onclick = () => {
 };
 
 const CHIP_TYPE = { Bash: 'bash', PowerShell: 'ps', MCP: 'mcp', Agent: 'subagent' };
-function commandRow(command) {
+function commandRow(command, oneLine = false) {
   const state = ['running', 'failed', 'timeout', 'interrupted', 'background', 'stopped', 'killed'].includes(command.status) ? command.status : 'done';
   const status = state === 'failed' && command.exit != null ? t('info.status.exit', { code: command.exit }) : TASK_STATUS[state];
   const at = Date.parse(command.at);
@@ -4732,9 +4732,9 @@ function commandRow(command) {
   const mark = monitor && state === 'running' ? 'live' : state;
   const key = commandKey(command);
   const failed = state === 'failed' && command.exit != null;
-  const row = monitor
+  const row = monitor && !oneLine
     ? actRow(key, mark, status, title, { meta: [command.event || status], end: isRunningCommand(command) ? t('sidebar.age.now') : time })
-    : command.background === true
+    : command.background === true && !oneLine
       ? actRow(key, mark, status, title, { meta: [typeChip(...type), [state !== 'done' && status, time].filter(Boolean).join(' · ')] })
       : actRow(key, mark, status, title, { end: failed ? t('info.card.exit', { code: command.exit }) : time, bad: failed });
   const item = commandItem(command);
