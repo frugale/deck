@@ -39,6 +39,14 @@ for (const file of readdirSync(dir).filter(file => file.endsWith('.json') && fil
   for (const group of plural) for (const form of required) if (!(`${group}.${form}` in locale)) fail(`missing ${group}.${form}`);
 }
 
+// The backend reads its strings from the same files: every key it asks for stays in en.json.
+const rust = new URL('../src-tauri/src/', import.meta.url);
+for (const file of readdirSync(rust, { recursive: true }).filter(file => file.endsWith('.rs'))) {
+  for (const [, key] of readFileSync(new URL(file.replaceAll('\\', '/'), rust), 'utf8').matchAll(/\btp?\("([a-z0-9._-]+)"/g)) {
+    if (!(key in en) && !plural.has(key)) failures.push(`src-tauri/src/${file}: ${key} is not in en.json`);
+  }
+}
+
 if (failures.length) {
   console.error(failures.slice(0, 50).join('\n') + (failures.length > 50 ? `\n…and ${failures.length - 50} more` : ''));
   process.exit(1);
