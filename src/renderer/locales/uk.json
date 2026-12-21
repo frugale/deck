@@ -1547,6 +1547,8 @@
   "sidebar.age.hours": "{count} год",
   "sidebar.age.minutes": "{count} хв",
   "sidebar.age.now": "зараз",
+  "sidebar.age.weeks": "{count} тиж",
+  "sidebar.archive-chat": "Архівувати чат",
   "sidebar.all-workspaces": "Усі робочі області",
   "sidebar.archived.label": "Відкрити архів",
   "sidebar.archived.tip": "Архівовані чати й початковий чат для кожного з них",

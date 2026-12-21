@@ -1479,6 +1479,8 @@
   "sidebar.age.hours": "{count} h",
   "sidebar.age.minutes": "{count} min",
   "sidebar.age.now": "ora",
+  "sidebar.age.weeks": "{count} sett",
+  "sidebar.archive-chat": "Archivia chat",
   "sidebar.all-workspaces": "Tutti gli spazi di lavoro",
   "sidebar.archived.label": "Mostra chat archiviate",
   "sidebar.archived.tip": "Le chat archiviate e la chat da cui proviene ciascuna",

@@ -1442,6 +1442,8 @@
   "sidebar.age.hours": "{count}시간",
   "sidebar.age.minutes": "{count}분",
   "sidebar.age.now": "방금",
+  "sidebar.age.weeks": "{count}주",
+  "sidebar.archive-chat": "채팅 보관",
   "sidebar.all-workspaces": "모든 작업 공간",
   "sidebar.archived.label": "보관됨",
   "sidebar.archived.tip": "보관된 채팅과 각 채팅의 원본",

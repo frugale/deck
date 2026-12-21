@@ -1547,6 +1547,8 @@
   "sidebar.age.hours": "{count} ч",
   "sidebar.age.minutes": "{count} мин",
   "sidebar.age.now": "сейчас",
+  "sidebar.age.weeks": "{count} нед",
+  "sidebar.archive-chat": "Архивировать чат",
   "sidebar.all-workspaces": "Все рабочие пространства",
   "sidebar.archived.label": "Архив",
   "sidebar.archived.tip": "Чаты в архиве и чат, из которого появился каждый из них",

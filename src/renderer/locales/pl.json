@@ -1547,6 +1547,8 @@
   "sidebar.age.hours": "{count} godz.",
   "sidebar.age.minutes": "{count} min",
   "sidebar.age.now": "teraz",
+  "sidebar.age.weeks": "{count} tydz.",
+  "sidebar.archive-chat": "Archiwizuj czat",
   "sidebar.all-workspaces": "Wszystkie obszary robocze",
   "sidebar.archived.label": "Zarchiwizowane",
   "sidebar.archived.tip": "Zarchiwizowane czaty wraz z informacją, z których czatów pochodzą",

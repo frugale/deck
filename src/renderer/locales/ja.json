@@ -1442,6 +1442,8 @@
   "sidebar.age.hours": "{count}時間",
   "sidebar.age.minutes": "{count}分",
   "sidebar.age.now": "今",
+  "sidebar.age.weeks": "{count}週",
+  "sidebar.archive-chat": "チャットをアーカイブ",
   "sidebar.all-workspaces": "すべてのワークスペース",
   "sidebar.archived.label": "アーカイブ済み",
   "sidebar.archived.tip": "アーカイブされたチャットと、それぞれの元のチャット",

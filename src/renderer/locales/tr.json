@@ -1477,6 +1477,8 @@
   "sidebar.age.hours": "{count} sa",
   "sidebar.age.minutes": "{count} dk",
   "sidebar.age.now": "şimdi",
+  "sidebar.age.weeks": "{count} hf",
+  "sidebar.archive-chat": "Sohbeti arşivle",
   "sidebar.all-workspaces": "Tüm çalışma alanları",
   "sidebar.archived.label": "Arşivlenmiş",
   "sidebar.archived.tip": "Arşivlenmiş sohbetler ve her birinin geldiği sohbet",

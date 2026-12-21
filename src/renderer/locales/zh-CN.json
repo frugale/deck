@@ -1442,6 +1442,8 @@
   "sidebar.age.hours": "{count}小时",
   "sidebar.age.minutes": "{count}分钟",
   "sidebar.age.now": "刚刚",
+  "sidebar.age.weeks": "{count}周",
+  "sidebar.archive-chat": "归档聊天",
   "sidebar.all-workspaces": "所有工作区",
   "sidebar.archived.label": "已归档",
   "sidebar.archived.tip": "已归档的聊天及其来源聊天",

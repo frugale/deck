@@ -1477,6 +1477,8 @@
   "sidebar.age.hours": "{count}h",
   "sidebar.age.minutes": "{count}m",
   "sidebar.age.now": "now",
+  "sidebar.age.weeks": "{count}w",
+  "sidebar.archive-chat": "Archive chat",
   "sidebar.all-workspaces": "All workspaces",
   "sidebar.archived.label": "Archived",
   "sidebar.archived.tip": "Archived chats and the chat each came from",

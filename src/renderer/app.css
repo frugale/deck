@@ -191,6 +191,7 @@ select.select { height: var(--size-control-sm); min-width: 9rem; padding-inline:
 .navrow.is-attention::before { background: var(--color-highlight); opacity: 0.4; scale: 1; }
 .sidebar-mark.tree__glyph:not(.sidebar-mark--tile) { color: var(--glyph); }
 /* large-group note (v3 lgnote): a neutral chip beside the group name */
+.navrow .icon--pin { color: var(--color-ink-2); flex: none; }
 .navrow.has-lg > .navrow__t { flex: 0 1 auto; }
 .lgnote { display: inline-flex; flex: none; align-items: center; margin-inline-end: auto; }
 .lgnote__go { border: 0; cursor: pointer; transition: background-color var(--dur-short) var(--ease-out), box-shadow var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out); }
@@ -1054,7 +1055,6 @@ meter::-webkit-meter-even-less-good-value { background: var(--color-bad); border
 .btn .kbd b { background: var(--color-paper-3); }
 
 .pinned { margin-bottom: var(--space-2xs); }
-.session__tags { max-width: 14ch; overflow: hidden; color: var(--color-cool); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
 /* Dialogs: every one takes the Settings models dialog's look (.mdl, with the models dialog below): a head with the title, a muted line and a close button; the body; then Cancel and the main action. The MCP dialog's settings frame keeps .organize for the same surface. */
 .organize { width: min(26rem, calc(100% - 2rem)); padding: 0; border: 0; border-radius: var(--radius-card); background: var(--color-paper); box-shadow: var(--shadow-card); color: var(--color-ink); }
 .organize::backdrop { background: var(--color-scrim); }
