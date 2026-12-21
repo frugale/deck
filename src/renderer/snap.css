@@ -127,9 +127,9 @@ input[type="color"].sw::-webkit-color-swatch-wrapper, input[type="color"].sw::-w
 .undo-bar[data-bad] > .icon { color: var(--color-bad); }
 
 /* ---------- 4. Actions ---------- */
-.text-in { border: var(--rule-hair) solid var(--color-rule); background: var(--color-paper-3); box-shadow: var(--shadow-inset); color: var(--color-ink); outline: none; transition: border-color var(--dur-micro) var(--ease-out), box-shadow var(--dur-micro) var(--ease-out); }
-.text-in:hover { border-color: var(--color-rule-2); }
-.text-in:focus { border-color: var(--color-accent); box-shadow: var(--shadow-ring); }
+.text-in { border: 0; background: var(--field-bg); box-shadow: var(--field-edge); color: var(--color-ink); outline: none; transition: background-color var(--dur-micro) var(--ease-out), box-shadow var(--dur-micro) var(--ease-out); }
+.text-in:hover { background: var(--field-bg-hover); box-shadow: var(--field-edge-hover); }
+.text-in:focus { background: var(--field-bg-hover); box-shadow: var(--field-edge-focus); }
 
 /* ---------- 5. Extract text ---------- */
 .ocr .rec__body { grid-template-columns: minmax(0, 1fr) var(--rec-side); }
