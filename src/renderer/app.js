@@ -9349,13 +9349,12 @@ function renderSessions(index) {
   queueProjectRefresh();
 
   // Transcripts change every second during a turn; rebuilding only when the list changes keeps focus and scroll.
-  const signature = `${sessionView}\n${index.modelJoins}\n${index.modelWorkspaces}\n${JSON.stringify(index.workspaces ?? {})}\n${JSON.stringify(index.workspaceParents ?? {})}\n${JSON.stringify(index.groupParents ?? {})}\n${JSON.stringify(index.projectMeta ?? {})}\n${projectThreshold(localStorage.getItem('projectsLargeGroup'))}\n${projectSuggest()}\n${localStorage.getItem('projectsNoSuggest')}\n${JSON.stringify(index.sidebarIcons ?? {})}\n${index.ambiguous.length}\n${index.sessions.map((s) => `${s.id}\n${s.chatId}\n${s.title}\n${s.cwd}\n${new Date(s.lastAt).toDateString()}\n${s.pinned}\n${s.deck}\n${s.space}\n${s.tags}\n${s.topic}\n${s.userGroup ?? ''}\n${s.noGroup ?? ''}`).join('\n')}`;
+  const signature = `${sessionView}\n${JSON.stringify(index.workspaces ?? {})}\n${JSON.stringify(index.workspaceParents ?? {})}\n${JSON.stringify(index.groupParents ?? {})}\n${JSON.stringify(index.projectMeta ?? {})}\n${projectThreshold(localStorage.getItem('projectsLargeGroup'))}\n${projectSuggest()}\n${localStorage.getItem('projectsNoSuggest')}\n${JSON.stringify(index.sidebarIcons ?? {})}\n${index.ambiguous.length}\n${index.sessions.map((s) => `${s.id}\n${s.chatId}\n${s.title}\n${s.cwd}\n${new Date(s.lastAt).toDateString()}\n${s.pinned}\n${s.deck}\n${s.space}\n${s.tags}\n${s.topic}\n${s.userGroup ?? ''}\n${s.noGroup ?? ''}`).join('\n')}`;
   if (signature === drawnSignature) {
     updateExternalCount();
     return;
   }
   drawnSignature = signature;
-  if (sortDialog.open) drawSortEstimate();
 
   const sessions = index.sessions.filter((s) => s.deck);
   const allChats = groupChats(sessions);
@@ -9382,7 +9381,6 @@ function renderSessions(index) {
   const model = byTopic ? buildProjects({ ...index, sessions: sessions.filter((s) => unpinnedIds.has(s.chatId)) }, projectMainFolder()) : null;
   drawSpaces(allChats, index, treeSpaces, model);
   drawGroupNames(index);
-  if (sortDialog.open && !$('sort-groups').hidden) drawSortGroups();
   const workspaceNames = filteredWorkspace && new Set(Array.from(workspaceEntries([filteredWorkspace]), ({ workspace }) => workspace.name.toLowerCase()));
   const pinned = allChats.filter((chat) => {
     if (!chat.pinned) return false;
@@ -9974,128 +9972,12 @@ spaceSelect.onchange = () => {
 };
 
 const viewRadios = document.querySelectorAll('input[name="session-view"]');
-const sortDialog = $('sort-dialog');
-let sorting = false;
 
 function setSessionView(view) {
   sessionView = view;
   localStorage.setItem('sessionView', view);
   for (const radio of viewRadios) radio.checked = radio.value === view;
   renderSessions(currentIndex);
-}
-
-// '' stands for the sessions with no topic. Checks survive redraws while the dialog is open.
-const sortGroups = new Set();
-
-function sortOptions() {
-  const scope = $('sort-scope').value;
-  return {
-    model: $('sort-model').value,
-    effort: $('sort-effort').value,
-    rename: $('sort-rename').checked,
-    notes: $('sort-notes').value,
-    resort: scope === 'all',
-    ...(scope === 'groups' && { groups: [...sortGroups].filter((name) => name === '' || groupNames.includes(name)) }),
-  };
-}
-
-function chip(label, checked, onchange) {
-  const input = Object.assign(node('input'), { type: 'checkbox', checked });
-  input.onchange = onchange;
-  const row = node('label', 'sort__chip');
-  row.append(input, label);
-  return { row, input };
-}
-
-// Groups as chips under their workspace; All checks or clears the section.
-function drawSortGroups() {
-  const spaceOf = new Map(Object.entries(currentIndex?.workspaces ?? {}).map(([group, space]) => [group.toLowerCase(), space]));
-  const bySpace = new Map();
-  for (const name of [...groupNames, '']) {
-    const space = (name && spaceOf.get(name.toLowerCase())) || '';
-    bySpace.set(space, [...(bySpace.get(space) ?? []), name]);
-  }
-  const spaces = [...bySpace].sort(([a], [b]) => (a === '') - (b === '') || a.localeCompare(b, 'en-US'));
-  $('sort-group-list').replaceChildren(...spaces.map(([space, names]) => {
-    const all = chip(t('sort.groups.all'), names.every((name) => sortGroups.has(name)), () => {
-      for (const [name, { input }] of chips) {
-        input.checked = all.input.checked;
-        if (all.input.checked) sortGroups.add(name);
-        else sortGroups.delete(name);
-      }
-      drawSortEstimate();
-    });
-    const chips = names.map((name) => [name, chip(groupLabel(name || NO_TOPIC), sortGroups.has(name), (event) => {
-      if (event.target.checked) sortGroups.add(name);
-      else sortGroups.delete(name);
-      all.input.checked = names.every((other) => sortGroups.has(other));
-      drawSortEstimate();
-    })]);
-    const head = node('div', 'sort__space-head');
-    head.append(node('span', '', space || (spaces.length > 1 ? t('sort.groups.unassigned') : t('sort.groups.title'))), all.row);
-    const list = node('div', space ? 'sort__chips sort__chips--tree' : 'sort__chips');
-    list.append(...chips.map(([, { row }]) => {
-      if (!space) return row;
-      const branch = node('div', 'branch');
-      branch.append(row);
-      return branch;
-    }));
-    const section = node('section', 'sort__space');
-    section.append(head, list);
-    return section;
-  }));
-}
-
-// Each model and effort shows what the run would cost with it.
-function labelCosts(select, costs) {
-  for (const option of select.options) {
-    option.dataset.name ??= option.textContent;
-    option.textContent = costs ? tp('sort.option-cost', costs[option.value], { name: option.dataset.name, count: compact.format(costs[option.value]) }) : option.dataset.name;
-  }
-}
-
-// Time per session, learned from the last finished run with each model and effort. Measured on 2026-11-11 with 348 sessions,
-// renaming on, through claude-sm: batches of 300 and 48 took 59.9 s and 9.9 s, so a call's start-up (~0.4 s) barely counts.
-// frugal: only Sonnet at medium is measured; the others show no time until they have run once.
-const SORT_PACE_MEASURED = { 'sonnet/medium': 200 };
-const sortPaces = () => ({ ...SORT_PACE_MEASURED, ...JSON.parse(localStorage.getItem('sortPace') ?? '{}') });
-const paceKey = (options) => `${options.model}/${options.effort}`;
-const duration = (ms) => (ms < 60000 ? t('sort.time.short') : tp('sort.time.minutes', Math.round(ms / 60000)));
-let sortRun = null;
-let sortTicker = null;
-
-// The bar follows finished batches and, once a pace is known, the clock; it never reaches the end before the run does.
-function drawSortProgress() {
-  const bar = $('sort-progress');
-  bar.hidden = !sortRun;
-  if (!sortRun) return;
-  const { started, expected, done, total, label } = sortRun;
-  const left = expected - (Date.now() - started);
-  const share = Math.max(total ? done / total : 0, expected ? Math.min(1 - left / expected, 0.99) : 0);
-  if (share) bar.value = share;
-  else bar.removeAttribute('value');
-  const sorted = total && tp('sort.progress.sorted', total, { done });
-  const remaining = expected && (left > 0 ? t('sort.progress.remaining', { duration: duration(left) }) : t('sort.progress.almost-done'));
-  sortStatus(label ?? ([sorted, remaining].filter(Boolean).join(' · ') || t('sort.progress.first-batch')));
-}
-
-function syncSortClock() {
-  clearInterval(sortTicker);
-  if (!sortDialog.open || document.hidden) return;
-  drawSortProgress();
-  if (sortRun) sortTicker = setInterval(drawSortProgress, 1000);
-}
-sortDialog.addEventListener('toggle', syncSortClock);
-
-function trackSort(run) {
-  sortRun = run && { started: Date.now(), expected: 0, done: 0, total: 0, ...run };
-  syncSortClock();
-}
-
-function sortStatus(text, failed = false) {
-  $('sort-status').hidden = !text;
-  $('sort-status').textContent = text;
-  $('sort-status').dataset.failed = failed;
 }
 
 // An error stays. Success clears after a few seconds, unless a later status replaced it.
@@ -10115,44 +9997,6 @@ function showStatus(id, text, failed = false) {
     if (status.textContent !== text) return;
     showStatus(id, '');
   }, STATUS_MS));
-}
-
-async function drawSortEstimate() {
-  if (sorting) return;
-  const options = sortOptions();
-  const [topics, workspaces] = await Promise.all([deck.estimateTopics(options), deck.estimateWorkspaces()]);
-  const nest = $('sort-nest').checked && workspaces.groups > 0;
-  $('workspace-code').disabled = !(workspaces.groups > 0);
-  const extra = nest ? workspaces.tokens : 0;
-  const plus = (costs) => costs && Object.fromEntries(Object.entries(costs).map(([key, value]) => [key, value + extra]));
-  labelCosts($('sort-model'), plus(topics.byModel));
-  labelCosts($('sort-effort'), plus(topics.byEffort));
-  const tokens = topics.tokens + extra;
-  const pace = sortPaces()[paceKey(options)];
-  const time = pace && topics.sessions ? duration(pace * topics.sessions) : '';
-  const sessions = topics.sessions && tp('sort.estimate.sessions', topics.sessions, { count: topics.sessions.toLocaleString('en-US') });
-  const moving = nest && tp('sort.estimate.groups', workspaces.groups);
-  const parts = sessions && moving ? t('sort.estimate.both', { sessions, moving }) : sessions || moving;
-  $('sort-run').disabled = $('sort-code-run').disabled = !parts;
-  const warning = $('sort-warning');
-  const cost = $('sort-ai-cost');
-  cost.textContent = '';
-  if (options.groups?.length === 0 && !nest) {
-    warning.textContent = t('sort.estimate.choose-group');
-  } else if (parts) {
-    warning.textContent = t('sort.estimate.local', { parts });
-    const estimate = tp('sort.estimate.warning', tokens, { count: tokens.toLocaleString('en-US'), parts });
-    cost.textContent = time ? t('sort.estimate.with-time', { estimate, duration: time }) : estimate;
-  } else {
-    warning.textContent = t('sort.estimate.nothing');
-  }
-  const join = await deck.estimateJoins();
-  $('join-row').hidden = join.sessions === 0;
-  if (join.sessions !== 0) {
-    $('join-text').textContent = tp('sort.join.estimate', join.sessions, { tokens: join.tokens.toLocaleString('en-US') });
-  }
-  $('join-undo').hidden = !(currentIndex?.modelJoins > 0);
-  $('workspace-undo').hidden = !(currentIndex?.modelWorkspaces > 0);
 }
 
 for (const radio of viewRadios) {
@@ -16602,7 +16446,6 @@ async function linkTo(target) {
   deck.link(activeSession.chatId, target.id);
   showUndo(t('organize.linked', { title: target.title }));
 }
-// v3 Organize menu: how the list groups, then the sorting tool.
 // v3 Organize: Sort by (Recent, Name), then Group by (Workspace: the Projects tree; Folder: one group per folder).
 $('sort').onclick = () => openAnchoredMenu($('sort'), [
   { head: t('sort.by.label') },
@@ -16611,22 +16454,6 @@ $('sort').onclick = () => openAnchoredMenu($('sort'), [
   { head: t('sort.view.label') },
   ...['topics', 'folders'].map((view) => ({ label: t(`sort.view.${view}.label`), tip: t(`sort.view.${view}.tip`), checked: sessionView === view, run: () => setSessionView(view) })),
 ]);
-$('sort-notes').value = localStorage.getItem('sortNotes') ?? '';
-$('sort-notes').oninput = (event) => localStorage.setItem('sortNotes', event.target.value);
-$('sort-rename').onchange = drawSortEstimate;
-$('sort-model').onchange = drawSortEstimate;
-$('sort-effort').onchange = drawSortEstimate;
-$('sort-nest').checked = localStorage.getItem('sortNest') === 'true';
-$('sort-nest').onchange = (event) => {
-  localStorage.setItem('sortNest', event.target.checked);
-  drawSortEstimate();
-};
-$('sort-scope').onchange = () => {
-  $('sort-groups').hidden = $('sort-scope').value !== 'groups';
-  if (!$('sort-groups').hidden) drawSortGroups();
-  drawSortEstimate();
-};
-$('sort-close').onclick = () => sortDialog.close();
 $('undo-run').onclick = () => {
   const undo = undoAction;
   undoAction = null;
@@ -16990,88 +16817,6 @@ async function sendRecording(id) {
   }
   if (!result.transcript) showUndo(t('recordings.no-transcript'), null, true);
 }
-$('sort-restore').onclick = () => {
-  deck.restoreTitles();
-  sortStatus(t('sort.restore.done'));
-};
-function lockSortDialog(locked) {
-  sorting = locked;
-  sortDialog.closedBy = locked ? 'none' : 'any';
-  for (const control of sortDialog.querySelector('form').elements) control.disabled = locked;
-  $('sort-run').setAttribute('aria-busy', locked);
-}
-
-// The default run: topics, titles and workspaces from folders, git remotes and title words. Nothing leaves the computer.
-$('sort-code-run').onclick = async () => {
-  lockSortDialog(true);
-  sortStatus(t('sort.code.working'));
-  setSessionView('topics');
-  const result = await deck.runTopicsCode({ ...sortOptions(), nest: $('sort-nest').checked }).catch((error) => ({ error: error.message }));
-  lockSortDialog(false);
-  if (result.error) {
-    sortStatus(result.error, true);
-    drawSortEstimate();
-    return;
-  }
-  sortStatus('');
-  sortDialog.close();
-};
-$('workspace-code').onclick = async () => {
-  lockSortDialog(true);
-  sortStatus(t('sort.code.working'));
-  const result = await deck.runWorkspacesCode(sortOptions()).catch((error) => ({ error: error.message }));
-  lockSortDialog(false);
-  sortStatus(result.error ?? t('sort.workspace-code.done'), Boolean(result.error));
-  drawSortEstimate();
-};
-
-$('sort-run').onclick = async () => {
-  lockSortDialog(true);
-  const options = sortOptions();
-  const { sessions } = await deck.estimateTopics(options);
-  const paces = sortPaces();
-  trackSort({ expected: (paces[paceKey(options)] ?? 0) * sessions });
-  setSessionView('topics');
-  let result = await deck.runTopics(options).catch((error) => ({ error: error.message }));
-  if (result.ok && sessions) localStorage.setItem('sortPace', JSON.stringify({ ...paces, [paceKey(options)]: (Date.now() - sortRun.started) / sessions }));
-  if (result.ok && $('sort-nest').checked) {
-    trackSort({ label: t('sort.progress.moving') });
-    result = await deck.runWorkspaces(options).catch((error) => ({ error: error.message }));
-  }
-  trackSort(null);
-  lockSortDialog(false);
-  if (result.error) {
-    sortStatus(result.error, true);
-    drawSortEstimate();
-    return;
-  }
-  sortStatus('');
-  sortDialog.close();
-};
-deck.onTopicsProgress((done, total) => {
-  if (!sortRun) return;
-  Object.assign(sortRun, { done, total });
-  drawSortProgress();
-});
-
-$('join-run').onclick = async () => {
-  lockSortDialog(true);
-  sortStatus(t('sort.join.asking'));
-  const result = await deck.runJoins(sortOptions()).catch((error) => ({ error: error.message }));
-  lockSortDialog(false);
-  if (result.error) sortStatus(result.error, true);
-  else sortStatus('');
-  drawSortEstimate();
-};
-$('join-undo').onclick = () => {
-  deck.clearJoins();
-  sortStatus(t('sort.join-undo.done'));
-};
-$('workspace-undo').onclick = () => {
-  deck.clearWorkspaces();
-  sortStatus(t('sort.workspace-undo.done'));
-};
-
 const startInSessions = async () => startChat(await deck.defaultFolder());
 const startInPicked = async () => startChat(await deck.pickFolder());
 $('new').onclick = startInSessions;
@@ -17616,7 +17361,6 @@ function syncVisibility() {
   drawInfo(chats.get(activeId));
   startInfoElapsed();
   startInfoClock();
-  syncSortClock();
   syncRecorderClock();
   startUpdatesClock();
   if (!document.hidden) pollClaudeVersion();

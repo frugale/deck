@@ -18,7 +18,7 @@
     }
   };
   const quietCalls = new Set(['chat:input', 'handoff:waiting', 'chat:resize', 'perf:suggest', 'ui:save', 'files:thumbnail', 'window:attention', 'debug:set', 'debug:lines', 'debug:clear', 'debug:reveal', 'recorder:state', 'account:set-key', 'higgsfield:set-key']);
-  const quietEvents = new Set(['chat:meters', 'debug:line', 'voice:progress', 'topics:progress', 'recorder:transcribe', 'local:pull']);
+  const quietEvents = new Set(['chat:meters', 'debug:line', 'voice:progress', 'recorder:transcribe', 'local:pull']);
   // frugal: a call logs when it settles, so one that never returns leaves no line; log the start too if hangs need finding.
   const invoke = (channel, args) => {
     const call = window.__TAURI__.core.invoke(command(channel), args);
@@ -137,11 +137,6 @@
     thumbnail: (file) => invoke('files:thumbnail', { file }),
     savePasted: (bytes, type) => invoke('files:save-pasted', { bytes: Array.from(bytes), kind: type }),
     defaultFolder: () => invoke('folder:default'),
-    estimateTopics: (options) => invoke('topics:estimate', { options }),
-    runTopics: (options) => invoke('topics:run', { options }),
-    runTopicsCode: (options) => invoke('topics:run-code', { options }),
-    restoreTitles: () => send('topics:restore-titles'),
-    onTopicsProgress: (callback) => on('topics:progress', callback),
     start: (options) => invoke('chat:start', { options, output: output(options.id) }),
     listen: (id) => invoke('chat:listen', { id, output: output(id) }),
     subagents: (id, cwd) => invoke('chat:subagents', { id, cwd }),
@@ -303,17 +298,10 @@
     deleteWorkspace: (name) => send('workspaces:delete', { name }),
     renameGroup: (ids, from, to) => send('groups:rename', { ids, from, to }),
     deleteGroup: (ids, group) => send('groups:delete', { ids, group }),
-    clearWorkspaces: () => send('workspaces:clear'),
-    estimateWorkspaces: () => invoke('workspaces:estimate'),
-    runWorkspaces: (options) => invoke('workspaces:run', { options }),
-    runWorkspacesCode: (options) => invoke('workspaces:run-code', { options }),
     link: (id, parentId) => send('sessions:link', { id, parentId }),
     sessionTranscript: (id, limit) => invoke('session:transcript', { id, limit }),
     sessionChain: (id) => invoke('sessions:chain', { id }),
     undoLink: () => send('sessions:undo-link'),
-    estimateJoins: () => invoke('joins:estimate'),
-    runJoins: (options) => invoke('joins:run', { options }),
-    clearJoins: () => send('joins:clear'),
     onSessions: (callback) => on('sessions:changed', callback),
     onSessionProgress: (callback) => on('sessions:progress', callback),
     openLink: (url, cwd) => send('link:open', { url, cwd }),
