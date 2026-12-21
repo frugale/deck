@@ -6406,7 +6406,7 @@ function accountFields() {
   $('account-api-model-text-field').hidden = !showModelText;
   $('account-api-model-text').disabled = locked || !showModelText;
   $('account-api-model-text').required = showModelText;
-  $('account-back').hidden = accountDialog.dataset.view !== 'form' || locked || change;
+  $('account-back').hidden = accountDialog.dataset.view !== 'form' || locked || change || $('account-kind').value === 'api';
   $('account-submit').disabled = Boolean(accountAdd?.busy) || (api && !accountAdd?.registered && !showModelSelect && !showModelText && !higgs && !change);
 }
 
