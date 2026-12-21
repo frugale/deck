@@ -142,6 +142,15 @@ fn main() {
                 .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok()).filter(|v| v.is_object()).unwrap_or_default();
             if let Some(tag) = ui["language"].as_str() { i18n::set_language(tag); }
             debug::init(app.handle().clone(), ui["debugLog"] == "true");
+            if ui["runAsAdmin"] == "true" && ui["reopenChats"] != "false"
+                && (ui["bypassPermissions"] != "true" || ui["adminBypassAccepted"] == "true")
+                && ui["openChats"].as_str().and_then(|saved| serde_json::from_str::<serde_json::Value>(saved).ok())
+                    .is_some_and(|saved| saved["ids"].as_array().is_some_and(|ids| !ids.is_empty()))
+                && std::env::current_exe().is_ok_and(|exe| elevated::protected(&exe))
+            {
+                let app = app.handle().clone();
+                std::thread::spawn(move || app.state::<elevated::Host>().warm());
+            }
             procs::watch(app.handle().clone());
             let accounts = accounts::Accounts::new(home, codex_home);
             let (home, store) = (accounts.home.clone(), accounts.store_dir());

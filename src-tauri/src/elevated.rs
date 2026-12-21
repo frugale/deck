@@ -111,7 +111,7 @@ const OLD_TASK_FOLDER: &str = "\\Frugal Deck";
 const TASK_NAME: &str = "Administrator helper";
 const TASK_ARGUMENTS: &str = "--elevated-helper $(Arg0) $(Arg1)";
 
-fn protected(exe: &Path) -> bool {
+pub(crate) fn protected(exe: &Path) -> bool {
     ["ProgramW6432", "ProgramFiles"].into_iter().filter_map(std::env::var_os).any(|folder| exe.starts_with(folder))
 }
 
@@ -400,7 +400,7 @@ fn handshake(stream: TcpStream, secret: &str) -> Option<Handshake> {
     Some(Ok((stream, reader)))
 }
 
-// The first administrator chat starts the helper; later ones reuse it until the connection closes, which ends all of them.
+// Administrator chats share the helper until the connection closes, which ends all of them.
 #[derive(Default)]
 pub struct Host {
     connection: Mutex<Option<Arc<Connection>>>,
@@ -417,24 +417,35 @@ impl Host {
         send(&*writer, &json!({ "t": "perf", "c": c, "d": limits }));
     }
 
+    fn with_connection<T>(&self, use_connection: impl FnOnce(&Arc<Connection>, &mut HashMap<String, Channel>) -> T) -> Result<T, String> {
+        // Held while connecting, so concurrent callers share one UAC prompt.
+        let mut slot = self.connection.lock().unwrap();
+        loop {
+            if let Some(connection) = slot.as_ref() {
+                if let Some(channels) = connection.channels.lock().unwrap().as_mut() {
+                    return Ok(use_connection(connection, channels));
+                }
+            }
+            *slot = Some(self.connect()?);
+        }
+    }
+
+    pub(crate) fn warm(&self) {
+        if let Err(error) = self.with_connection(|_, _| ()) {
+            crate::debug_log!("elevated", "Could not warm administrator helper: {error}");
+        }
+    }
+
     // Blocks until the helper is connected (UAC, up to 120 s). Callers run it off the main thread.
     #[allow(clippy::type_complexity)]
     pub(crate) fn spawn(&self, command: &CommandBuilder, size: PtySize) -> Result<(Box<dyn MasterPty + Send>, Box<dyn Read + Send>, Box<dyn Write + Send>, Box<dyn Child + Send + Sync>, Arc<Link>), String> {
         let c = random_hex(16);
         let status = Arc::new(Status::default());
         let (output, received) = mpsc::channel();
-        // Held while connecting, so concurrent spawns share one UAC prompt; a helper that quit is replaced.
-        let mut slot = self.connection.lock().unwrap();
-        let connection = loop {
-            if let Some(connection) = slot.as_ref() {
-                if let Some(channels) = connection.channels.lock().unwrap().as_mut() {
-                    channels.insert(c.clone(), Channel { output, status: status.clone(), requests: HashMap::new() });
-                    break connection.clone();
-                }
-            }
-            *slot = Some(self.connect()?);
-        };
-        drop(slot);
+        let connection = self.with_connection(|connection, channels| {
+            channels.insert(c.clone(), Channel { output, status: status.clone(), requests: HashMap::new() });
+            connection.clone()
+        })?;
         let link = Arc::new(Link { connection, c, status });
         let text = |text: &std::ffi::OsString| text.to_string_lossy().into_owned();
         let argv = command.get_argv();
