@@ -148,8 +148,6 @@ fn main() {
             if let Err(error) = accounts.migrate_deck_servers() {
                 debug_log!("mcp", "Failed to migrate Deck MCP servers: {error}");
             }
-            // Also covers accounts added to the Frugale pool outside the Deck.
-            let _ = accounts.apply_keep_transcripts();
             app.manage(Mutex::new(accounts));
             activity::init(app.handle().clone(), home, store.clone());
             plugins::clean_orphaned_versions(&store);
@@ -263,9 +261,19 @@ fn main() {
                 move |id, target| { let _ = opens.emit("chat:open", [json!(id), json!(target)]); },
             )?;
             app.manage(bridge);
-            index::start(app.handle().clone());
-            mcp::learn_frugal(app.handle().clone());
-            archive::start(app.handle().clone(), std::path::PathBuf::from(std::env::var_os("USERPROFILE").ok_or_else(|| crate::i18n::t("error.no-user-folder", &[]))?));
+            let startup = app.handle().clone();
+            std::thread::spawn(move || {
+                let home = {
+                    let accounts = startup.state::<Mutex<accounts::Accounts>>();
+                    let accounts = accounts.lock().unwrap();
+                    // Also covers accounts added to the Frugale pool outside the Deck.
+                    let _ = accounts.apply_keep_transcripts();
+                    accounts.home.clone()
+                };
+                index::start(startup.clone());
+                mcp::learn_frugal(startup.clone());
+                archive::start(startup, home);
+            });
             Ok(())
         })
         .plugin(tauri_plugin_dialog::init())
