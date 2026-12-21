@@ -173,7 +173,8 @@ function setRowStatus(row, status) {
   if (row.classList.contains('navrow')) {
     if (row.classList.contains('session--earlier')) return;
     const id = row.dataset.session;
-    const session = currentIndex?.sessions?.find((s) => s.id === id) ?? { id };
+    // Only an open chat's mark needs its session: looking up every row took half a second with thousands of chats.
+    const session = (chats.has(id) && currentIndex?.sessions?.find((s) => s.id === id)) || { id };
     row.firstElementChild.replaceWith(sideChatStatus(session));
     const shown = chats.get(id)?.status;
     for (const [name, state] of Object.entries(ROW_STATE)) row.classList.toggle(state, name === shown);
