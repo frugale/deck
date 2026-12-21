@@ -16713,7 +16713,7 @@ window.__TAURI__.event.listen('snap-send', ({ payload }) => window.__TAURI__.eve
 window.__TAURI__.event.listen('snap-chats', () => window.__TAURI__.event.emitTo('snap', 'snap-chats', [...chats.values()]
   .filter((chat) => chat.state === 'running')
   .sort((a, b) => (b.id === activeId) - (a.id === activeId))
-  .map((chat) => ({ id: chat.id, title: chat.title || chat.name, folder: folderName(chat.cwd), active: chat.id === activeId }))));
+  .map((chat) => ({ id: chat.id, title: chat.name || chat.title, folder: folderName(chat.cwd), active: chat.id === activeId }))));
 
 const openSnap = async () => {
   const result = await callSnap('snap_open');
