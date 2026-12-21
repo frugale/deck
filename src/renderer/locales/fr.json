@@ -2268,6 +2268,8 @@
   "snap.mode.region": "Zone",
   "snap.mode.region.tip": "Tracez un rectangle",
   "snap.mode.window.tip": "Cliquez sur une fenêtre",
+  "snap.target.region": "Tracez un rectangle à capturer.",
+  "snap.target.window": "Cliquez sur une fenêtre à capturer.",
   "snap.mode.screen": "Plein écran",
   "snap.mode.screen.tip": "Un moniteur",
   "snap.delay": "Délai",

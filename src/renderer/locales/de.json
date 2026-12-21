@@ -2266,6 +2266,8 @@
   "snap.mode.region": "Bereich",
   "snap.mode.region.tip": "Rechteck aufziehen",
   "snap.mode.window.tip": "Ein Fenster anklicken",
+  "snap.target.region": "Ziehe ein Rechteck auf, um es aufzunehmen.",
+  "snap.target.window": "Klicke auf ein Fenster, um es aufzunehmen.",
   "snap.mode.screen": "Vollbild",
   "snap.mode.screen.tip": "Ein Monitor",
   "snap.delay": "Verzögerung",

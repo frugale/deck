@@ -255,10 +255,15 @@ function drawLaunch() {
   $('capture').disabled = busy;
   $('launch-status').dataset.s = message ? 'error' : 'result';
   $('launch-state').textContent = t(message ? 'snap.state.failed' : 'rec.ready');
-  const summary = $('launch-summary');
-  summary.textContent = message ?? ['PNG', folder && short(folder)].filter(Boolean).join(' · ');
-  if (message) summary.dataset.tip = message;
-  else delete summary.dataset.tip;
+  // v3: format and folder sit apart; an error is one part with its full text as the tip.
+  const parts = (message ? [message] : ['PNG', folder && short(folder)]).filter(Boolean).map((text) => {
+    const part = document.createElement('span');
+    part.className = 'summary';
+    part.textContent = text;
+    if (message) part.dataset.tip = message;
+    return part;
+  });
+  $('launch-summary').replaceChildren(...parts);
 }
 
 // The screens side by side, scaled into the map and aligned at the bottom, as in Deck Rec.

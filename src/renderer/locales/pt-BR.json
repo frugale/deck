@@ -2268,6 +2268,8 @@
   "snap.mode.region": "Região",
   "snap.mode.region.tip": "Arraste um retângulo",
   "snap.mode.window.tip": "Clique em uma janela",
+  "snap.target.region": "Arraste um retângulo para capturar.",
+  "snap.target.window": "Clique em uma janela para capturar.",
   "snap.mode.screen": "Tela inteira",
   "snap.mode.screen.tip": "Um monitor",
   "snap.delay": "Atraso",

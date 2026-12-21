@@ -2200,6 +2200,8 @@
   "snap.mode.region": "영역",
   "snap.mode.region.tip": "사각형을 드래그",
   "snap.mode.window.tip": "창 하나를 클릭",
+  "snap.target.region": "캡처할 영역을 드래그하세요.",
+  "snap.target.window": "캡처할 창을 클릭하세요.",
   "snap.mode.screen": "전체 화면",
   "snap.mode.screen.tip": "모니터 한 대",
   "snap.delay": "지연",

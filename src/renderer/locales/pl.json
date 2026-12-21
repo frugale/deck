@@ -2398,6 +2398,8 @@
   "snap.mode.region": "Obszar",
   "snap.mode.region.tip": "Przeciągnij prostokąt",
   "snap.mode.window.tip": "Kliknij jedno okno",
+  "snap.target.region": "Przeciągnij prostokąt, aby go przechwycić.",
+  "snap.target.window": "Kliknij okno, aby je przechwycić.",
   "snap.mode.screen": "Pełny ekran",
   "snap.mode.screen.tip": "Jeden monitor",
   "snap.delay": "Opóźnienie",

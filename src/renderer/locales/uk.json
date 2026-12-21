@@ -2398,6 +2398,8 @@
   "snap.mode.region": "Область",
   "snap.mode.region.tip": "Виділіть прямокутник",
   "snap.mode.window.tip": "Клацніть одне вікно",
+  "snap.target.region": "Виділіть прямокутник для знімка.",
+  "snap.target.window": "Клацніть вікно для знімка.",
   "snap.mode.screen": "Увесь екран",
   "snap.mode.screen.tip": "Один монітор",
   "snap.delay": "Затримка",

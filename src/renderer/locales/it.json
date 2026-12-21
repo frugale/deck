@@ -2268,6 +2268,8 @@
   "snap.mode.region": "Area",
   "snap.mode.region.tip": "Trascina un rettangolo",
   "snap.mode.window.tip": "Fai clic su una finestra",
+  "snap.target.region": "Trascina un rettangolo da catturare.",
+  "snap.target.window": "Fai clic su una finestra da catturare.",
   "snap.mode.screen": "Schermo intero",
   "snap.mode.screen.tip": "Un monitor",
   "snap.delay": "Ritardo",

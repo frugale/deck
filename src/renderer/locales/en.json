@@ -2266,6 +2266,8 @@
   "snap.mode.region": "Region",
   "snap.mode.region.tip": "Drag a rectangle",
   "snap.mode.window.tip": "Click one window",
+  "snap.target.region": "Drag a rectangle to capture.",
+  "snap.target.window": "Click one window to capture.",
   "snap.mode.screen": "Full screen",
   "snap.mode.screen.tip": "One monitor",
   "snap.delay": "Delay",

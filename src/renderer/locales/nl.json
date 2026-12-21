@@ -2266,6 +2266,8 @@
   "snap.mode.region": "Gebied",
   "snap.mode.region.tip": "Sleep een rechthoek",
   "snap.mode.window.tip": "Klik op een venster",
+  "snap.target.region": "Sleep een rechthoek om vast te leggen.",
+  "snap.target.window": "Klik op een venster om vast te leggen.",
   "snap.mode.screen": "Volledig scherm",
   "snap.mode.screen.tip": "Eén monitor",
   "snap.delay": "Vertraging",

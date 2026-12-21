@@ -2398,6 +2398,8 @@
   "snap.mode.region": "Область",
   "snap.mode.region.tip": "Выделите прямоугольник",
   "snap.mode.window.tip": "Щёлкните одно окно",
+  "snap.target.region": "Выделите прямоугольник для снимка.",
+  "snap.target.window": "Щёлкните окно для снимка.",
   "snap.mode.screen": "Весь экран",
   "snap.mode.screen.tip": "Один монитор",
   "snap.delay": "Задержка",

@@ -2200,6 +2200,8 @@
   "snap.mode.region": "区域",
   "snap.mode.region.tip": "拖出一个矩形",
   "snap.mode.window.tip": "点击一个窗口",
+  "snap.target.region": "拖出一个矩形进行截图。",
+  "snap.target.window": "点击一个窗口进行截图。",
   "snap.mode.screen": "全屏",
   "snap.mode.screen.tip": "一台显示器",
   "snap.delay": "延迟",

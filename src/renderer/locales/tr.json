@@ -2266,6 +2266,8 @@
   "snap.mode.region": "Bölge",
   "snap.mode.region.tip": "Bir dikdörtgen sürükleyin",
   "snap.mode.window.tip": "Bir pencereye tıklayın",
+  "snap.target.region": "Yakalamak için bir dikdörtgen sürükleyin.",
+  "snap.target.window": "Yakalamak için bir pencereye tıklayın.",
   "snap.mode.screen": "Tam ekran",
   "snap.mode.screen.tip": "Tek monitör",
   "snap.delay": "Gecikme",

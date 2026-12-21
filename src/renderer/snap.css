@@ -36,6 +36,7 @@
 .targets[data-kind="region"] [data-for="region"], .targets[data-kind="window"] [data-for="window"], .targets[data-kind="screen"] [data-for="screen"] { display: flex; }
 .targets__name { font-size: var(--text-sm); }
 .targets__meta { color: var(--color-muted); font-size: var(--text-xs); }
+.targets [data-for] > .icon { flex: none; color: var(--color-muted); }
 .map { position: relative; width: 84px; height: 26px; flex: none; }
 .map button { position: absolute; display: grid; place-items: center; border: 0; border-radius: var(--radius-xs); background: var(--color-control); color: var(--color-muted); font-family: var(--font-outlier); font-size: 0.6875rem; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out); }
 .map button:hover { background: var(--color-rule-2); color: var(--color-ink); }
@@ -199,6 +200,8 @@ input[type="color"].sw::-webkit-color-swatch-wrapper, input[type="color"].sw::-w
 .mode:active { scale: 0.98; }
 .mode:has(:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .mode input { position: absolute; opacity: 0; pointer-events: none; }
+.mode kbd { position: absolute; inset-block-start: var(--space-sm); inset-inline-end: var(--space-sm); }
+#launch-summary { display: contents; }
 .mode__ico { display: grid; grid-row: 1 / span 2; place-items: center; width: var(--size-control); height: var(--size-control); border-radius: var(--radius-pill); background: var(--color-control); color: var(--color-ink-2); }
 .mode:has(:checked) .mode__ico { background: var(--color-ink); color: var(--color-paper); }
 .mode__name { align-self: end; overflow: hidden; color: var(--color-ink); font-size: var(--text-md); font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }

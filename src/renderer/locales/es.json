@@ -2268,6 +2268,8 @@
   "snap.mode.region": "Región",
   "snap.mode.region.tip": "Arrastra un rectángulo",
   "snap.mode.window.tip": "Haz clic en una ventana",
+  "snap.target.region": "Arrastra un rectángulo para capturar.",
+  "snap.target.window": "Haz clic en una ventana para capturarla.",
   "snap.mode.screen": "Pantalla completa",
   "snap.mode.screen.tip": "Un monitor",
   "snap.delay": "Retraso",
