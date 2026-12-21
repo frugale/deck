@@ -424,6 +424,7 @@ function render() {
     chat.tab.classList.toggle('tab--busy', switchBusy.has(chat.id) || Boolean(chat.pluginRefresh));
     close.setAttribute('aria-label', t('tab.close.label', { name: chat.name }));
     if (chat.editPanel) chat.editPanel.hidden = chat.id !== activeId && !paneEls.has(chat.id);
+    if (chat.composer) chat.composer.hidden = chat.id !== activeId && !paneEls.has(chat.id);
   }
   syncTabGroup();
   fitTabsSoon();
@@ -2483,6 +2484,7 @@ function releasePane(id, el) {
     if (el.contains(chat.root)) moveChatRoot(chat, area);
     chat.root.hidden = id !== activeId;
     if (chat.editPanel) $('editor-slot').append(chat.editPanel);
+    if (chat.composer) $('editor-slot').append(chat.composer);
     flushLow(chat);
   }
   paneSizers.get(id)?.disconnect();
@@ -2520,6 +2522,8 @@ function syncSplit() {
     const foot = paneFoot(id);
     if (chat.editPanel && chat.editPanel.parentElement !== foot) foot.append(chat.editPanel);
     if (chat.editPanel) chat.editPanel.hidden = false;
+    if (chat.composer && chat.composer.parentElement !== foot) foot.append(chat.composer);
+    if (chat.composer) chat.composer.hidden = false;
   }
   const button = $('to-terminal');
   const home = paneEls.get(activeId)?.querySelector('.pane__body') ?? area;
@@ -5201,6 +5205,152 @@ function terminalSnapshot(chat) {
   return lines.join('\n');
 }
 
+// Settings > Chats > Terminal, experimental: with the Compact history view, the live terminal shows the same compact log over Claude Code's screen.
+// The log is read from the session's transcript and a field of its own writes to the PTY. The terminal comes back while Claude Code waits for an answer in its own screen, on demand, and for good when the log fails.
+const liveCompact = () => handoffHistory() === 'compact' && localStorage.getItem('liveCompact') === 'true';
+
+function liveRow(name, content, time, kind = '') {
+  const row = node('div', kind ? `lrow lrow--${kind}` : 'lrow');
+  const gutter = node('span', 'lrow__g');
+  gutter.append(icon(name));
+  const body = node('span', 'lrow__x');
+  body.append(content);
+  row.append(node('span', 'lrow__t', clockOf(time)), gutter, body);
+  return row;
+}
+
+// One row per message; a run of tool calls folds into one row that counts each tool, as the compact history does.
+function liveRows(chat, messages) {
+  const rows = [];
+  for (let i = 0; i < messages.length;) {
+    const message = messages[i];
+    if (message.role === 'tool') {
+      const from = i;
+      const kinds = new Map();
+      for (; i < messages.length && messages[i].role === 'tool'; i++) {
+        const { name } = toolParts(messages[i].text);
+        if (name) kinds.set(name, (kinds.get(name) ?? 0) + 1);
+      }
+      const counts = [...kinds].map(([name, count]) => `${name} ${count}`).join(', ');
+      rows.push(liveRow('tools', counts || tp('earlier.tools', i - from), message.time));
+      continue;
+    }
+    i++;
+    if (message.role === 'event') {
+      const line = message.kind === 'bash' ? `$ ${message.title ?? ''}`.trimEnd() : message.title || message.text || '';
+      rows.push(liveRow(EVENT_ICON[message.kind] ?? 'terminal', line, message.time, message.status === 'failed' ? 'bad' : ''));
+    } else if (message.role === 'user') rows.push(liveRow('send', message.kind === 'command' ? node('code', '', message.text) : message.text, message.time, 'user'));
+    else rows.push(liveRow('chat', renderMarkdown(message.text), message.time));
+  }
+  if (chat.status === 'working') rows.push(liveRow('pulse', node('strong', '', t('live.working')), null, 'run'));
+  return rows;
+}
+
+function makeLive(chat) {
+  const live = node('section', 'live reveal');
+  live.setAttribute('aria-label', t('live.label'));
+  const log = node('div', 'hlog');
+  log.setAttribute('role', 'log');
+  live.append(log);
+  chat.el.append(live);
+  const composer = node('div', 'composer');
+  const area = node('textarea', 'textarea');
+  area.rows = 1;
+  area.placeholder = t('live.placeholder');
+  area.setAttribute('aria-label', t('live.message'));
+  area.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    sendLive(chat);
+  });
+  const toggle = node('button', 'btn btn--icon btn--ghost');
+  toggle.type = 'button';
+  toggle.append(icon('terminal'));
+  toggle.dataset.tip = t('live.terminal');
+  toggle.setAttribute('aria-label', t('live.terminal'));
+  toggle.onclick = () => {
+    chat.livePeek = !chat.livePeek;
+    drawLive(chat);
+    (chat.livePeek ? chat.term : area).focus();
+  };
+  composer.append(area, toggle);
+  composer.hidden = chat.id !== activeId && !paneEls.has(chat.id);
+  (paneFoot(chat.id) ?? $('editor-slot')).append(composer);
+  Object.assign(chat, { live, liveLog: log, composer, liveArea: area, liveToggle: toggle, liveSeen: '' });
+  // Keys meant for the chat land in the field while the log covers the terminal.
+  if (!chat.liveFocus) {
+    chat.liveFocus = true;
+    chat.term.textarea?.addEventListener('focus', () => {
+      if (chat.live && !chat.live.hidden) chat.liveArea.focus();
+    });
+  }
+}
+
+function dropLive(chat) {
+  chat.live?.remove();
+  chat.composer?.remove();
+  chat.live = chat.composer = chat.liveArea = null;
+}
+
+async function drawLive(chat) {
+  if (!liveCompact() || chat.liveFailed) {
+    dropLive(chat);
+    return;
+  }
+  if (!chat.live) makeLive(chat);
+  chat.live.style.setProperty('--term-fs', `${chat.term.options.fontSize}px`);
+  const peek = Boolean(chat.livePeek) || chat.status === 'waiting';
+  chat.live.hidden = peek;
+  chat.liveToggle.setAttribute('aria-pressed', String(peek));
+  if (peek && document.activeElement === chat.liveArea) chat.term.focus();
+  if (peek) return;
+  const ask = (chat.liveAsk ?? 0) + 1;
+  chat.liveAsk = ask;
+  let session;
+  try {
+    session = await deck.sessionTranscript(chat.id);
+  } catch (error) {
+    if (ask !== chat.liveAsk || !chat.live) return;
+    // A chat with nothing sent yet is not indexed: its log waits for the first message.
+    if (!chat.liveLoaded) {
+      if (!chat.liveLog.firstChild) chat.liveLog.append(node('p', 'live__empty', t('live.empty')));
+      return;
+    }
+    deck.debugLog('live', `${chat.id}: could not load: ${error}`);
+    chat.liveFailed = true;
+    dropLive(chat);
+    if (chat.id === activeId) chat.term.focus();
+    showUndo(t('live.failed'), null, true);
+    return;
+  }
+  if (ask !== chat.liveAsk || !chat.live) return;
+  chat.liveLoaded = true;
+  const { messages } = session;
+  const seen = `${messages.length}:${messages.at(-1)?.text?.length ?? 0}:${chat.status}`;
+  if (seen === chat.liveSeen) return;
+  chat.liveSeen = seen;
+  const box = chat.live;
+  const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 48;
+  const rows = liveRows(chat, messages);
+  chat.liveLog.replaceChildren(...(rows.length ? rows : [node('p', 'live__empty', t('live.empty'))]));
+  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+
+// The field's text goes in as a paste, so a bracketed paste keeps its lines, then Enter sends it.
+function sendLive(chat) {
+  const text = chat.liveArea.value.trim();
+  if (!text) return;
+  chat.term.paste(text);
+  deck.input(chat.id, '\r');
+  chat.liveArea.value = '';
+  setTimeout(() => drawLive(chat), 1000);
+}
+
+// frugale: rereads the whole transcript on every tick; a tail read would scale better for very long sessions.
+setInterval(() => {
+  for (const chat of chats.values()) if (chat.live && chat.status === 'working' && !chat.root.hidden) drawLive(chat);
+}, 2500);
+
 // Same-tab handoff, first beat: a sweep crosses the finished chat while an inline status says it is being saved to history.
 async function convertToHistory(chat) {
   if (chat.handoff) chat.handoff.converting = true;
@@ -5789,7 +5939,7 @@ function makeDock(chat) {
     holdOutput(chat);
     deck.input(chat.id, '\x07');
   });
-  const send = dockButton('send', t('prompt.send.tip'), () => deck.input(chat.id, '\r'), 'btn btn--accent send');
+  const send = dockButton('send', t('prompt.send.tip'), () => (chat.liveArea?.value.trim() ? sendLive(chat) : deck.input(chat.id, '\r')), 'btn btn--accent send');
   send.append(node('span', 'dk-lbl', t('prompt.send.label')));
   edit.dataset.kbd = 'Ctrl+G';
   send.dataset.kbd = 'Enter';
@@ -7087,6 +7237,7 @@ async function openChat({ id, cwd, name, resume, group, space, handoff, chain, l
   term.attachCustomKeyEventHandler((event) => handleTerminalKey(chat, event));
   term.registerLinkProvider(linkProvider(chat));
   makeDock(chat);
+  drawLive(chat);
 
   const size = { id, cols: term.cols, rows: term.rows };
   chat.bypassOn = chatBypass(chat, handoff);
@@ -7769,6 +7920,7 @@ async function closeChat(id, force = false) {
   chat.dock?.remove();
   chat.dockSend?.remove();
   chat.editPanel?.remove();
+  chat.composer?.remove();
   if (![...chats.values()].some((other) => other !== chat && other.tab === chat.tab)) fadeOut(chat.tab); // A handoff in progress shares its tab.
   chats.delete(id);
   sendAttention();
@@ -7849,6 +8001,7 @@ function setStatus(chat, status) {
     noticeChat(chat, status);
   }
   drawStatus(chat);
+  if (chat.live) drawLive(chat);
 }
 
 function infoTitleTip(chat) {
@@ -7888,6 +8041,7 @@ deck.onTurnEnd((id) => {
   savePendingHandoff(id, null);
   chat.turnEnded = true;
   if (!chat.busy && chat.status === 'waiting') setStatus(chat, seen(chat) ? null : 'replied');
+  if (chat.live) drawLive(chat);
 });
 
 window.addEventListener('focus', () => {
@@ -8154,6 +8308,12 @@ new ResizeObserver(() => {
     if (chat) syncSize(chat);
   });
 }).observe(stage);
+// The prompt editor and the live field sit above the dock: the terminal gives up their height instead of sliding under the stage title.
+new ResizeObserver(() => {
+  stage.style.setProperty('--slot-h', `${$('editor-slot').offsetHeight}px`);
+  const chat = chats.get(activeId);
+  if (chat) syncSize(chat);
+}).observe($('editor-slot'));
 
 const shortDate = new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short' });
 const openGroups = new Set();
@@ -8308,12 +8468,6 @@ function selectIconTab(tab) {
     option.setAttribute('aria-selected', String(selected));
     option.tabIndex = selected ? 0 : -1;
     $(option.getAttribute('aria-controls')).hidden = !selected;
-// The prompt editor and the live field sit above the dock: the terminal gives up their height instead of sliding under the stage title.
-new ResizeObserver(() => {
-  stage.style.setProperty('--slot-h', `${$('editor-slot').offsetHeight}px`);
-  const chat = chats.get(activeId);
-  if (chat) syncSize(chat);
-}).observe($('editor-slot'));
   }
   placeIconPicker();
 }
@@ -13358,6 +13512,8 @@ async function openSettings(section = localStorage.getItem('settingsSection')) {
   checkSeg($('settings-handoff-mode'), handoffMode());
   syncHandoffModeHint();
   checkSeg($('settings-handoff-history'), handoffHistory());
+  $('settings-live-row').hidden = handoffHistory() !== 'compact';
+  $('settings-live').checked = localStorage.getItem('liveCompact') === 'true';
   checkSeg($('settings-group-click'), groupClickOpens());
   checkSeg($('settings-details-level'), detailsLevel());
   $('settings-default-model').value = defaultModel();
@@ -13824,7 +13980,23 @@ $('settings-task-display').onchange = (event) => {
   drawTaskSamples();
   drawSubagents(infoTasks, infoCommands);
 };
-$('settings-handoff-history').onchange = (event) => localStorage.setItem('handoffHistory', event.target.value);
+$('settings-handoff-history').onchange = (event) => {
+  localStorage.setItem('handoffHistory', event.target.value);
+  $('settings-live-row').hidden = event.target.value !== 'compact';
+  redrawLive();
+};
+$('settings-live').onchange = (event) => {
+  localStorage.setItem('liveCompact', String(event.target.checked));
+  redrawLive();
+};
+// A change in Settings gives every chat a fresh try, also one whose log failed before.
+function redrawLive() {
+  for (const chat of chats.values()) {
+    chat.liveFailed = false;
+    chat.liveSeen = '';
+    drawLive(chat);
+  }
+}
 $('settings-group-click').onchange = (event) => localStorage.setItem('groupClickOpens', event.target.value);
 $('info-panel').dataset.detail = detailsLevel();
 $('settings-details-level').onchange = (event) => {

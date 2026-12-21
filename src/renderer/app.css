@@ -1531,6 +1531,25 @@ body { transition: opacity var(--dur-short) var(--ease-out); }
 .earlier__snap { min-width: 0; }
 .earlier__snap > pre { margin: 0; padding: var(--space-sm) var(--space-md); border-radius: var(--radius-card); background: var(--color-paper-3); box-shadow: var(--shadow-inset); color: var(--color-ink-2); font: var(--text-xs) / 1.5 var(--font-outlier); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .editor__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); color: var(--color-muted); font-size: var(--text-xs); }
+/* experimental live terminal: the compact log over Claude Code's screen, and its own message field */
+.live { position: absolute; inset: 0; z-index: var(--z-dropdown); overflow-x: hidden; overflow-y: auto; padding: var(--space-sm) var(--space-md); background: var(--color-paper-3); scrollbar-width: thin; user-select: text; }
+.live__empty { margin: 0; padding: var(--space-2xs) 0; color: var(--color-muted); font-size: var(--term-fs); }
+.composer { display: flex; align-items: flex-end; gap: var(--space-xs); padding: var(--space-xs) var(--space-xs) 0; }
+.composer .textarea { flex: 1; min-height: var(--size-control); max-height: calc(3 * var(--space-xl)); resize: none; field-sizing: content; overflow-wrap: anywhere; }
+
+/* terminal: compact history log with gutters */
+.hlog { margin-inline: calc(var(--space-md) * -1); font: 400 var(--term-fs) / 1.5 var(--font-body); white-space: normal; }
+.hlog > .lrow:first-child { margin-block-start: 0; }
+.lrow { display: grid; grid-template-columns: 4.5rem 2rem minmax(0, 1fr); align-items: stretch; transition: background-color var(--dur-short) var(--ease-out); }
+.lrow:hover { background: var(--color-highlight); }
+.lrow__t { padding: var(--space-2xs) var(--space-xs); color: var(--color-muted); font-variant-numeric: tabular-nums; text-align: end; }
+.lrow__g { display: grid; place-items: start center; padding-block: var(--space-2xs); border-inline: var(--rule-hair) solid var(--color-rule); color: var(--color-muted); }
+.lrow__g .icon { width: var(--icon-sm); height: var(--icon-sm); margin-block-start: var(--space-3xs); }
+.lrow__x { min-width: 0; padding: var(--space-2xs) var(--space-sm); color: var(--color-ink-2); line-height: 1.5; overflow-wrap: anywhere; }
+.lrow__x strong { color: var(--color-ink); font-weight: 500; }
+.lrow--ok .lrow__g { color: var(--color-ok); } .lrow--bad .lrow__g, .lrow--bad .lrow__x strong { color: var(--color-bad); } .lrow--run .lrow__g { color: var(--color-ink-2); }
+.lrow--bad { background: var(--color-bad-soft); }
+.lrow--user .lrow__x { color: var(--color-ink); }
 .editor__files { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; }
 .editor__end { display: flex; align-items: center; gap: var(--space-xs); margin-inline-start: auto; }
 .editor__mic[aria-pressed="true"] { background: var(--color-select); color: var(--color-select-ink); }
