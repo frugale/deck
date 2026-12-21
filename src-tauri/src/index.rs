@@ -1445,7 +1445,7 @@ fn list_index_for(db: &Connection, ids: Option<&HashSet<String>>) -> Result<Valu
     }
     let listed: HashMap<_, _> = sessions.iter().map(|s| (s["id"].as_str().unwrap().to_owned(), s)).collect();
     let brief = |s: &Value| json!({"id": s["id"], "title": s["title"], "cwd": s["cwd"], "lastAt": s["lastAt"]});
-    // Rules settle most of the joins that have several possible origins; what is left is a tie for Claude or the person.
+    // Rules settle most of the joins that have several possible origins; ties remain unresolved.
     let settle = |info: &Value, kept: &[String]| -> Option<String> {
         let rows: Vec<&Value> = std::iter::once(info).chain(kept.iter().map(|id| listed[id])).collect();
         let accounts: Vec<Option<String>> = rows.iter().map(|s| s["file"].as_str().and_then(config_dir)).collect();
@@ -1556,30 +1556,6 @@ pub fn save_organization(db: &Connection, id: &str, input: &Value) -> Result<boo
     Ok(true)
 }
 
-pub fn save_automatic(db: &Connection, rows: &Value) -> Result<()> {
-    let tx = db.unchecked_transaction()?;
-    {
-        let mut save = tx.prepare(r#"INSERT INTO session_auto (session_id, topic, title) VALUES (?, ?, ?)
-    ON CONFLICT (session_id) DO UPDATE SET topic = excluded.topic, title = COALESCE(excluded.title, title)"#)?;
-        for row in rows.as_array().ok_or_else(|| crate::i18n::t("error.automatic-rows-not-array", &[]))? {
-            let values = ["id", "topic", "title"].map(|key| match row.get(key) {
-                Some(Value::Null) => Ok(rusqlite::types::Value::Null),
-                Some(Value::String(s)) => Ok(rusqlite::types::Value::Text(s.clone())),
-                Some(Value::Number(n)) => Ok(rusqlite::types::Value::Real(n.as_f64().unwrap())),
-                _ => Err(crate::i18n::t("error.unsupported-sqlite-parameter", &[])),
-            }).into_iter().collect::<std::result::Result<Vec<_>, _>>()?;
-            save.execute(rusqlite::params_from_iter(values))?;
-        }
-    }
-    tx.commit()?;
-    Ok(())
-}
-
-pub fn clear_auto_titles(db: &Connection) -> Result<()> {
-    db.execute_batch("UPDATE session_auto SET title = NULL")?;
-    Ok(())
-}
-
 pub struct LastLink { id: String, previous: Option<Value> }
 
 fn reaches(db: &Connection, id: &str, from: Option<&str>) -> Result<bool> {
@@ -1594,14 +1570,14 @@ fn reaches(db: &Connection, id: &str, from: Option<&str>) -> Result<bool> {
     Ok(false)
 }
 
-pub fn save_link(db: &Connection, id: &str, parent: Option<&str>, origin: &str, last_link: &mut Option<LastLink>) -> Result<bool> {
+pub fn save_link(db: &Connection, id: &str, parent: Option<&str>, last_link: &mut Option<LastLink>) -> Result<bool> {
     if let Some(parent) = parent {
         if parent == id || db.query_row("SELECT 1 FROM sessions WHERE id = ?", [parent], |_| Ok(())).optional()?.is_none() { return Ok(false); }
     }
     if db.query_row("SELECT 1 FROM sessions WHERE id = ?", [id], |_| Ok(())).optional()?.is_none() || reaches(db, id, parent)? { return Ok(false); }
     let previous = all(db, "SELECT parent_id, origin FROM session_links WHERE session_id = ?", [id])?.pop();
-    db.execute("INSERT OR REPLACE INTO session_links (session_id, parent_id, origin) VALUES (?, ?, ?)", params![id, parent, origin])?;
-    if origin == "user" { *last_link = Some(LastLink { id: id.to_owned(), previous }); }
+    db.execute("INSERT OR REPLACE INTO session_links (session_id, parent_id, origin) VALUES (?, ?, 'user')", params![id, parent])?;
+    *last_link = Some(LastLink { id: id.to_owned(), previous });
     Ok(true)
 }
 
@@ -1613,11 +1589,6 @@ pub fn undo_last_link(db: &Connection, last_link: &mut Option<LastLink>) -> Resu
     } else { db.execute("DELETE FROM session_links WHERE session_id = ?", [&last.id])?; }
     *last_link = None;
     Ok(true)
-}
-
-pub fn clear_model_links(db: &Connection) -> Result<()> {
-    db.execute("DELETE FROM session_links WHERE origin = 'model'", [])?;
-    Ok(())
 }
 
 fn is_uuid(id: &str) -> bool {
@@ -2099,35 +2070,6 @@ pub fn save_workspace(db: &Connection, group: Option<&str>, workspace: Option<&s
     set_group_workspace_tree(&tx, &name, Some((workspace, "user")))?;
     tx.commit()?;
     Ok(true)
-}
-
-pub fn save_model_workspaces(db: &Connection, rows: &Value) -> Result<()> {
-    let tx = db.unchecked_transaction()?;
-    {
-        let mut save = tx.prepare(r#"INSERT INTO group_workspace (name, workspace, origin)
-    SELECT ?1, ?2, 'model' WHERE NOT EXISTS(SELECT 1 FROM group_parent WHERE name = ?1)
-    ON CONFLICT(name) DO UPDATE SET workspace = excluded.workspace WHERE origin = 'model'
-    RETURNING name"#)?;
-        for row in rows.as_array().ok_or_else(|| crate::i18n::t("error.workspace-rows-not-array", &[]))? {
-            let (Some(group), Some(workspace)) = (row["group"].as_str(), row["workspace"].as_str()) else { continue };
-            let (group, workspace) = (trim(group), trim(workspace));
-            if group.is_empty() || group.encode_utf16().count() > 500 || workspace.is_empty() || workspace.encode_utf16().count() > 40 { continue; }
-            if let Some(name) = save.query_row(params![group, workspace], |row| row.get::<_, String>(0)).optional()? {
-                set_group_workspace_tree(&tx, &name, Some((workspace, "model")))?;
-            }
-        }
-    }
-    tx.commit()?;
-    Ok(())
-}
-
-pub fn clear_model_workspaces(db: &Connection) -> Result<()> {
-    db.execute("WITH RECURSIVE cleared(name) AS (
-        SELECT w.name FROM group_workspace w WHERE w.origin = 'model'
-        AND NOT EXISTS(SELECT 1 FROM group_parent g WHERE g.name = w.name)
-        UNION SELECT g.name FROM group_parent g JOIN cleared c ON g.parent = c.name COLLATE NOCASE
-    ) DELETE FROM group_workspace WHERE name IN (SELECT name FROM cleared)", [])?;
-    Ok(())
 }
 
 fn convert_project(db: &Connection, kind: &str, name: &str, parent: Option<&str>) -> Result<()> {
@@ -2982,28 +2924,13 @@ pub fn sessions_set_archived(app: AppHandle, index: State<Index>, ids: Value, ar
 }
 
 #[tauri::command]
-pub fn workspaces_clear(index: State<Index>) {
-    index.run(|db, _| clear_model_workspaces(db).map(|()| true));
-}
-
-#[tauri::command]
 pub fn sessions_link(index: State<Index>, id: String, parent_id: Option<String>) {
-    index.run(move |db, last_link| save_link(db, &id, parent_id.as_deref(), "user", last_link));
+    index.run(move |db, last_link| save_link(db, &id, parent_id.as_deref(), last_link));
 }
 
 #[tauri::command]
 pub fn sessions_undo_link(index: State<Index>) {
     index.run(|db, last_link| undo_last_link(db, last_link).map(|_| true));
-}
-
-#[tauri::command]
-pub fn joins_clear(index: State<Index>) {
-    index.run(|db, _| clear_model_links(db).map(|()| true));
-}
-
-#[tauri::command]
-pub fn topics_restore_titles(index: State<Index>) {
-    index.run(|db, _| clear_auto_titles(db).map(|()| true));
 }
 
 #[cfg(test)]
@@ -3398,7 +3325,7 @@ mod tests {
         assert_eq!(f.row(1)["first_prompt"], "first nai\u{308}ve prompt");
         assert_eq!(f.row(1)["last_at"], "2026-01-02T00:00:00Z");
         assert_eq!(f.session(1)["userGroup"], "Manual");
-        save_automatic(&f.db, &json!([{"id": id(1), "topic": "Automatic", "title": null}])).unwrap();
+        f.db.execute("INSERT INTO session_auto (session_id, topic) VALUES (?, 'Automatic')", [id(1)]).unwrap();
         assert_eq!(f.session(1)["topic"], "Manual");
         assert!(save_group(&f.db, &id(1), None).unwrap());
         assert_eq!(f.session(1)["userGroup"], Value::Null);
@@ -3515,24 +3442,18 @@ mod tests {
         assert_eq!(s["tags"].as_array().unwrap().len(), 2);
     }
 
-    // indexer.check.js:132-152: 10 assertions ported.
     #[test]
     fn organizer_titles_preserve_topic_and_user_priority() {
         let f = Fixture::new();
         f.write(8, &f.user("original", "2026-03-07T00:00:00Z"));
         f.sync(8);
         assert_eq!(f.session(8)["topic"], Value::Null);
-        save_automatic(&f.db, &json!([{"id": id(8), "topic": "Deck", "title": "Better title"}])).unwrap();
-        assert_eq!(f.session(8)["topic"], "Deck");
-        assert_eq!(f.session(8)["title"], "Better title");
-        save_automatic(&f.db, &json!([{"id": id(8), "topic": "Other", "title": null}])).unwrap();
+        f.db.execute("INSERT INTO session_auto (session_id, topic) VALUES (?, 'Other')", [id(8)]).unwrap();
         assert_eq!(f.session(8)["topic"], "Other");
-        assert_eq!(f.session(8)["title"], "Better title");
-        clear_auto_titles(&f.db).unwrap();
         assert_eq!(f.session(8)["title"], "original");
         assert_eq!(f.session(8)["autoTitle"], Value::Null);
-        assert_eq!(f.session(8)["topic"], "Other");
-        save_automatic(&f.db, &json!([{"id": id(8), "topic": "Other", "title": "Better title"}])).unwrap();
+        f.db.execute("UPDATE session_auto SET title = 'Better title' WHERE session_id = ?", [id(8)]).unwrap();
+        assert_eq!(f.session(8)["title"], "Better title");
         f.append(8, &line(json!({"type": "custom-title", "customTitle": "mine"})));
         f.sync(8);
         assert_eq!(f.session(8)["title"], "mine");
@@ -3642,7 +3563,7 @@ mod tests {
         let partial = list_index_for(&f.db, Some(&HashSet::from([id(4)]))).unwrap();
         assert_eq!(partial["sessions"], sessions_matching(&full, &HashSet::from([id(1), id(2), id(4)])));
         assert_eq!(partial["ambiguous"], full["ambiguous"]);
-        save_link(&f.db, &id(2), Some(&id(1)), "user", &mut None).unwrap();
+        save_link(&f.db, &id(2), Some(&id(1)), &mut None).unwrap();
         assert_eq!(session_parent(&f.db, &id(2)).unwrap(), Some(id(1)));
     }
 
@@ -3671,7 +3592,7 @@ mod tests {
         f.write(3, &f.user(&prompt, "2026-11-05T00:03:00Z"));
         f.scan();
         assert_eq!(session_parent(&f.db, &id(2)).unwrap(), Some(id(1)));
-        save_link(&f.db, &id(3), None, "user", &mut None).unwrap();
+        save_link(&f.db, &id(3), None, &mut None).unwrap();
         // A version 4 index stored no quote for these prompts.
         f.db.execute_batch("UPDATE sessions SET handoff_quote = NULL; PRAGMA user_version = 4").unwrap();
         f.db = open_index(f.dir.0.join("nested/deck.db").to_str().unwrap()).unwrap();
@@ -3690,7 +3611,7 @@ mod tests {
         let f = Fixture::new();
         f.joined();
         let mut last = None;
-        assert!(save_link(&f.db, &id(11), Some(&id(10)), "user", &mut last).unwrap());
+        assert!(save_link(&f.db, &id(11), Some(&id(10)), &mut last).unwrap());
         assert_eq!(f.session(11)["parentId"], id(10));
         assert!(undo_last_link(&f.db, &mut last).unwrap());
         assert_eq!(f.session(11)["parentId"], id(9));
@@ -3702,7 +3623,7 @@ mod tests {
         let f = Fixture::new();
         f.joined();
         let mut last = None;
-        assert!(save_link(&f.db, &id(11), None, "user", &mut last).unwrap());
+        assert!(save_link(&f.db, &id(11), None, &mut last).unwrap());
         assert_eq!(f.session(11)["parentId"], Value::Null);
         assert!(undo_last_link(&f.db, &mut last).unwrap());
         assert_eq!(f.session(11)["parentId"], id(9));
@@ -3714,8 +3635,8 @@ mod tests {
         let f = Fixture::new();
         f.joined();
         let mut last = None;
-        assert!(!save_link(&f.db, &id(9), Some(&id(11)), "user", &mut last).unwrap());
-        assert!(!save_link(&f.db, &id(9), Some(&id(9)), "user", &mut last).unwrap());
+        assert!(!save_link(&f.db, &id(9), Some(&id(11)), &mut last).unwrap());
+        assert!(!save_link(&f.db, &id(9), Some(&id(9)), &mut last).unwrap());
         assert_eq!(all(&f.db, "SELECT COUNT(*) AS n FROM session_links WHERE session_id = ?", [id(9)]).unwrap()[0]["n"], 0);
         assert_eq!(f.session(11)["parentId"], id(9));
     }
@@ -3728,7 +3649,7 @@ mod tests {
         let mut last = None;
         f.write(12, &f.user("late chat", "2026-04-06T00:00:00Z"));
         f.sync(12);
-        assert!(save_link(&f.db, &id(12), Some(&id(11)), "user", &mut last).unwrap());
+        assert!(save_link(&f.db, &id(12), Some(&id(11)), &mut last).unwrap());
         f.write(12, &f.user("late again", "2026-04-07T00:00:00Z"));
         f.sync(12);
         let kept = all(&f.db, "SELECT parent_id, origin FROM session_links WHERE session_id = ?", [id(12)]).unwrap();
@@ -3787,16 +3708,10 @@ mod tests {
         assert!(!save_workspace(&f.db, None, Some("Deck")).unwrap());
         assert!(!save_workspace(&f.db, Some("Deck"), None).unwrap());
         assert!(save_workspace(&f.db, Some(" Support "), Some(" Mine ")).unwrap());
-        save_model_workspaces(&f.db, &json!([{"group": "support", "workspace": "Wrong"}, {"group": "Plan", "workspace": "Deck"}])).unwrap();
+        f.db.execute("INSERT INTO group_workspace (name, workspace, origin) VALUES ('Plan', 'Deck', 'model')", []).unwrap();
         assert_eq!(f.index()["workspaces"], json!({"Support": "Mine", "Plan": "Deck"}));
         assert_eq!(f.index()["modelWorkspaces"], 1);
-        save_model_workspaces(&f.db, &json!([{"group": "PLAN", "workspace": "Updated"}])).unwrap();
-        assert_eq!(f.index()["workspaces"]["Plan"], "Updated");
         assert!(save_workspace(&f.db, Some("plan"), Some("User")).unwrap());
-        save_model_workspaces(&f.db, &json!([{"group": "Plan", "workspace": "Wrong"}])).unwrap();
-        assert_eq!(f.index()["workspaces"]["plan"], "User");
-        save_model_workspaces(&f.db, &json!([{"group": "Other", "workspace": "Model"}])).unwrap();
-        clear_model_workspaces(&f.db).unwrap();
         assert_eq!(f.index()["workspaces"], json!({"Support": "Mine", "plan": "User"}));
         assert_eq!(f.index()["modelWorkspaces"], 0);
         assert!(save_workspace(&f.db, Some("SUPPORT"), Some("  ")).unwrap());
@@ -3852,7 +3767,7 @@ mod tests {
         assert_eq!(f.session("a")["topic"], Value::Null);
         assert_eq!(f.session("a")["userGroup"], Value::Null);
         assert_eq!(f.session("a")["noGroup"], true);
-        save_automatic(&f.db, &json!([{"id": id("a"), "topic": "AutoTopic", "title": null}])).unwrap();
+        f.db.execute("INSERT INTO session_auto (session_id, topic) VALUES (?, 'AutoTopic')", [id("a")]).unwrap();
         assert_eq!(f.session("a")["topic"], Value::Null);
         assert_eq!(f.session("a")["userGroup"], Value::Null);
         assert!(all(&f.db, "SELECT 1 FROM group_workspace WHERE name = ?", ["Shared"]).unwrap().is_empty());
@@ -3921,10 +3836,9 @@ mod tests {
         assert_eq!(f.index()["workspaces"], json!({"Root": "Moved"}));
         assert_eq!(f.index()["groupParents"], json!({"Grandchild": "Child"}));
 
-        save_model_workspaces(&f.db, &json!([{"group": "Child", "workspace": "Model"}, {"group": "Grandchild", "workspace": "Ignored"}])).unwrap();
+        f.db.execute("INSERT INTO group_workspace (name, workspace, origin)
+            VALUES ('Child', 'Model', 'model'), ('Grandchild', 'Model', 'model')", []).unwrap();
         assert_eq!(f.index()["workspaces"], json!({"Root": "Moved", "Child": "Model", "Grandchild": "Model"}));
-        clear_model_workspaces(&f.db).unwrap();
-        assert_eq!(f.index()["workspaces"], json!({"Root": "Moved"}));
     }
 
     #[test]
@@ -4507,7 +4421,7 @@ mod tests {
         assert_eq!(f.session(10)["parentId"], id(9));
         assert_eq!(f.index()["ambiguous"], json!([]));
         let mut last = None;
-        save_link(&f.db, &id(10), None, "user", &mut last).unwrap();
+        save_link(&f.db, &id(10), None, &mut last).unwrap();
         assert_eq!(f.session(10)["parentId"], Value::Null);
         assert_eq!(folder_key(&f.dir.0.join("projects/../")), folder_key(&f.dir.0));
         assert_eq!(folder_key(&std::env::temp_dir().join(".")), folder_key(&std::env::temp_dir()));
@@ -4528,10 +4442,6 @@ mod tests {
         assert!(f.db.is_autocommit());
         f.db.execute_batch("DROP TRIGGER fail_rename; CREATE TEMP TRIGGER fail_place BEFORE INSERT ON session_org BEGIN SELECT RAISE(ABORT, 'place blocked'); END").unwrap();
         assert!(delete_group(&f.db, &json!([id(1)]), "Group").unwrap_err().to_string().contains("place blocked"));
-        assert_eq!(f.index(), before);
-        assert!(f.db.is_autocommit());
-        f.db.execute_batch("DROP TRIGGER fail_place").unwrap();
-        assert!(save_automatic(&f.db, &json!([{"id": id(1), "topic": "would change", "title": null}, {"id": true, "topic": "bad", "title": null}])).is_err());
         assert_eq!(f.index(), before);
         assert!(f.db.is_autocommit());
         assert!(sync_file(&f.db, &f.file("missing"), None).is_err());
@@ -4624,7 +4534,7 @@ mod tests {
         save_workspace(&f.db, Some("Manual"), Some("Work")).unwrap();
         save_workspace_parent(&f.db, "Work", "Root").unwrap();
         let mut last = None;
-        save_link(&f.db, &id(1), None, "user", &mut last).unwrap();
+        save_link(&f.db, &id(1), None, &mut last).unwrap();
         f.db.execute_batch("DROP TABLE sessions; CREATE TABLE sessions (id TEXT PRIMARY KEY); INSERT INTO sessions VALUES ('legacy'); PRAGMA user_version = 0").unwrap();
         let file = f.dir.0.join("nested/deck.db");
         f.db.close().unwrap();
@@ -4648,9 +4558,9 @@ mod tests {
         other.joined();
         let (mut last, mut other_last) = (None, None);
         assert!(!undo_last_link(&f.db, &mut last).unwrap());
-        save_link(&f.db, &id(11), None, "model", &mut last).unwrap();
-        save_link(&f.db, &id(11), Some(&id(10)), "user", &mut last).unwrap();
-        save_link(&other.db, &id(10), None, "user", &mut other_last).unwrap();
+        f.db.execute("INSERT INTO session_links (session_id, parent_id, origin) VALUES (?, NULL, 'model')", [id(11)]).unwrap();
+        save_link(&f.db, &id(11), Some(&id(10)), &mut last).unwrap();
+        save_link(&other.db, &id(10), None, &mut other_last).unwrap();
         assert!(undo_last_link(&f.db, &mut last).unwrap());
         assert_eq!(f.session(11)["parentId"], Value::Null);
         assert_eq!(f.index()["modelJoins"], 1);
@@ -4658,9 +4568,6 @@ mod tests {
         assert!(!undo_last_link(&f.db, &mut last).unwrap());
         assert!(undo_last_link(&other.db, &mut other_last).unwrap());
         assert_eq!(other.session(10)["parentId"], id(9));
-        clear_model_links(&f.db).unwrap();
-        assert_eq!(f.session(11)["parentId"], id(9));
-        assert_eq!(f.index()["modelJoins"], 0);
     }
     #[test]
     fn sidebar_keeps_newest_organized_live_and_whole_chats() {

@@ -212,37 +212,9 @@ pub fn perf_rules(profile: &Value) -> Value {
     json!({ "mode": if budget == preset { mode } else { "custom" }, "custom": budget, "reason": reason })
 }
 
-// ---- Chat titles, topics, workspaces, joins and search filters by rules, for the history organizer and search. ----
-
-// Folders that name no project, in lowercase.
-const GENERIC_FOLDERS: &[&str] = &["home", "downloads", "desktop", "documents", "system32", "scratch", "temp", "tmp", "users", "user", "root", "scripts", "test", "tests", "playground"];
-// Folders that hold many projects, so sharing one says nothing about a workspace.
-const CONTAINER_FOLDERS: &[&str] = &["projects", "project", "repos", "repo", "src", "dev", "code", "work", "github", "git", "source", "workspace", "workspaces", "programming", "coding", "documents", "desktop", "downloads", "users", "home", "www", "sites"];
-// Words that open or pad a title without saying what it is about.
-const TITLE_STOP: &[&str] = &[
-    "fix", "add", "update", "create", "implement", "change", "remove", "issue", "error", "bug", "test", "build", "check", "run", "set", "show",
-    "write", "read", "review", "improve", "refactor", "session", "chat", "question", "feature", "why", "what", "when", "where", "there", "here",
-    "then", "than", "just", "like", "now", "out", "up", "about", "other", "more", "one", "two", "app", "file", "bit",
-];
+// ---- Chat titles, join suggestions, and search filters by rules. ----
 
 fn collapse(text: &str) -> String { text.split_whitespace().collect::<Vec<_>>().join(" ") }
-
-fn capitalize(word: &str) -> String {
-    let mut chars = word.chars();
-    chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
-}
-
-fn norm(text: &str) -> String { text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() }
-
-// "frugal-deck" reads "Frugal Deck"; a name with its own capitals stays as it is.
-fn pretty(key: &str) -> String {
-    key.split(|c: char| matches!(c, '-' | '_' | '.' | ' ')).filter(|word| !word.is_empty()).map(capitalize).collect::<Vec<_>>().join(" ")
-}
-
-pub fn generic_folder(name: &str, home: &str) -> bool {
-    let lower = name.trim().to_lowercase();
-    lower.is_empty() || lower.ends_with(':') || GENERIC_FOLDERS.contains(&lower.as_str()) || (!home.is_empty() && lower == home.to_lowercase())
-}
 
 pub fn path_parts(path: &str) -> Vec<&str> { path.split(|c| c == '/' || c == '\\').filter(|part| !part.is_empty()).collect() }
 
@@ -354,112 +326,12 @@ pub fn summary_title(summary: &str) -> Option<String> {
     (!title.is_empty()).then_some(title)
 }
 
-// Repo owner and name from a git config's first remote (origin first): https, ssh and scp forms.
-pub fn remote_slug(config: &str) -> Option<(String, String)> {
-    let mut urls: Vec<(bool, &str)> = Vec::new();
-    let mut origin = false;
-    for line in config.lines().map(str::trim) {
-        if line.starts_with('[') { origin = line.starts_with("[remote \"origin\""); }
-        else if let Some(url) = line.strip_prefix("url").map(str::trim_start).and_then(|rest| rest.strip_prefix('=')) { urls.push((origin, url.trim())); }
-    }
-    let (_, url) = urls.iter().find(|(origin, _)| *origin).or_else(|| urls.first())?;
-    let path = url.rsplit_once("://").map_or(*url, |(_, rest)| rest.split_once('/').map_or("", |(_, path)| path));
-    let path = if url.contains("://") { path } else { url.split_once(':').map_or("", |(_, path)| path) };
-    let mut parts = path.trim_end_matches('/').trim_end_matches(".git").rsplit('/').filter(|part| !part.is_empty());
-    let repo = parts.next()?;
-    let owner = parts.next()?;
-    Some((owner.to_owned(), repo.to_owned()))
-}
-
-pub struct Topiced { pub title: String, pub project: Option<String> }
-
-// One topic per session. A session in a project (its repo's name, or its folder's) takes the project's name; the rest group by the
-// title words they share: terms in at least two titles, strongest first by count times rarity (TF-IDF), each taking the sessions
-// it covers that no stronger term took. Names the person already uses keep their spelling.
-pub fn topics(items: &[Topiced], known: &[String]) -> Vec<Option<String>> {
-    let mut spelled: Vec<(String, String)> = known.iter().map(|name| (norm(name), name.clone())).collect();
-    let mut label = |name: String| -> String {
-        let key = norm(&name);
-        match spelled.iter().find(|(existing, _)| *existing == key) {
-            Some((_, spelled)) => spelled.clone(),
-            None => { spelled.push((key, name.clone())); name }
-        }
-    };
-    let mut topics: Vec<Option<String>> = items.iter().map(|item| item.project.as_deref().map(|project| label(pretty(project)))).collect();
-    let loose: Vec<usize> = (0..items.len()).filter(|&at| topics[at].is_none()).collect();
-    let docs: Vec<BTreeSet<String>> = loose.iter().map(|&at| terms(&items[at].title).into_iter().filter(|term| !TITLE_STOP.contains(&term.as_str())).collect()).collect();
-    let mut frequency: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    for doc in &docs { for term in doc { *frequency.entry(term).or_default() += 1; } }
-    let n = docs.len() as f64;
-    let mut ranked: Vec<(&str, f64)> = frequency.into_iter().filter(|&(_, count)| count >= 2).map(|(term, count)| (term, count as f64 * ((n + 1.0) / count as f64).ln())).collect();
-    ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(b.0)));
-    for (term, _) in ranked {
-        let members: Vec<usize> = (0..loose.len()).filter(|&at| topics[loose[at]].is_none() && docs[at].contains(term)).collect();
-        if members.len() < 2 { continue; }
-        let name = label(capitalize(term));
-        for at in members { topics[loose[at]] = Some(name.clone()); }
-    }
-    topics
-}
-
-pub struct GroupPlace { pub name: String, pub folders: Vec<String>, pub owners: Vec<String> }
-
-fn most_common(values: impl Iterator<Item = (String, String)>) -> Option<(String, String)> {
-    let mut counts: Vec<((String, String), usize)> = Vec::new();
-    for value in values {
-        match counts.iter_mut().find(|(known, _)| known.0 == value.0) { Some((_, count)) => *count += 1, None => counts.push((value, 1)) }
-    }
-    counts.into_iter().reduce(|best, next| if next.1 > best.1 { next } else { best }).map(|(value, _)| value)
-}
-
-// The folder that holds a project, as (key, name), unless it only holds projects in general or is a home folder.
-fn parent_folder(path: &str) -> Option<(String, String)> {
-    let parts = path_parts(path);
-    let parent = parts.get(..parts.len().checked_sub(1)?)?;
-    let name = *parent.last()?;
-    let lower = name.to_lowercase();
-    if name.ends_with(':') || CONTAINER_FOLDERS.contains(&lower.as_str()) || GENERIC_FOLDERS.contains(&lower.as_str())
-        || (parent.len() >= 2 && matches!(parent[parent.len() - 2].to_lowercase().as_str(), "users" | "home")) { return None; }
-    Some((parent.join("/").to_lowercase(), name.to_owned()))
-}
-
-fn name_word(name: &str) -> Option<(String, String)> {
-    let word = name.split(|c: char| !c.is_alphanumeric()).find(|word| !word.is_empty())?;
-    let lower = word.to_lowercase();
-    (lower.chars().count() >= 3 && !STOP.contains(&lower.as_str()) && !TITLE_STOP.contains(&lower.as_str())).then(|| (lower, capitalize(word)))
-}
-
-// Groups into workspaces, by the folder that holds their projects, then the git owner of their repos, then the first word of
-// their names. A workspace holds at least two groups, and a value shared by more than half of five or more groups is left out.
-pub fn workspaces(groups: &[GroupPlace]) -> Vec<(String, String)> {
-    let mut found: Vec<Option<String>> = vec![None; groups.len()];
-    let signals: [Box<dyn Fn(&GroupPlace) -> Option<(String, String)>>; 3] = [
-        Box::new(|group| most_common(group.folders.iter().filter_map(|folder| parent_folder(folder)))),
-        Box::new(|group| most_common(group.owners.iter().map(|owner| (owner.to_lowercase(), owner.clone())))),
-        Box::new(|group| name_word(&group.name)),
-    ];
-    for signal in &signals {
-        let mut buckets: Vec<(String, String, Vec<usize>)> = Vec::new();
-        for (at, group) in groups.iter().enumerate().filter(|(at, _)| found[*at].is_none()) {
-            let Some((key, name)) = signal(group) else { continue };
-            match buckets.iter_mut().find(|(known, _, _)| *known == key) { Some((_, _, rows)) => rows.push(at), None => buckets.push((key, name, vec![at])) }
-        }
-        for (_, name, rows) in buckets {
-            if rows.len() < 2 || (groups.len() >= 5 && rows.len() * 2 > groups.len()) { continue; }
-            for at in rows { found[at] = Some(name.clone()); }
-        }
-    }
-    groups.iter().zip(found).filter_map(|(group, space)| space.map(|space| (group.name.clone(), pretty_workspace(&space)))).collect()
-}
-
-fn pretty_workspace(name: &str) -> String { if name.contains(' ') || name.chars().any(char::is_uppercase) { name.to_owned() } else { pretty(name) } }
-
 pub struct Joined<'a> { pub cwd: &'a str, pub account: Option<&'a str>, pub started: &'a str, pub ended: &'a str }
 
 fn same_folder(a: &str, b: &str) -> bool { path_parts(a).join("/").eq_ignore_ascii_case(&path_parts(b).join("/")) }
 
 // The origin of a continued session among its possible ones: the candidates that ended before it began, then those in its folder,
-// then those on its account when that is known, then the one that ended last. A tie for last leaves it to the person (or Claude).
+// then those on its account when that is known, then the one that ended last. A tie for last leaves it to the person.
 pub fn pick_join(child: &Joined, candidates: &[Joined]) -> Option<usize> {
     let mut left: Vec<usize> = (0..candidates.len()).filter(|&at| child.started.is_empty() || candidates[at].ended < child.started).collect();
     if left.is_empty() { return None; }
@@ -736,59 +608,6 @@ mod tests {
         assert_eq!(real_prompt(&"é".repeat(100)).unwrap().chars().count(), 60);
         assert_eq!(summary_title("  A   short\nsummary ").as_deref(), Some("A short summary"));
         assert_eq!(summary_title("  "), None);
-    }
-
-    #[test]
-    fn remote_slug_reads_every_url_form() {
-        let config = "[core]\n\tbare = false\n[remote \"upstream\"]\n\turl = https://github.com/other/fork.git\n[remote \"origin\"]\n\turl = git@github.com:CroaBeast/frugal-deck.git\n";
-        assert_eq!(remote_slug(config), Some(("CroaBeast".into(), "frugal-deck".into())));
-        assert_eq!(remote_slug("[remote \"origin\"]\nurl = https://github.com/acme/api\n"), Some(("acme".into(), "api".into())));
-        assert_eq!(remote_slug("[remote \"x\"]\nurl = ssh://git@host.example/team/tool.git/\n"), Some(("team".into(), "tool".into())));
-        assert_eq!(remote_slug("[core]\n\tbare = false\n"), None);
-    }
-
-    fn topiced(title: &str, project: Option<&str>) -> Topiced { Topiced { title: title.into(), project: project.map(str::to_owned) } }
-
-    #[test]
-    fn topics_follow_projects_then_shared_title_words() {
-        let items = [
-            topiced("fix the login", Some("frugal-deck")), topiced("rename tab", Some("Frugal-Deck")), topiced("billing invoice export", None),
-            topiced("invoice pdf layout", None), topiced("invoice email reminders", None), topiced("update gym routine", None),
-            topiced("plan the garden", None), topiced("garden irrigation", None),
-        ];
-        let topics = topics(&items, &["Frugal Deck".to_owned()]);
-        let names: Vec<_> = topics.iter().map(|topic| topic.as_deref()).collect();
-        assert_eq!(names, [Some("Frugal Deck"), Some("Frugal Deck"), Some("Invoice"), Some("Invoice"), Some("Invoice"), None, Some("Garden"), Some("Garden")]);
-        assert!(super::topics(&[], &[]).is_empty());
-    }
-
-    #[test]
-    fn generic_folders_name_no_project() {
-        assert!(generic_folder("Downloads", "") && generic_folder("guts", "Guts") && generic_folder("C:", "") && generic_folder("", ""));
-        assert!(!generic_folder("frugal-deck", "Guts"));
-    }
-
-    fn place(name: &str, folders: &[&str], owners: &[&str]) -> GroupPlace {
-        GroupPlace { name: name.into(), folders: folders.iter().map(|s| s.to_string()).collect(), owners: owners.iter().map(|s| s.to_string()).collect() }
-    }
-
-    #[test]
-    fn workspaces_cluster_by_parent_owner_then_name() {
-        let groups = [
-            place("Api", &["F:\\clients\\acme\\api"], &[]), place("Web", &["F:\\clients\\acme\\web", "F:\\clients\\acme\\web\\src"], &[]),
-            place("Tool", &["F:\\tool"], &["team"]), place("Lib", &["F:\\lib"], &["team"]),
-            place("Billing Api", &["C:\\Users\\Guts\\x"], &[]), place("Billing Web", &["C:\\Users\\Guts\\Documents\\y"], &[]), place("Solo", &["F:\\solo"], &[]),
-        ];
-        let found: std::collections::BTreeMap<_, _> = workspaces(&groups).into_iter().collect();
-        assert_eq!(found["Api"], "Acme");
-        assert_eq!(found["Web"], "Acme");
-        assert_eq!((found["Tool"].as_str(), found["Lib"].as_str()), ("Team", "Team"));
-        assert_eq!((found["Billing Api"].as_str(), found["Billing Web"].as_str()), ("Billing", "Billing"));
-        assert!(!found.contains_key("Solo"));
-        let lone = [place("A", &["F:\\clients\\acme\\a"], &[]), place("B", &["F:\\other\\b"], &[])];
-        assert!(workspaces(&lone).is_empty());
-        let crowd: Vec<_> = (0..6).map(|n| place(&format!("g{n}"), &["F:\\shared\\x"], &[])).collect();
-        assert!(workspaces(&crowd).is_empty());
     }
 
     fn joined<'a>(cwd: &'a str, account: Option<&'a str>, started: &'a str, ended: &'a str) -> Joined<'a> { Joined { cwd, account, started, ended } }
