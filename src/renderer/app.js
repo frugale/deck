@@ -1699,8 +1699,10 @@ function accountRow(account, claude) {
   const head = node('header', 'acct__head');
   head.append(tile, id);
   const always = account.signedIn && (kind === 'claude' || kind === 'codex');
+  // A benched account without a reading would show 0%: its note says why and until when instead.
+  const benched = Boolean(account.exhaustedUntil);
   const lines = node('div', 'acct__lims');
-  lines.append(...accountLimits(account).filter(([, limit]) => always || limit).map(([limitLabel, limit]) => limitLine(limitLabel, limit)));
+  lines.append(...accountLimits(account).filter(([, limit]) => (always && !benched) || limit).map(([limitLabel, limit]) => limitLine(limitLabel, limit)));
   if (keyKind(account.kind) && !invalid) lines.append(spendLine(account));
   // Only a provider that trains on its traffic turns the dot red on a supported account; the note says where to allow it.
   const blocked = supported && tone === 'bad' && !invalid;
@@ -1709,6 +1711,7 @@ function accountRow(account, claude) {
   if (blocked) note(t('account.training-note'));
   if (invalid) note(t('account.key.invalid-note'));
   else if (!account.signedIn && supported) note(signable ? t('account.sign-in-note') : t('account.signed-out'));
+  else if (benched && !blocked) note(delegateState(account));
   else if (!blocked && !lines.childElementCount && !accountsLoading && !accountsError) {
     note(!supported ? t('account.unsupported') : claude ? t(account.signedIn ? 'account.no-reading.signed-in' : 'account.no-reading.signed-out') : delegateState(account));
   }
