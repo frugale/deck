@@ -8952,8 +8952,9 @@ function addMenu(summary, label, items) {
 const spaceFolder = (name) => currentIndex?.sessions.filter((s) => withinSpace(s.space ?? currentIndex.workspaces?.[chatsById.get(s.chatId)?.topic] ?? currentIndex.workspaces?.[s.cwd], name, currentIndex))
   .sort((a, b) => new Date(b.lastAt) - new Date(a.lastAt))[0]?.cwd;
 
-// A folder group is not a Projects item: it can join a workspace and list its servers.
-function folderGroupMenu(key, label) {
+// A folder group is not a Projects item: it can join a workspace, start a chat in its folder, change its look and list its servers.
+// v3 order: Move to workspace, then New chat and the look, then MCP servers.
+function folderGroupMenu(key, label, look = [], folder = key, topic) {
   fetchMcp({ folder: key }, 30_000);
   return [
     { label: t('menu.move-workspace'), icon: 'arrow-right', disabled: !spaceNames.length, sub: () => {
@@ -8961,6 +8962,10 @@ function folderGroupMenu(key, label) {
       return [...spaceNames.map((name) => ({ label: name, icon: 'workspace', checked: name === current, run: () => placeGroup(key, name) })),
         ...(current ? [{ separator: true }, { label: t('organize.workspace.placeholder'), icon: 'x', run: () => placeGroup(key, '') }] : [])];
     } },
+    { separator: true },
+    { label: t('bar.new.label'), icon: 'chat', run: () => startChat(folder, topic) },
+    ...look,
+    { separator: true },
     { label: t('mcp.title'), icon: 'plug', run: () => openMcpDialog({ folder: key }) },
   ];
 }
@@ -9070,7 +9075,7 @@ function groupElement(key, chats, byTopic) {
   const target = { kind: 'group', name: key, label, fallback: 'folder', chats: () => chats };
   const summary = treeSummary(sidebarMark(target, sidebarIcon(target)), label, chats.length);
   summary.dataset.tip = byTopic ? label : key;
-  addMenu(summary, label, () => [...sidebarIconMenu(target, summary), ...folderGroupMenu(key, label)]);
+  addMenu(summary, label, () => folderGroupMenu(key, label, sidebarIconMenu(target, summary), byTopic ? chats[0]?.cwd ?? key : key, byTopic ? key : undefined));
   group.append(summary, chatList(limitedChats(key, chats), 'tree__kids', t('sidebar.empty.group')));
   return group;
 }
