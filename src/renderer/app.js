@@ -16054,15 +16054,10 @@ for (const prefix of ['mcp', 'plugins']) {
 // The chat popover: the MCP servers or plugins on in the open chat. Its switches write the chat's own rules, a diff on top of the rules it inherits
 // that every session of its handoff chain launches with.
 const rulesPop = $('chat-pop');
-const rulesContent = $('chat-content');
-const rulesPicker = $('chat-picker');
-const rulesAdd = $('chat-add');
-const rulesChip = $('scope-chip');
-const rulesBack = $('chat-back');
-const rulesSearch = rulesPicker.querySelector('input');
 const rulesIsOpen = () => rulesPop.matches(':popover-open');
-// What the popover shows: { chat, kind, status: 'loading' | 'error' | 'ready', root, diff, items, inherited, health, saveError }.
-let rulesView = null;
+// The v3 Tools popover: the active chat's MCP servers and plugins. One chain diff covers both kinds:
+// { chat, root, diff, saveError, mcp: { status, items, inherited, health, error }, plugins: { ... } }.
+let rules = null;
 let rulesTrigger = null;
 let rulesVisit = 0;
 // Saves queue on one promise, so quick changes land in order.
@@ -16131,26 +16126,40 @@ function mcpHealth(result) {
 async function loadRules(fresh = false) {
   const visit = ++rulesVisit;
   const chat = chats.get(activeId);
-  const view = rulesView = { chat, kind: rulesTrigger.dataset.chat, status: 'loading' };
+  const state = rules = chat ? { chat, diff: null, saveError: '', mcp: { status: 'loading' }, plugins: { status: 'loading' } } : null;
   drawRules();
+  if (!state) return;
+  const ready = (kind, fields) => {
+    if (visit !== rulesVisit) return;
+    Object.assign(state[kind], { status: 'ready', ...fields });
+    drawRules();
+  };
+  const fail = (kind, error) => {
+    if (visit !== rulesVisit || state[kind].status === 'ready') return;
+    Object.assign(state[kind], { status: 'error', error: String(error?.message ?? error) });
+    drawRules();
+  };
+  const place = chatPlace(chat);
+  let data;
   try {
-    const place = chatPlace(chat);
     await rulesSaving; // A listing reads the rules saved so far.
-    const data = await deck.chatRules({ id: rulesSession(chat), folder: chat.cwd, group: place.group, space: place.space });
-    const ready = (fields) => {
-      if (visit !== rulesVisit) return;
-      Object.assign(view, { status: 'ready', root: data.root, diff: view.diff ?? data.diff, ...fields });
-      drawRules();
-    };
-    if (view.kind === 'plugins') {
-      const list = await deck.pluginsList();
-      const off = new Set(data.pluginsOff);
-      const items = list.plugins.map((plugin) => ({ id: plugin.id, name: plugin.id.split('@')[0], full: plugin.id }));
-      return ready({ items, inherited: new Set(items.map((item) => item.id).filter((id) => !off.has(id))), health: new Map() });
-    }
+    data = await deck.chatRules({ id: rulesSession(chat), folder: chat.cwd, group: place.group, space: place.space });
+  } catch (error) {
+    fail('mcp', error);
+    fail('plugins', error);
+    return;
+  }
+  state.root = data.root;
+  state.diff = data.diff;
+  deck.pluginsList().then((list) => {
+    const off = new Set(data.pluginsOff);
+    const items = list.plugins.map((plugin) => ({ id: plugin.id, name: plugin.id.split('@')[0], full: plugin.id }));
+    ready('plugins', { items, inherited: new Set(items.map((item) => item.id).filter((id) => !off.has(id))), health: new Map() });
+  }, (error) => fail('plugins', error));
+  try {
     const param = chatMcpScope(chat, place);
     const inherited = effectiveSet(data.mcp.global, data.mcp.scopes);
-    const show = (result) => ready({ items: extMcpData({ type: 'folder', name: chat.cwd, folder: chat.cwd }, result).items, inherited, health: mcpHealth(result) });
+    const show = (result) => ready('mcp', { items: extMcpData({ type: 'folder', name: chat.cwd, folder: chat.cwd }, result).items, inherited, health: mcpHealth(result) });
     // The last listing shows at once and a fresh one replaces it when it arrives.
     const cached = fresh ? null : mcpKnown(param);
     if (cached) show(cached);
@@ -16158,32 +16167,21 @@ async function loadRules(fresh = false) {
     if (result?.error) throw new Error(result.error);
     if (!cached || JSON.stringify(result) !== JSON.stringify(cached)) show(result);
   } catch (error) {
-    if (visit !== rulesVisit || view.status === 'ready') return;
-    Object.assign(view, { status: 'error', error: String(error?.message ?? error) });
-    drawRules();
+    fail('mcp', error);
   }
 }
 
-function rulesRow(item, active) {
-  const { kind, diff, health } = rulesView;
-  const chain = chainOf(diff, kind);
-  const state = health.get(item.id) ?? { tone: kind === 'plugins' ? 'ok' : 'off', label: t(kind === 'plugins' ? 'rules.status.loaded' : 'mcp.status.not-listed') };
-  const tone = active ? state.tone : 'off';
-  const label = active ? state.label : t('mcp.status.off');
-  const row = node('div', 'pop-row');
-  const text = node('span', 'pop-row__text');
-  const name = node('span', 'pop-row__name', item.name);
+// A v3 tools row: mark, name, its state as meta, a sign-in when the server asks for one, and the switch.
+function rulesRow(kind, item, active) {
+  const state = rules[kind].health.get(item.id) ?? { tone: kind === 'plugins' ? 'ok' : 'off', label: t(kind === 'plugins' ? 'rules.status.loaded' : 'mcp.status.not-listed') };
+  const row = node('div', 'navrow');
+  const name = node('span', 'navrow__t', item.name);
   if (item.full !== item.name) name.dataset.tip = item.full;
-  const dot = node('span', `dot dot--${tone}`);
-  dot.dataset.tip = label;
-  dot.append(node('span', '', label));
-  text.append(name, dot);
-  const ctl = node('div', 'pop-row__ctl');
-  if (chain.on.includes(item.id)) ctl.append(node('span', 'badge', t('rules.badge.added')));
-  else if (chain.off.includes(item.id)) ctl.append(node('span', 'badge badge--muted', t('extensions.badge.off')));
+  const meta = node('span', 'navrow__meta', active ? state.label : t('mcp.status.off'));
+  row.append(icon(kind === 'mcp' ? 'plug' : 'puzzle'), name, meta);
   if (active && state.row) {
-    const signIn = extAction('sign-in', state.row.deck ? 'mcp.sign-in.once' : 'account.steps.sign-in', item, () => openMcpLogin(state.row, rulesView.chat.cwd, () => { if (rulesIsOpen()) loadRules(true); }));
-    ctl.append(signIn);
+    row.append(extAction('sign-in', state.row.deck ? 'mcp.sign-in.once' : 'account.steps.sign-in', item,
+      () => openMcpLogin(state.row, rules.chat.cwd, () => { if (rulesIsOpen()) loadRules(true); })));
   }
   const toggle = node('input', 'switch');
   toggle.type = 'checkbox';
@@ -16191,117 +16189,74 @@ function rulesRow(item, active) {
   toggle.checked = active;
   toggle.dataset.id = item.id;
   toggle.setAttribute('aria-label', t('rules.switch', { name: item.name }));
-  toggle.onchange = () => setRule(item.id, toggle.checked);
-  ctl.append(toggle);
-  row.append(text, ctl);
+  toggle.onchange = () => setRule(kind, item.id, toggle.checked);
+  row.append(toggle);
   return row;
 }
 
 function drawRules() {
-  const view = rulesView;
-  const { kind, chat } = view;
-  const ready = view.status === 'ready';
-  const source = rulesSource(chatPlace(chat));
-  const own = ready && hasRules(view.diff);
-  $('chat-pop-title').textContent = t(kind === 'mcp' ? 'mcp.title' : 'plugins.title');
-  rulesChip.textContent = t(own ? 'rules.chip.own' : `rules.chip.${source.type}`, { name: source.name });
-  rulesChip.dataset.tip = t(own ? 'rules.chip.tip.own' : `rules.chip.tip.${source.type}`, { name: source.name });
-  rulesChip.classList.toggle('scope-chip--own', own);
-  $('chat-hint').hidden = rulesBack.hidden = !own;
-  rulesBack.textContent = t(`rules.back.${source.type}`);
-  rulesAdd.disabled = !ready;
-  rulesContent.setAttribute('aria-busy', String(view.status === 'loading'));
-  if (view.status === 'loading') rulesContent.replaceChildren(Object.assign(node('p', 'pop-state is-loading', t('rules.loading')), { role: 'status' }));
-  else if (view.status === 'error') {
-    const box = node('div', 'pop-state');
-    const message = node('span', 'dot dot--bad');
-    message.dataset.tip = view.error;
-    message.append(node('span', '', t('rules.error')));
-    const retry = node('button', 'btn btn--ghost inline', t('common.retry'));
-    retry.type = 'button';
-    retry.onclick = () => {
-      loadRules();
-      rulesChip.focus();
-    };
-    box.append(message, retry);
-    rulesContent.replaceChildren(box);
-  } else {
-    const active = effectiveSet(view.inherited, [], chainOf(view.diff, kind));
-    const off = new Set(chainOf(view.diff, kind).off);
-    const rows = view.items.filter((item) => active.has(item.id) || off.has(item.id)).map((item) => rulesRow(item, active.has(item.id)));
-    const parts = [];
-    if (rows.length) {
-      const list = node('div', 'pop-list');
-      list.append(...rows);
-      parts.push(list);
-    } else parts.push(node('p', 'pop-state', t(`rules.empty.${kind}`)));
-    if (view.saveError) {
-      const failed = node('span', 'dot dot--bad');
-      failed.append(node('span', '', view.saveError));
-      const line = node('p', 'pop-state');
-      line.append(failed);
-      parts.push(line);
+  for (const section of rulesPop.querySelectorAll('.tools__sec')) {
+    const { kind } = section.dataset;
+    const view = rules?.[kind];
+    section.hidden = !view;
+    if (!view) continue;
+    const title = t(kind === 'mcp' ? 'mcp.title' : 'plugins.title');
+    const label = section.querySelector('.nav__label');
+    const list = section.querySelector('.nav');
+    list.setAttribute('aria-busy', String(view.status === 'loading'));
+    if (view.status === 'loading') {
+      label.textContent = title;
+      list.replaceChildren(Object.assign(node('p', 'pop-state is-loading', t('rules.loading')), { role: 'status' }));
+    } else if (view.status === 'error') {
+      label.textContent = title;
+      const box = node('div', 'pop-state');
+      const message = node('span', 'dot dot--bad');
+      message.dataset.tip = view.error;
+      message.append(node('span', '', t('rules.error')));
+      const retry = node('button', 'btn btn--ghost btn--xs', t('common.retry'));
+      retry.type = 'button';
+      retry.onclick = () => loadRules();
+      box.append(message, retry);
+      list.replaceChildren(box);
+    } else {
+      const active = effectiveSet(view.inherited, [], chainOf(rules.diff, kind));
+      label.textContent = t('tools.section', { name: title, count: view.items.filter((item) => active.has(item.id)).length });
+      list.replaceChildren(...(view.items.length ? view.items.map((item) => rulesRow(kind, item, active.has(item.id)))
+        : [node('p', 'pop-state', t(`rules.empty.${kind}`))]));
     }
-    rulesContent.replaceChildren(...parts);
   }
-  if (ready && !rulesPicker.hidden) drawRulesPicker();
-  popPosition(rulesPop, dockAnchor(rulesTrigger), true);
-}
-
-function drawRulesPicker() {
-  const { items, kind, diff, inherited } = rulesView;
-  const active = effectiveSet(inherited, [], chainOf(diff, kind));
-  const query = rulesSearch.value.trim().toLowerCase();
-  const list = items.filter((item) => !active.has(item.id) && item.name.toLowerCase().includes(query));
-  rulesPicker.querySelector('.catalog-list').replaceChildren(...(list.length ? list.map((item) => {
-    const row = node('div', 'pop-row');
-    row.append(node('span', 'pop-row__text', item.name), extAction('pick', 'common.add', item, () => {
-      toggleRulesPicker(false);
-      setRule(item.id, true);
-    }));
-    return row;
-  }) : [node('p', 'pop-state', t(query ? 'extensions.picker.no-match' : 'extensions.picker.none'))]));
-  popPosition(rulesPop, dockAnchor(rulesTrigger), true);
-}
-
-function toggleRulesPicker(show) {
-  rulesPicker.hidden = !show;
-  rulesAdd.setAttribute('aria-expanded', String(show));
-  if (show) {
-    rulesSearch.value = '';
-    drawRulesPicker();
-    rulesSearch.focus();
-  }
-  popPosition(rulesPop, dockAnchor(rulesTrigger), true);
+  const failed = $('rules-error');
+  failed.hidden = !rules?.saveError;
+  failed.textContent = rules?.saveError ?? '';
+  rulesPop.querySelector('.tools__sep').hidden = !rules;
+  popPosition(rulesPop, rulesTrigger && dockAnchor(rulesTrigger), true);
 }
 
 // A change shows at once and saves in turn; the chat's chain restarts its open chats once idle, as after a plugin change.
-function commitRules(view, diff) {
-  view.diff = diff;
-  view.saveError = '';
-  if (view === rulesView) drawRules();
-  rulesSaving = rulesSaving.then(() => deck.chainRulesSet(view.root, diff)).catch((error) => {
-    view.saveError = String(error?.message ?? error);
-    if (view === rulesView) drawRules();
+function commitRules(diff) {
+  const state = rules;
+  state.diff = diff;
+  state.saveError = '';
+  drawRules();
+  rulesSaving = rulesSaving.then(() => deck.chainRulesSet(state.root, diff)).catch((error) => {
+    state.saveError = String(error?.message ?? error);
+    if (state === rules) drawRules();
   });
-  queueChatRefresh(chatsOfChain(view.root), 'rules');
+  queueChatRefresh(chatsOfChain(state.root), 'rules');
 }
 
-function setRule(id, active) {
-  const view = rulesView;
-  commitRules(view, setActive(view.diff, view.kind, id, active, view.inherited));
-  (rulesContent.querySelector(`input[data-id="${CSS.escape(id)}"]`) ?? rulesAdd).focus();
+function setRule(kind, id, active) {
+  commitRules(setActive(rules.diff, kind, id, active, rules[kind].inherited));
+  rulesPop.querySelector(`.tools__sec[data-kind="${kind}"] input[data-id="${CSS.escape(id)}"]`)?.focus();
 }
 
 function showRules(button) {
-  if (!chats.get(activeId)) return;
   rulesTrigger?.setAttribute('aria-expanded', 'false');
   rulesTrigger = button;
-  toggleRulesPicker(false);
   if (!rulesIsOpen()) rulesPop.showPopover({ source: dockAnchor(button) });
   button.setAttribute('aria-expanded', 'true');
   loadRules();
-  rulesChip.focus();
+  rulesPop.querySelector('.menu__item')?.focus();
 }
 
 for (const button of document.querySelectorAll('[data-chat]')) {
@@ -16315,29 +16270,30 @@ $('mcp-servers').onpointerenter = () => {
   const chat = chats.get(activeId);
   if (chat) fetchMcp(chatMcpScope(chat, chatPlace(chat)), 30_000);
 };
-rulesAdd.onclick = () => toggleRulesPicker(rulesPicker.hidden);
-rulesSearch.oninput = drawRulesPicker;
+rulesPop.addEventListener('beforetoggle', (event) => {
+  if (event.newState !== 'open') return;
+  for (const tool of ['rec', 'snap']) {
+    // A tool that is off stays in the popover and opens its settings page, where it is turned on.
+    rulesPop.querySelector(`[data-tool="${tool}"]`).dataset.off = String(!(tool === 'rec' ? recorderOn() || recorder.recording : snapOn()));
+    rulesPop.querySelector(`[data-tool-keys="${tool}"]`).textContent = shortcutOf(tool).replaceAll('Plus', '+');
+  }
+});
 rulesPop.addEventListener('toggle', (event) => {
   if (event.newState !== 'closed') return;
   rulesTrigger?.setAttribute('aria-expanded', 'false');
-  toggleRulesPicker(false);
   rulesVisit++;
   if (document.activeElement === document.body && rulesTrigger) dockAnchor(rulesTrigger).focus();
 });
-// Back to the rules the chat inherits: act now, then Undo.
-rulesBack.onclick = () => {
-  const view = rulesView;
-  const previous = view.diff;
-  commitRules(view, emptyDiff());
-  showUndo(t('rules.reset.done'), () => commitRules(view, previous));
-  rulesAdd.focus();
-};
-$('chat-manage').onclick = () => {
-  const { chat, kind } = rulesView;
-  const place = chatPlace(chat);
+rulesPop.addEventListener('click', (event) => {
+  const item = event.target.closest('[data-tool]');
+  if (!item) return;
   rulesPop.hidePopover();
-  openExtensions(kind, place.group ? { type: 'group', name: place.group, folder: chat.cwd } : place.space ? { type: 'workspace', name: place.space, folder: chat.cwd } : { type: 'all' });
-};
+  if (item.dataset.off === 'true') {
+    openSettings('tools').then(() => document.querySelector(`#settings-dialog .navrow[data-section="tools"][data-sub="${item.dataset.tool}"]`).click());
+    return;
+  }
+  ({ rec: toggleRecorder, snap: openSnap })[item.dataset.tool]();
+});
 // Settings > Extensions: MCP servers or plugins for All chats, or what one workspace or group changes on top of them.
 let extKind = 'mcp';
 // { type: 'all' }, or { type: 'workspace' | 'group', name, folder }: MCP lists run in the folder of one of its chats.
@@ -17397,42 +17353,6 @@ newMore.onclick = () => {
   ]);
 };
 
-// The Tools button in the top bar: Deck Rec and Deck Snap run their usual actions, with the shortcut set in Settings.
-const toolsPop = $('tools-pop');
-const toolsItems = () => [...toolsPop.querySelectorAll('[role="menuitem"]:not(:disabled)')];
-const toolsActions = { rec: toggleRecorder, snap: openSnap };
-toolsPop.addEventListener('beforetoggle', (event) => {
-  if (event.newState !== 'open') return;
-  for (const tool of ['rec', 'snap']) {
-    // A tool that is off stays in the menu and opens its settings page, where it is turned on.
-    toolsPop.querySelector(`[data-tool="${tool}"]`).dataset.off = String(!(tool === 'rec' ? recorderOn() || recorder.recording : snapOn()));
-    toolsPop.querySelector(`[data-tool-keys="${tool}"]`).replaceChildren(...shortcutOf(tool).split('+').map((part) => node('b', '', part === 'Plus' ? '+' : part)));
-  }
-});
-toolsPop.addEventListener('toggle', (event) => {
-  $('tools-btn').ariaExpanded = String(event.newState === 'open');
-  if (event.newState === 'open') toolsItems()[0].focus();
-});
-toolsPop.onkeydown = (event) => {
-  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-  event.preventDefault();
-  const items = toolsItems();
-  items[(items.indexOf(document.activeElement) + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
-};
-toolsPop.onclick = (event) => {
-  const item = event.target.closest('[data-tool]');
-  if (!item) return;
-  toolsPop.hidePopover();
-  if (item.dataset.off === 'true') {
-    openSettings('tools').then(() => document.querySelector(`#settings-dialog .navrow[data-section="tools"][data-sub="${item.dataset.tool}"]`).click());
-    return;
-  }
-  toolsActions[item.dataset.tool]();
-};
-$('tools-manage').onclick = () => {
-  toolsPop.hidePopover();
-  openSettings('tools');
-};
 let tasksLoad = 0;
 // Every delegate job, from any chat: how many each account took today and in all, newest first.
 async function openTasks() {

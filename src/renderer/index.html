@@ -181,7 +181,7 @@
       <button id="new" class="btn btn--icon" type="button" aria-label="New chat" data-tip="Start a new chat in the default folder" data-i18n-aria-label="bar.new.label" data-i18n-tip="bar.new.tip"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
       <button id="new-more" class="btn btn--icon" type="button" aria-label="New chat options" aria-haspopup="menu" aria-expanded="false" data-tip="New chat options" data-i18n-aria-label="bar.new.more" data-i18n-tip="bar.new.more"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
     </span>
-    <button id="tools-btn" class="btn btn--ghost btn--icon" type="button" popovertarget="tools-pop" aria-label="Tools" aria-haspopup="menu" aria-expanded="false" data-tip="Tools" data-i18n-aria-label="bar.tools.label" data-i18n-tip="bar.tools.label"><svg class="icon" aria-hidden="true"><use href="#i-tools"/></svg></button>
+    <button id="tools-btn" class="btn btn--ghost btn--icon" type="button" data-chat="all" aria-label="Tools" aria-haspopup="dialog" aria-expanded="false" data-tip="Tools" data-i18n-aria-label="bar.tools.label" data-i18n-tip="bar.tools.label"><svg class="icon" aria-hidden="true"><use href="#i-tools"/></svg></button>
     <button id="notices-open" class="btn btn--acct" type="button" popovertarget="notices" aria-haspopup="dialog" data-tip="Accounts that need to sign in" data-i18n-tip="notices.tip" hidden><span class="dot" aria-hidden="true"></span><span id="notices-count"></span></button>
     <button id="update-badge" class="btn btn--ghost btn--icon btn--dl" type="button" aria-label="Update available" data-tip="Update available" data-i18n-aria-label="bar.update.label" data-i18n-tip="bar.update.label" hidden><svg class="icon" aria-hidden="true"><use href="#i-update"/></svg></button>
     <button id="settings-open" class="btn btn--ghost btn--icon" type="button" aria-label="Settings" data-tip="Settings" data-i18n-aria-label="settings.title" data-i18n-tip="settings.title"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
@@ -269,8 +269,8 @@
       <span class="status__sep dk dk--1"></span>
       <button id="record" class="btn btn--ghost btn--icon dk dk--1" type="button" aria-label="Record screen" data-tip="Record a screen, window or area to show Claude what happens" data-kbd="rec" hidden data-i18n-aria-label="recorder.button.label" data-i18n-tip="recorder.button.tip"><svg class="icon" aria-hidden="true"><use href="#i-record"/></svg><span id="record-time" class="measured" hidden></span></button>
       <button id="screenshot" class="btn btn--ghost btn--icon dk dk--1" type="button" aria-label="Take a screenshot" data-tip="Capture a region, a window or a screen to show Claude" data-kbd="snap" hidden data-i18n-aria-label="snap.button.label" data-i18n-tip="snap.button.tip"><svg class="icon" aria-hidden="true"><use href="#i-snap"/></svg></button>
-      <button id="mcp-servers" class="btn btn--ghost btn--icon dk dk--1" type="button" data-chat="mcp" popovertarget="chat-pop" aria-controls="chat-pop" aria-expanded="false" aria-label="MCP servers in this chat" data-tip="MCP servers in this chat" data-i18n-aria-label="readout.mcp.label" data-i18n-tip="readout.mcp.label"><svg class="icon" aria-hidden="true"><use href="#i-plug"/></svg></button>
-      <button id="plugins-open" class="btn btn--ghost btn--icon dk dk--1" type="button" data-chat="plugins" popovertarget="chat-pop" aria-controls="chat-pop" aria-expanded="false" aria-label="Plugins in this chat" data-tip="Plugins in this chat" data-i18n-aria-label="readout.plugins.label" data-i18n-tip="readout.plugins.label"><svg class="icon" aria-hidden="true"><use href="#i-puzzle"/></svg></button>
+      <button id="mcp-servers" class="btn btn--ghost btn--icon dk dk--1" type="button" data-chat="mcp" aria-controls="chat-pop" aria-expanded="false" aria-label="MCP servers in this chat" data-tip="MCP servers in this chat" data-i18n-aria-label="readout.mcp.label" data-i18n-tip="readout.mcp.label"><svg class="icon" aria-hidden="true"><use href="#i-plug"/></svg></button>
+      <button id="plugins-open" class="btn btn--ghost btn--icon dk dk--1" type="button" data-chat="plugins" aria-controls="chat-pop" aria-expanded="false" aria-label="Plugins in this chat" data-tip="Plugins in this chat" data-i18n-aria-label="readout.plugins.label" data-i18n-tip="readout.plugins.label"><svg class="icon" aria-hidden="true"><use href="#i-puzzle"/></svg></button>
       <div id="dock-slot" class="foot__slot"></div>
       <button id="dock-more" class="btn btn--ghost btn--icon dk-more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More" data-tip="More" data-i18n-aria-label="prompt.more" data-i18n-tip="prompt.more"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button>
       <div id="dock-send" class="foot__slot"></div>
@@ -330,12 +330,6 @@
 </aside>
 <div id="info-resize" class="sidebar__resize info__resize" role="separator" aria-orientation="vertical" aria-label="Resize the details panel" tabindex="0" data-tip="Drag to resize. Double-click to reset" hidden data-i18n-aria-label="info.resize.label" data-i18n-tip="common.resize.tip"></div>
 </div>
-<div id="tools-pop" class="menu tools-pop" popover="auto" role="menu" aria-label="Tools" data-i18n-aria-label="bar.tools.label">
-  <button class="menu__item" type="button" role="menuitem" data-tool="rec"><span class="tile"><svg class="icon" aria-hidden="true"><use href="#i-rec"/></svg></span><span><span data-i18n="settings.recorder.title">Deck Rec</span><small data-i18n="tools.rec.hint">Screen, window or area</small></span><span class="kbd" data-tool-keys="rec"></span></button>
-  <button class="menu__item" type="button" role="menuitem" data-tool="snap"><span class="tile"><svg class="icon" aria-hidden="true"><use href="#i-snap"/></svg></span><span><span data-i18n="settings.snap.title">Deck Snap</span><small data-i18n="tools.snap.hint">Capture and mark up</small></span><span class="kbd" data-tool-keys="snap"></span></button>
-  <button class="menu__item" type="button" role="menuitem" disabled><span class="tile tile--off"><svg class="icon" aria-hidden="true"><use href="#i-sketch"/></svg></span><span><span data-i18n="settings.sketch.title">Deck Sketch</span><small data-i18n="tools.sketch.hint">Sketch an interface</small></span><span class="badge badge--muted" data-i18n="settings.sketch.soon">Soon</span></button>
-  <div class="menu__separator" role="separator"></div>
-  <div class="tools-pop__foot"><button id="tools-manage" class="btn btn--ghost" type="button" role="menuitem" data-i18n="tools.manage">Manage tools…</button></div>
 </div>
 <div id="notices" class="notices" popover="auto" role="dialog" aria-labelledby="notices-title">
   <h3 id="notices-title" data-i18n="notices.title">Accounts signed out</h3>
@@ -418,20 +412,14 @@
   <p id="sidebar-icon-status" class="sidebar-icon-status" role="status"></p>
   <button id="sidebar-icon-reset" class="btn btn--ghost" type="button" data-i18n="sidebar.icon.reset" hidden>Reset icon</button>
 </div>
-<div id="chat-pop" class="menu chat-pop" popover="auto" role="region" aria-labelledby="chat-pop-title">
-  <div class="pop-head"><h3 id="chat-pop-title"></h3><button id="scope-chip" class="btn scope-chip" type="button"></button></div>
-  <p id="chat-hint" class="row__hint pop-hint" data-i18n="rules.hint" hidden>Applies to this chat and its handoffs.</p>
-  <div id="chat-content" aria-live="polite"></div>
-  <hr>
-  <div class="pop-foot">
-    <button id="chat-add" class="btn btn--ghost inline" type="button" aria-controls="chat-picker" aria-expanded="false"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-plus"/></svg><span data-i18n="rules.add">Add from catalog…</span></button>
-    <button id="chat-back" class="btn btn--ghost inline" type="button" hidden></button>
-    <button id="chat-manage" class="btn btn--ghost inline" type="button" data-i18n="rules.manage">Manage…</button>
-  </div>
-  <div id="chat-picker" hidden>
-    <label class="search catalog-search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" placeholder="Filter the catalog" aria-label="Filter the catalog" data-i18n-placeholder="extensions.picker.filter" data-i18n-aria-label="extensions.picker.filter" autocomplete="off"></label>
-    <div class="pop-list catalog-list" aria-live="polite"></div>
-  </div>
+<div id="chat-pop" class="pop tools-pop" popover="auto" aria-label="Tools" data-i18n-aria-label="bar.tools.label">
+  <div class="tools__sec" data-kind="mcp"><div class="nav__label"></div><div class="nav" aria-live="polite"></div></div>
+  <div class="menu__separator" role="separator"></div>
+  <div class="tools__sec" data-kind="plugins"><div class="nav__label"></div><div class="nav" aria-live="polite"></div></div>
+  <p id="rules-error" class="pop-state" role="alert" hidden></p>
+  <div class="menu__separator tools__sep" role="separator"></div>
+  <button class="menu__item" type="button" data-tool="rec"><svg class="icon" aria-hidden="true"><use href="#i-rec"/></svg><span data-i18n="tools.rec.menu">Record the screen…</span><kbd class="menu__kbd" data-tool-keys="rec"></kbd></button>
+  <button class="menu__item" type="button" data-tool="snap"><svg class="icon" aria-hidden="true"><use href="#i-snap"/></svg><span data-i18n="tools.snap.menu">Capture the screen…</span><kbd class="menu__kbd" data-tool-keys="snap"></kbd></button>
 </div>
 <div id="m-tabs" class="menu" popover role="menu" aria-labelledby="m-tabs-label"><div id="m-tabs-label" class="menu__label" data-i18n="tab.more">More tabs</div><div id="m-tabs-list" role="presentation"></div></div>
 <div id="menu" class="menu" popover="auto" role="menu" aria-label="Options" data-i18n-aria-label="menu.label"></div>
