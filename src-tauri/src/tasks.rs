@@ -419,18 +419,18 @@ pub async fn tasks_all(app: AppHandle) -> Vec<Value> {
         let now = ms(SystemTime::now());
         let mut cache = CACHE.lock().unwrap();
         let data = crate::compat::data_dir(&home);
-        let mut tasks: Vec<(Value, bool)> = delegate_jobs(&mut cache.jobs, &data.join("jobs.jsonl")).iter().map(|job| {
+        let jobs = delegate_jobs(&mut cache.jobs, &data.join("jobs.jsonl"));
+        let at = |job: &Value| job["end"].as_f64().or(job["start"].as_f64());
+        let mut latest: Vec<&Value> = jobs.iter().collect();
+        latest.sort_by(|a, b| at(b).partial_cmp(&at(a)).unwrap_or(std::cmp::Ordering::Equal));
+        latest.truncate(300);
+        // Built only for the jobs that are listed: this runs every second while the details are live.
+        let pending = data.join("pending");
+        latest.into_iter().map(|job| {
             let mut task = job_task(job, now);
             task["chat"] = job["session"].clone();
             task["cwd"] = job["cwd"].clone();
-            (task, job["status"] == "running")
-        }).collect();
-        tasks.sort_by(|a, b| b.0["updatedAt"].as_f64().partial_cmp(&a.0["updatedAt"].as_f64()).unwrap_or(std::cmp::Ordering::Equal));
-        tasks.truncate(300);
-        // The live state is read only for the jobs that are listed.
-        let pending = data.join("pending");
-        tasks.into_iter().map(|(mut task, was_running)| {
-            merge_pending(&mut task, was_running, &pending, now / 1000.0);
+            merge_pending(&mut task, job["status"] == "running", &pending, now / 1000.0);
             task
         }).collect()
     })
