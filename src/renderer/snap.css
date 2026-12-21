@@ -201,6 +201,9 @@ input[type="color"].sw::-webkit-color-swatch-wrapper, input[type="color"].sw::-w
 .mode:has(:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .mode input { position: absolute; opacity: 0; pointer-events: none; }
 .mode kbd { position: absolute; inset-block-start: var(--space-sm); inset-inline-end: var(--space-sm); }
+/* A card too narrow for its name keeps only the icon: the key chip would cover it. */
+.modes > .mode { container-type: inline-size; }
+@container (max-width: 8rem) { .mode kbd { display: none; } }
 #launch-summary { display: contents; }
 .mode__ico { display: grid; grid-row: 1 / span 2; place-items: center; width: var(--size-control); height: var(--size-control); border-radius: var(--radius-pill); background: var(--color-control); color: var(--color-ink-2); }
 .mode:has(:checked) .mode__ico { background: var(--color-ink); color: var(--color-paper); }
