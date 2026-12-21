@@ -44,7 +44,10 @@ jobs:
       - run: cargo install tauri-cli --version 2.12.4 --locked
       - name: Build the NSIS installer
         working-directory: src-tauri
-        run: cargo tauri build --bundles nsis
+        # tauri-cli checks that frontendDist exists before it compiles; build.rs then fills it.
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          cargo tauri build --bundles nsis
       - uses: actions/upload-artifact@v4
         with:
           name: installer
