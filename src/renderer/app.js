@@ -8188,14 +8188,15 @@ function drawNotices(list) {
   $('notices-count').textContent = list.length ? tp('notices.count', list.length) : '';
   $('notices-status').hidden = true;
   $('notices-list').replaceChildren(...list.map(noticeRow));
-  if (!list.length && $('notices').matches(':popover-open')) $('notices').hidePopover();
+  $('notices').hidden = !list.length;
 }
 
 function noticeRow(entry) {
-  const row = node('div', 'notice');
-  const text = node('span', 'notice__name', entry.name);
-  text.append(node('small', 'notice__meta', `${ACCOUNT_KINDS.get(entry.kind) ?? entry.kind} · ${t('account.signed-out')}`));
-  const action = (label, tip, run, className = 'btn') => {
+  // A Settings row (v3): the account and its kind on the left, the actions on the right.
+  const row = node('div', 'row');
+  const text = node('div', 'row__text');
+  text.append(node('span', 'row__label', entry.name), node('p', 'row__hint', `${ACCOUNT_KINDS.get(entry.kind) ?? entry.kind} · ${t('account.signed-out')}`));
+  const action = (label, tip, run, className = 'btn btn--ghost') => {
     const button = node('button', className, label);
     button.type = 'button';
     if (tip) button.dataset.tip = tip;
@@ -8205,7 +8206,7 @@ function noticeRow(entry) {
   const chat = chats.get(activeId);
   const hideChat = action(t('notices.hide-chat.label'), t('notices.hide-chat.tip'), (button) => hideNotice(entry, button, false));
   hideChat.disabled = !chat;
-  row.append(text, node('div', 'notice__acts'));
+  row.append(text, node('div', 'row__ctl'));
   row.lastChild.append(
     ...(!keyKind(entry.kind) ? [action(t('account.steps.sign-in'), '', () => signInNotice(entry), 'btn btn--accent')] : []),
     hideChat,
@@ -8231,13 +8232,14 @@ async function hideNotice(entry, button, everywhere) {
 
 function signInNotice(entry) {
   const account = [...accountState.accounts, ...accountState.others].find((other) => other.id === entry.id);
-  $('notices').hidePopover();
-  signInAccount(account ?? (entry.kind === 'claude' ? { ...entry, kind: undefined } : entry), $('notices-open'));
+  signInAccount(account ?? (entry.kind === 'claude' ? { ...entry, kind: undefined } : entry), document.activeElement);
 }
 
-$('notices').addEventListener('toggle', (event) => {
-  if (event.newState === 'closed' && !settingsDialog.open && !accountDialog.open) chats.get(activeId)?.term.focus();
-});
+// The title bar count opens the signed-out accounts where they live: Settings > Providers.
+$('notices-open').onclick = () => {
+  settingsSubs.accounts = 'accounts';
+  openSettings('accounts');
+};
 accountDialog.addEventListener('close', loadNotices);
 window.addEventListener('focus', () => { if (!document.hidden) loadNotices(); });
 loadNotices();
