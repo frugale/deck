@@ -2782,27 +2782,6 @@ function applyPreset(kind) {
   activate(activeId);
 }
 
-function splitMenuItems() {
-  const base = splitBase();
-  const ids = Split.paneIds(base);
-  const next = Split.nextChat(tabOrder(), base, activeId);
-  const off = ids.length >= Split.MAX_PANES ? t('split.limit') : next ? '' : t('split.none-left');
-  const current = Split.layoutName(base);
-  return [
-    { label: t('split.right'), icon: 'layout-cols', kbd: 'Ctrl+\\', off, run: () => splitWith('right', next) },
-    { label: t('split.down'), icon: 'layout-rows', off, run: () => splitWith('bottom', next) },
-    { separator: true },
-    { head: t('split.layout') },
-    ...Object.keys(Split.PRESETS).map((kind) => ({
-      label: t(`split.layout.${kind}`),
-      icon: `layout-${kind}`,
-      checked: current === kind,
-      off: Split.preset(kind, [activeId, ...ids, ...tabOrder()]) ? '' : t('split.layout.more'),
-      run: () => applyPreset(kind),
-    })),
-  ];
-}
-
 // The split entries of a tab's context menu. On the active chat they split with the next tab that has no pane.
 function tabSplitItems(chat) {
   const base = splitBase();
@@ -2825,10 +2804,11 @@ function tabSplitItems(chat) {
   ];
 }
 
+// v3: one click splits the active chat with the next tab, the next click goes back to one chat.
+// Three and four panes come from dragging a tab or a sidebar chat onto the stage.
 $('split-view').onclick = () => {
-  const button = $('split-view');
-  if (button.ariaExpanded === 'true') return menu.hidePopover();
-  openAnchoredMenu(button, splitMenuItems());
+  if (split) return applyPreset('one');
+  splitWith('right', Split.nextChat(tabOrder(), splitBase(), activeId));
 };
 
 for (const radio of document.querySelectorAll('input[name="split-details"]')) {
