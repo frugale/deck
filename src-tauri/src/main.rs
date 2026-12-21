@@ -123,6 +123,17 @@ fn main() {
     // Before any data file is opened and before the webview exists: the Frugal names become the Frugale names.
     migrate::run();
     tauri::Builder::default()
+        // Registered first: a second launch exits and only brings this window back.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            } else if !app.webview_windows().values().any(|window| window.is_visible().unwrap_or(false)) {
+                // Hidden Rec or Snap windows outlive a closed main window: start over. A visible one may be recording.
+                app.request_restart();
+            }
+        }))
         .setup(|app| {
             statusline::write_editor(&app.path().app_data_dir()?)?;
             let home = std::path::PathBuf::from(std::env::var_os("USERPROFILE").ok_or_else(|| crate::i18n::t("error.no-user-folder", &[]))?);
