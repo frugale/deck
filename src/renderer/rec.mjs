@@ -1176,7 +1176,7 @@ export async function startRecording() {
   // With the voice model downloaded, what is said is transcribed while it records, whichever engine is chosen:
   // the transcript made at the end uses that model too.
   let missing = false;
-  if (s.transcribe && s.mic) {
+  if (s.transcribe && (s.mic || s.system)) {
     await checkLocal();
     if (localReady) Object.assign(options, { model: voiceModel(), language: s.language });
     else missing = engineOf() === 'local';
