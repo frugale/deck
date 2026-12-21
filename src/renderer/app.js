@@ -16127,7 +16127,7 @@ function drawRules() {
   const failed = $('rules-error');
   failed.hidden = !rules?.saveError;
   failed.textContent = rules?.saveError ?? '';
-  rulesPop.querySelector('.tools__sep').hidden = !rules;
+  for (const line of rulesPop.querySelectorAll('.tools__sep')) line.hidden = !rules;
   popPosition(rulesPop, rulesTrigger && dockAnchor(rulesTrigger), true);
 }
 
