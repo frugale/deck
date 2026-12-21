@@ -10475,11 +10475,23 @@ function markSettingsNav() {
 }
 for (const details of settingsDialog.querySelectorAll('.nav details.tree')) details.addEventListener('toggle', markSettingsNav);
 
+// Replays the entrance of a view that is already shown.
+function replayView(element) {
+  if (!element) return;
+  element.classList.remove('is-view-in');
+  void element.offsetWidth;
+  element.classList.add('is-view-in');
+}
 function showSettingsNav(name, sub) {
   const top = settingsTab(name);
-  top.parentElement.open = true;
+  // One section open at a time: choosing one closes the others.
+  for (const details of settingsDialog.querySelectorAll('.nav details.tree')) details.open = details === top.parentElement;
   markSettingsNav();
-  if (settingsOnePanel(name)) for (const panel of settingsBody.querySelectorAll(`section[data-section="${name}"] [data-subp]`)) panel.hidden = panel.dataset.subp !== sub;
+  if (settingsOnePanel(name)) for (const panel of settingsBody.querySelectorAll(`section[data-section="${name}"] [data-subp]`)) {
+    const was = panel.hidden;
+    panel.hidden = panel.dataset.subp !== sub;
+    if (!panel.hidden && was) replayView(panel);
+  }
   $('settings-head-icon').setAttribute('href', top.querySelector('use').getAttribute('href'));
   $('settings-head-title').textContent = settingsLabel(top);
   $('settings-info').dataset.tip = t(`settings.about.${name}`);
@@ -10570,6 +10582,10 @@ function showSettingsSection(name, sub, atSection = false) {
   if (!settingsTab(name)) name = 'general';
   const jump = sub;
   sub ??= settingsSubs[name] ?? settingsTabs.find((tab) => tab.dataset.section === name && tab.dataset.sub)?.dataset.sub;
+  if (name !== settingsSection) {
+    replayView(settingsBody.querySelector(`:scope > section[data-section="${name}"]`));
+    replayView($('settings-head-title').closest('.main__id'));
+  }
   settingsSection = name;
   settingsAtSection = atSection || !jump && !settingsPaged(name) && !settingsSubs[name];
   settingsSubs[name] = sub;
