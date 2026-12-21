@@ -8890,7 +8890,17 @@ document.addEventListener('click', (event) => {
 const groupLimit = () => Math.max(1, Number(localStorage.getItem('groupLimit')) || 10);
 
 // A group longer than the limit shows its first chats and a row that shows the rest.
+// Chats in a group or workspace: newest first, or by title when Organize says Name.
+let sideSort = localStorage.getItem('sideSort') === 'name' ? 'name' : 'recent';
+function setSideSort(order) {
+  sideSort = order;
+  localStorage.setItem('sideSort', order);
+  drawnSignature = '';
+  renderSessions(currentIndex);
+}
+
 function limitedChats(key, chats) {
+  if (sideSort === 'name') chats = [...chats].sort((a, b) => (a.title ?? '').localeCompare(b.title ?? '', currentLanguage(), { numeric: true, sensitivity: 'base' }));
   const limit = groupLimit();
   if (chats.length <= limit) return chats.map((chat) => chatElement(chat));
   const all = openGroups.has(`more:${key}`);
@@ -16515,15 +16525,13 @@ async function linkTo(target) {
   showUndo(t('organize.linked', { title: target.title }));
 }
 // v3 Organize menu: how the list groups, then the sorting tool.
+// v3 Organize: Sort by (Recent, Name), then Group by (Workspace: the Projects tree; Folder: one group per folder).
 $('sort').onclick = () => openAnchoredMenu($('sort'), [
-  { head: t('sort.view.label') },
-  ...['folders', 'topics'].map((view) => ({ label: t(`sort.view.${view}.label`), tip: t(`sort.view.${view}.tip`), checked: sessionView === view, run: () => setSessionView(view) })),
+  { head: t('sort.by.label') },
+  ...['recent', 'name'].map((order) => ({ label: t(`sort.by.${order}`), checked: sideSort === order, run: () => setSideSort(order) })),
   { separator: true },
-  { label: t('sidebar.sort-chats'), icon: 'sparkle', run: () => {
-    if (!$('sort-groups').hidden) drawSortGroups();
-    sortDialog.showModal();
-    drawSortEstimate();
-  } },
+  { head: t('sort.view.label') },
+  ...['topics', 'folders'].map((view) => ({ label: t(`sort.view.${view}.label`), tip: t(`sort.view.${view}.tip`), checked: sessionView === view, run: () => setSessionView(view) })),
 ]);
 $('sort-notes').value = localStorage.getItem('sortNotes') ?? '';
 $('sort-notes').oninput = (event) => localStorage.setItem('sortNotes', event.target.value);
