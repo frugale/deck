@@ -2203,6 +2203,7 @@ function askBusy(busy, someIdle, text) {
 
 async function switchChatProcess(chat, options) {
   const result = await deck.switchAccount(options);
+  if (!result.error) catchUpSize(chat, options);
   if (chats.get(chat.id) === chat && (Object.hasOwn(result, 'claudeVersion') || result.stopped)) {
     chat.claudeVersion = result.claudeVersion;
     drawClaudeRestarts();
@@ -3008,6 +3009,14 @@ function applySize(chat) {
   // the scrollback, above the repaint. frugal: history rows that no longer fit the screen at the new width are not kept.
   flushLow(chat);
   chat.term.write('\x1b[m\x1b[H\x1b[2J', apply);
+}
+
+// A new size that arrives while Claude Code starts finds no process to take it: it is applied again once there is one.
+function catchUpSize(chat, { cols, rows }) {
+  if (chats.get(chat.id) !== chat || (chat.cols === cols && chat.rows === rows)) return;
+  chat.cols = cols;
+  chat.rows = rows;
+  applySize(chat);
 }
 
 // Ctrl+_ is the undo key of the Claude Code prompt; its TUI has no redo action (2.1.287).
@@ -7254,7 +7263,7 @@ async function openChat({ id, cwd, name, resume, group, space, handoff, chain, l
   if (result.error) {
     chat.state = 'error';
     chat.error = result.error;
-  }
+  } else catchUpSize(chat, size);
   chat.account = result.account;
   chat.claudeVersion = result.claudeVersion;
   // A handoff block starts Frugale mode in the new chat.
