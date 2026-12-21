@@ -376,7 +376,7 @@ pub struct Topiced { pub title: String, pub project: Option<String> }
 // One topic per session. A session in a project (its repo's name, or its folder's) takes the project's name; the rest group by the
 // title words they share: terms in at least two titles, strongest first by count times rarity (TF-IDF), each taking the sessions
 // it covers that no stronger term took. Names the person already uses keep their spelling.
-pub fn topics(items: &[Topiced], known: &[String]) -> Vec<String> {
+pub fn topics(items: &[Topiced], known: &[String]) -> Vec<Option<String>> {
     let mut spelled: Vec<(String, String)> = known.iter().map(|name| (norm(name), name.clone())).collect();
     let mut label = |name: String| -> String {
         let key = norm(&name);
@@ -399,7 +399,7 @@ pub fn topics(items: &[Topiced], known: &[String]) -> Vec<String> {
         let name = label(capitalize(term));
         for at in members { topics[loose[at]] = Some(name.clone()); }
     }
-    topics.into_iter().map(|topic| topic.unwrap_or_else(|| "Other".to_owned())).collect()
+    topics
 }
 
 pub struct GroupPlace { pub name: String, pub folders: Vec<String>, pub owners: Vec<String> }
@@ -757,11 +757,9 @@ mod tests {
             topiced("plan the garden", None), topiced("garden irrigation", None),
         ];
         let topics = topics(&items, &["Frugal Deck".to_owned()]);
-        assert_eq!(topics[..2], ["Frugal Deck", "Frugal Deck"]);
-        assert_eq!(topics[2..5], ["Invoice", "Invoice", "Invoice"]);
-        assert_eq!(topics[5], "Other");
-        assert_eq!(topics[6..], ["Garden", "Garden"]);
-        assert_eq!(super::topics(&[], &[]), Vec::<String>::new());
+        let names: Vec<_> = topics.iter().map(|topic| topic.as_deref()).collect();
+        assert_eq!(names, [Some("Frugal Deck"), Some("Frugal Deck"), Some("Invoice"), Some("Invoice"), Some("Invoice"), None, Some("Garden"), Some("Garden")]);
+        assert!(super::topics(&[], &[]).is_empty());
     }
 
     #[test]

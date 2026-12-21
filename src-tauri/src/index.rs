@@ -760,14 +760,6 @@ pub fn search_text(db: &Connection, query: &str) -> Result<Vec<String>> {
     Ok(found.into_iter().flatten().collect())
 }
 
-// The message of a session that best matches any of the queries' words, about 30 words around the match.
-pub fn excerpt(db: &Connection, session_id: &str, queries: &[String]) -> Result<Option<String>> {
-    let terms: Vec<String> = queries.iter().flat_map(|query| fts_terms(query)).collect();
-    if terms.is_empty() { return Ok(None); }
-    Ok(db.prepare_cached("SELECT snippet(session_text, 1, '', '', '…', 30) FROM session_text WHERE session_text MATCH ? AND session_id = ? ORDER BY rank LIMIT 1")?
-        .query_row(params![terms.join(" OR "), session_id], |r| r.get(0)).optional()?)
-}
-
 const FIND_LIMIT: usize = 100;
 const FIND_ROWS: i64 = 3000;
 // Below this many results, the search also tries words like the typed ones.
@@ -4495,8 +4487,6 @@ mod tests {
         assert!(find("secretword").is_empty(), "tool calls and meta lines are not indexed");
         assert!(find("icono nada").is_empty());
         assert!(find("\" a -").is_empty(), "no searchable word finds nothing");
-        assert_eq!(excerpt(&f.db, &id(1), &["nada".into(), "cache".into()]).unwrap().as_deref(), Some("Refreshed the Windows icon cache"));
-        assert_eq!(excerpt(&f.db, &id(2), &["cache".into()]).unwrap(), None);
         f.append(1, &f.user("windows otra vez", "2026-01-02T00:00:00Z"));
         scan(&f.db, &[root.clone()], |_, _| {}).unwrap();
         assert_eq!(find("otra icono"), [id(1)], "appended lines join the session's text");
