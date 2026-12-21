@@ -59,7 +59,7 @@ All captured from the release build with demo sessions.
 
 **Notifications.** Failed delegates, finished chats, summary progress and updates, in the corner of the window you pick.
 
-![Notification stack in the bottom-left corner: two failed delegates, each with its reason and a See details button](docs/screenshots/notifications.png)
+![Notification stack in the bottom-right corner: a failed delegate and a failed command, each with its reason and a See details button](docs/screenshots/notifications.png)
 
 **Search.** Finds chats by title and message; Ask AI searches by description.
 
@@ -67,7 +67,7 @@ All captured from the release build with demo sessions.
 
 **Settings > Chats.** Handoff behavior and which texts get summarized.
 
-![Settings, Chats section, with the handoff and summary options](docs/screenshots/settings-chats.png)
+![Settings, Chats section, with its subsections in the nav](docs/screenshots/settings-chats.png)
 
 **Settings > Notifications.** Corner, duration, how many at once, and which kinds.
 
