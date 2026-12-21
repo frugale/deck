@@ -77,4 +77,22 @@ const arrow = newer.map((line) => line.replace(/^❯ /, '› ')).with(at(newer, 
 assert.equal(terminalTrustPromptKey(terminal(arrow)), '\x1b[B');
 assert.equal(trustPromptKey(screen('No, exit', '› Yes, I trust this folder')), '\r');
 
+// Claude Code 2.1.353 rewrote the prompt: "Trust this folder?", or "repository" from a subfolder of one.
+const asks = (subject, no, yes, learn = 'Learn more') => [
+  '', '─'.repeat(60), `Trust this ${subject}?`, '', 'C:\\Users\\Guts', '',
+  'This is your home folder, so Yes lasts for this session', 'only.',
+  `Files here can run code without asking. ${learn}`, '', no, yes, '', 'enter to confirm · esc to cancel',
+];
+for (const subject of ['folder', 'repository']) {
+  const yes = `Yes, I trust this ${subject}`;
+  assert.equal(trustPromptKey(asks(subject, '❯ No, exit', yes)), '\x1b[B');
+  assert.equal(trustPromptKey(asks(subject, 'No, exit', `> ${yes}`)), '\r');
+  assert.equal(terminalTrustPromptKey(terminal(['shell line', ...asks(subject, 'No, exit', `❯ ${yes}`)])), '\r');
+}
+assert.equal(trustPromptKey(asks('folder', 'No, exit', '> Yes, I trust this folder', 'Learn more: https://code.claude.com/docs/en/permissions')), '\r');
+// Trust that reaches past the opened folder, a mismatched option or a missing warning is left to the user.
+assert.equal(trustPromptKey(asks('repository and your home folder', 'No, exit', '❯ Yes, I trust this repository and my home folder')), null);
+assert.equal(trustPromptKey(asks('folder', 'No, exit', '❯ Yes, I trust this repository')), null);
+assert.equal(trustPromptKey(asks('folder', 'No, exit', '❯ Yes, I trust this folder').filter((line) => !line.startsWith('Files'))), null);
+
 console.log('trust ok');
