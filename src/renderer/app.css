@@ -768,12 +768,12 @@ details[open] > summary > .disclosure { transform: rotate(90deg); }
 .stage__term { grid-row: 2; position: relative; min-height: 0; overflow: hidden; }
 .stage__bottom { grid-row: 3; min-width: 0; }
 /* The terminal sits in an inset box on the stage: darker paper, inset shadow. The padding is on .xterm so the fit addon counts it. */
-.term { position: absolute; inset: auto var(--space-xs) var(--space-xs); height: calc(100cqh - var(--head-h) - var(--foot-h) - 2 * var(--space-xs)); overflow: hidden; border-radius: var(--inner-radius); background: var(--color-paper-3); box-shadow: var(--shadow-inset); }
+.term { position: absolute; inset: auto var(--space-xs) var(--space-xs); height: calc(100cqh - var(--head-h) - var(--foot-h) - var(--slot-h, 0px) - 2 * var(--space-xs)); overflow: hidden; border-radius: var(--inner-radius); background: var(--color-paper-3); box-shadow: var(--shadow-inset); }
 .term .xterm { padding: var(--space-sm) var(--space-md); }
 .term .xterm .xterm-viewport { background-color: transparent; }
 
 /* A chat that took over a tab by a handoff: its earlier sessions sit above the terminal, which keeps the full height of the stage. */
-.chat-scroll { position: absolute; inset: auto 0 0; height: calc(100cqh - var(--head-h) - var(--foot-h)); overflow-x: hidden; overflow-y: auto; container-type: size; scrollbar-width: thin; overflow-anchor: none; }
+.chat-scroll { position: absolute; inset: auto 0 0; height: calc(100cqh - var(--head-h) - var(--foot-h) - var(--slot-h, 0px)); overflow-x: hidden; overflow-y: auto; container-type: size; scrollbar-width: thin; overflow-anchor: none; }
 .chat-scroll > .term { position: relative; inset: auto; height: calc(100cqh - 2 * var(--space-xs)); margin: var(--space-xs); }
 .earlier { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-lg); padding: var(--space-md) calc(var(--space-sm) + var(--space-xs)) var(--space-lg); background: var(--color-paper-2); }
 .earlier__top { display: grid; justify-items: start; gap: var(--space-xs); }
@@ -1508,6 +1508,7 @@ body { transition: opacity var(--dur-short) var(--ease-out); }
 .handoff__actions { display: flex; justify-content: flex-end; gap: var(--space-xs); }
 
 /* The Ctrl+G prompt editor: opens above the bottom bar of its own chat, never a new window. */
+#editor-slot { display: flow-root; }
 .editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); margin: 0 var(--space-sm) var(--space-xs); padding: var(--space-sm); border: 0; border-radius: var(--radius-card); background: var(--color-paper-2); }
 .editor textarea { min-height: 4.5rem; max-height: 40vh; field-sizing: content; resize: none; padding: var(--space-xs) var(--space-sm); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-paper-3); box-shadow: var(--shadow-inset); color: var(--color-ink); }
 .editor textarea:focus { border-color: var(--color-focus); box-shadow: var(--shadow-ring); outline: none; }

@@ -8308,6 +8308,12 @@ function selectIconTab(tab) {
     option.setAttribute('aria-selected', String(selected));
     option.tabIndex = selected ? 0 : -1;
     $(option.getAttribute('aria-controls')).hidden = !selected;
+// The prompt editor and the live field sit above the dock: the terminal gives up their height instead of sliding under the stage title.
+new ResizeObserver(() => {
+  stage.style.setProperty('--slot-h', `${$('editor-slot').offsetHeight}px`);
+  const chat = chats.get(activeId);
+  if (chat) syncSize(chat);
+}).observe($('editor-slot'));
   }
   placeIconPicker();
 }
