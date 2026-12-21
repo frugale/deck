@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { groupChats, buildTree, indexedHistory } from '../src/renderer/chats.mjs';
+import { groupChats, indexedHistory } from '../src/renderer/chats.mjs';
 import * as Split from '../src/renderer/split.mjs';
 
 const sessions = [
@@ -36,34 +36,6 @@ const handGrouped = groupChats([
 // The first non-null user group wins over the automatic topic, and is exposed.
 assert.equal(handGrouped[0].userGroup, 'Hand');
 assert.equal(handGrouped[0].topic, 'Hand');
-
-const treeChats = [
-  { id: 'a', space: 'Client A' },
-  { id: 'b' },
-  { id: 'c' },
-  { id: 'd' },
-];
-const tree = buildTree(treeChats, (chat) => (chat.id === 'd' ? 'b' : chat.id), { b: 'Work' });
-assert.deepEqual(tree.workspaces, [
-  { name: 'Client A', groups: [], chats: [treeChats[0]], spaces: [] },
-  { name: 'Work', groups: [['b', [treeChats[1], treeChats[3]]]], chats: [], spaces: [] },
-]);
-assert.deepEqual(tree.groups, [['c', [treeChats[2]]]]);
-
-const plain = buildTree(treeChats, (chat) => chat.id);
-assert.deepEqual(plain.workspaces, [{ name: 'Client A', groups: [], chats: [treeChats[0]], spaces: [] }]);
-
-// A workspace nests in another, created on the way if it holds nothing else; a loop leaves both on top.
-const nested = buildTree(treeChats, (chat) => (chat.id === 'd' ? 'b' : chat.id), { b: 'Work' }, { work: 'Clients', 'client a': 'clients' });
-assert.deepEqual(nested.workspaces.map((w) => [w.name, w.spaces.map((c) => c.name)]), [['Clients', ['Work', 'Client A']]]);
-const looped = buildTree(treeChats, (chat) => chat.id, {}, { 'Client A': 'X', X: 'Client A' });
-assert.deepEqual(looped.workspaces.map((w) => [w.name, w.spaces.length]), [['Client A', 0]]);
-assert.deepEqual(plain.groups, [['b', [treeChats[1]]], ['c', [treeChats[2]]], ['d', [treeChats[3]]]]);
-
-// spaceOf puts a chat in a workspace by itself, ahead of its folder's.
-const placed = buildTree(treeChats, (chat) => chat.id, { b: 'Work' }, {}, [], (chat) => chat.space ?? (chat.id === 'c' ? 'Work' : undefined));
-assert.deepEqual(placed.workspaces.find((w) => w.name === 'Work').chats, [treeChats[2]]);
-assert.deepEqual(placed.groups, [['d', [treeChats[3]]]]);
 
 const renderer = readFileSync(new URL('../src/renderer/app.js', import.meta.url), 'utf8');
 const rendererFunction = (name) => renderer.match(new RegExp(`^(?:async )?function ${name}\\([\\s\\S]*?^}`, 'm'))[0];

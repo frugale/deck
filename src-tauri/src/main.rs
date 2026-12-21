@@ -16,6 +16,7 @@ mod elevated;
 mod handoff;
 mod i18n;
 mod index;
+mod session_views;
 mod local_models;
 mod mcp;
 mod migrate;
@@ -304,6 +305,7 @@ fn main() {
             debug::debug_log,
             debug::debug_reveal,
             index::sessions_get,
+            index::sessions_projects,
             index::sessions_all,
             index::sessions_saved,
             index::record_folder_move,

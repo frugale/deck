@@ -8,8 +8,7 @@
 //               a .nav__label inside a zone is part of it. Multi-selection: chat rows with aria-selected="true" drag together.
 //   Rules       chat: into a group or workspace row, between chats, onto the No topic zone. group: into a workspace, between groups, onto the
 //               Groups zone. workspace: between workspaces, or into one (opts.accept decides). Anything else shows "not allowed".
-//   onMove(m)   m = { kind, ids, parentKind, parentId, beforeId, into }. Update the data and re-render synchronously: the rows glide to their
-//               new place. Return false to refuse. Async work may re-render later without the glide.
+//   onMove(m)   m = { kind, ids, parentKind, parentId, beforeId, into }. Return false to refuse, or a promise to glide after rendering.
 //   accept(m, T) optional: false makes that drop target "not allowed" (the data model has no such move).
 //   Optional    canDrag(kind, id, el); onStart({kind, ids}); onEnd(); onOutside(d|null) -> bool and onDropOutside(d) for drops outside the list
 //               (d = {kind, ids, x, y, el}; the split-view drop zones use them).
@@ -25,21 +24,25 @@ export function treeFlip(root, fn, o = {}) {
   const first = new Map();
   root.querySelectorAll(ITEM).forEach((el) => { const r = el.getBoundingClientRect(); if (r.height >= 1) first.set(itemKey(el), { left: r.left, top: r.top }); });
   if (o.from) o.from.forEach((v, k) => first.set(k, v));
-  fn();
-  if (reduced() || (o.abort && o.abort())) return;
-  const els = [...root.querySelectorAll(ITEM)], delta = new Map();
-  els.forEach((el) => { const f = first.get(itemKey(el)); if (!f) return; const l = el.getBoundingClientRect(); delta.set(el, { x: f.left - l.left, y: f.top - l.top }); });
-  const lifted = o.from ? new Set(o.from.keys()) : new Set();
-  els.forEach((el) => {
-    const d = delta.get(el); if (!d) return;
-    const anc = el.parentElement && el.parentElement.closest(ITEM), a = (anc && delta.get(anc)) || { x: 0, y: 0 };
-    const x = d.x - a.x, y = d.y - a.y, up = lifted.has(itemKey(el));
-    if (Math.abs(x) < 1 && Math.abs(y) < 1 && !up) return;
-    const zoom = el.currentCSSZoom || 1;
-    const from = { translate: (x / zoom) + 'px ' + (y / zoom) + 'px' }, to = { translate: '0px 0px' };
-    if (up) { from.scale = String(tokNum('--drag-lift')); from.opacity = '0.7'; to.scale = '1'; to.opacity = '1'; }
-    el.animate([from, to], { duration: tokNum('--dur-tree'), easing: tokStr('--ease-out') });
-  });
+  const animate = () => {
+    if (reduced() || (o.abort && o.abort())) return;
+    const els = [...root.querySelectorAll(ITEM)], delta = new Map();
+    els.forEach((el) => { const f = first.get(itemKey(el)); if (!f) return; const l = el.getBoundingClientRect(); delta.set(el, { x: f.left - l.left, y: f.top - l.top }); });
+    const lifted = o.from ? new Set(o.from.keys()) : new Set();
+    els.forEach((el) => {
+      const d = delta.get(el); if (!d) return;
+      const anc = el.parentElement && el.parentElement.closest(ITEM), a = (anc && delta.get(anc)) || { x: 0, y: 0 };
+      const x = d.x - a.x, y = d.y - a.y, up = lifted.has(itemKey(el));
+      if (Math.abs(x) < 1 && Math.abs(y) < 1 && !up) return;
+      const zoom = el.currentCSSZoom || 1;
+      const from = { translate: (x / zoom) + 'px ' + (y / zoom) + 'px' }, to = { translate: '0px 0px' };
+      if (up) { from.scale = String(tokNum('--drag-lift')); from.opacity = '0.7'; to.scale = '1'; to.opacity = '1'; }
+      el.animate([from, to], { duration: tokNum('--dur-tree'), easing: tokStr('--ease-out') });
+    });
+  };
+  const result = fn();
+  if (result?.then) return result.then(animate);
+  animate();
 }
 
 export function treeDrag(root, opts = {}) {
@@ -278,8 +281,12 @@ export function treeDrag(root, opts = {}) {
         s.items.forEach((i) => from.set(itemKey(i), { left: gr.left, top: gr.top }));
         let res;
         cleanup(); st = null;
-        treeFlip(root, () => { res = opts.onMove ? opts.onMove(m) : undefined; }, { from, abort: () => res === false });
-        if (res === false) flyBack(s.ghost, s.srcRect); else s.ghost.remove();
+        const flip = treeFlip(root, () => (res = opts.onMove?.(m)), { from, abort: () => res === false });
+        if (res === false) flyBack(s.ghost, s.srcRect);
+        else if (flip) {
+          const removeGhost = () => s.ghost.remove();
+          flip.then(removeGhost, removeGhost);
+        } else s.ghost.remove();
         stopClick(); if (opts.onEnd) opts.onEnd(); return;
       }
     } else if (mode === 'drop' && s.out && s.accept && opts.onDropOutside && opts.onDropOutside(outsideInfo()) !== false) {

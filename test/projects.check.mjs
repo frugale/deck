@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { coalesce, emptyOwners, PROJECT_ROOT, buildProjects, canPlace, cleanPath, duplicate, effectiveFolder, folderChange, folderNameError, nameError, ownsFolder, pathError } from '../src/renderer/projects.mjs';
+import { coalesce, PROJECT_ROOT, canPlace, cleanPath, duplicate, effectiveFolder, folderChange, folderNameError, nameError, ownsFolder, pathError } from '../src/renderer/projects.mjs';
 
 const owners = new Map([['group:infra', {}], ['workspace:deck', {}]]);
 assert.equal(nameError('   ', 'chat', owners), 'projects.error.title');
@@ -38,44 +38,20 @@ assert.equal(folderChange({ ...defaults, folder: 'F:/Work' }, 'F:/Work', 'f:/wor
 assert.equal(folderChange(defaults, 'F:/', 'f:/Work', 'f:/Work'), 'projects.error.inside');
 assert.equal(folderChange({ kind: 'group', folder: null }, 'F:/Work', 'F:/Work/Group', 'F:/Work/Group'), 'move');
 
-const model = buildProjects({
-  projectMeta: { workspace: { Empty: { position: 1 } }, group: { Empty: { position: 1 } }, chat: { recent: { description: 'Latest' }, old: { position: 2 }, loose: { position: 1 } } },
-  workspaceParents: { Inner: 'Outer' },
-  groupParents: { Child: 'Parent' },
-  workspaces: { Parent: 'Inner' },
-  sessions: [
-    { id: 'recent', chatId: 'chain', userGroup: 'CHILD', lastAt: '2026-12-16', cwd: 'F:\\Chat', tags: [] },
-    { id: 'old', chatId: 'chain', lastAt: '2026-12-15', cwd: 'F:\\Old', tags: [] },
-    { id: 'direct', chatId: 'direct', space: 'Outer', topic: 'AutoTopic', lastAt: '2026-12-14', cwd: 'F:\\Direct', tags: [] },
-    { id: 'loose', chatId: 'loose', noGroup: true, lastAt: '2026-12-13', cwd: 'F:\\Loose', tags: [] },
-  ],
-}, PROJECT_ROOT);
-assert.equal(model.count, 3);
-assert.equal(model.items.get('group:parent').count, 1);
-assert.equal(model.items.get('workspace:outer').path, 'F:/Chat');
-assert.equal(model.items.get('group:child').path, 'F:/Chat');
-assert.equal(model.items.get('chat:chain').session.earlier[0].id, 'old');
-assert.equal(model.items.get('chat:chain').description, 'Latest');
-assert.equal(model.items.get('chat:direct').parent.id, 'workspace:outer');
-assert.equal(model.items.get('chat:loose').parent, null);
-assert.equal(model.items.get('workspace:empty').path, PROJECT_ROOT + '/Empty');
-const { items } = model;
-assert.equal(items.get('chat:chain').position, 2);
-assert.equal(items.get('chat:loose').position, 1);
+const projectItem = (kind, name, parent = null, id = kind + ':' + name.toLowerCase()) => ({ id, kind, name, parent });
+const outer = projectItem('workspace', 'Outer');
+const inner = projectItem('workspace', 'Inner', outer);
+const parent = projectItem('group', 'Parent', inner);
+const child = projectItem('group', 'Child', parent);
+const items = new Map([
+  outer, inner, parent, child, projectItem('chat', '', child, 'chat:chain'), projectItem('chat', '', outer, 'chat:direct'), projectItem('chat', '', null, 'chat:loose'),
+].map((item) => [item.id, item]));
 assert.equal(canPlace([items.get('group:parent')], items.get('group:child'), items), false);
 assert.equal(canPlace([items.get('group:parent')], items.get('group:parent'), items), false);
 assert.equal(canPlace([items.get('workspace:inner')], items.get('workspace:outer'), items), false);
 assert.equal(canPlace([items.get('workspace:inner')], null, items), true);
 assert.equal(canPlace([items.get('chat:loose')], items.get('chat:direct'), items), false);
 assert.equal(canPlace([items.get('chat:chain'), items.get('chat:loose')], items.get('group:parent'), items), true);
-{
-  const empty = buildProjects({
-    projectMeta: { workspace: { Blank: { position: 1 }, Busy: { position: 2 } }, group: { Solo: { folder: 'F:/own', position: 1 } } },
-    sessions: [{ id: 'one', chatId: 'one', space: 'Busy', lastAt: '2026-12-16', cwd: 'F:/Chat' }],
-  });
-  assert.deepEqual(emptyOwners(empty).map((item) => item.id), ['workspace:blank', 'group:solo']);
-  assert.equal(empty.items.get('group:solo').path, 'F:/own');
-}
 console.log('projects check ok');
 
 {

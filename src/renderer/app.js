@@ -1,7 +1,7 @@
 import { Terminal } from '../../node_modules/@xterm/xterm/lib/xterm.mjs';
 import { FitAddon } from '../../node_modules/@xterm/addon-fit/lib/addon-fit.mjs';
 import { matchSessions } from './palette.mjs';
-import { groupChats, buildTree, indexedHistory } from './chats.mjs';
+import { groupChats, indexedHistory } from './chats.mjs';
 import { RULE_KEYS, effectiveSet, setActive, emptyDiff, hasRules, chainOf, rulesRoot } from './rules.mjs';
 import { parseMarkdown } from './markdown.mjs';
 import { catalog, shortModel, sortByScore, unavailableModels } from './opencode-models.mjs';
@@ -16,7 +16,7 @@ import { capPassed, capReached, passCap, switchTarget } from './caps.mjs';
 import { deckFrugalItems, fallbackFrugalRows, frugalItem, isFrugalServer, isFrugalSettingsCommand, itemText, optionEntry, parseFrugalValue, projectFolders, projectName, serializeFrugalValue } from './frugal-settings.mjs';
 
 import { closePlan, deckAccount, expandHome, groupMessages, ownerMoves, reviewModel, runOutcome, under } from './move-folder.mjs';
-import { PROJECT_ROOT, buildProjects, canPlace, cleanPath, coalesce, effectiveFolder, emptyOwners, folderChange, folderNameError, joinFolder, nameError, ownerKey, ownsFolder, pathError } from './projects.mjs';
+import { PROJECT_ROOT, canPlace, cleanPath, coalesce, effectiveFolder, folderChange, folderNameError, joinFolder, nameError, ownerKey, ownsFolder, pathError } from './projects.mjs';
 import * as Split from './split.mjs';
 import { treeDrag } from './tree-drag.mjs';
 
@@ -199,7 +199,7 @@ function sideChatStatus(session) {
 function drawStatus(chat) {
   chat.tab?.querySelector('.tab__open').firstElementChild.replaceWith(tabStatusIcon(chat.status));
   for (const row of $('groups').querySelectorAll(`[data-session="${chat.id}"]`)) setRowStatus(row, chat.status);
-  if (projectsVisible() && !projectBusy) paintProjectIndex();
+  drawProjectStatus(chat.id);
   render();
 }
 
@@ -8185,7 +8185,7 @@ deck.onExit((id, code) => {
   chat.state = 'exited';
   chat.exitCode = code;
   for (const row of $('groups').querySelectorAll(`[data-session="${CSS.escape(id)}"]`)) setRowStatus(row);
-  if (projectsVisible() && !projectBusy) paintProjectIndex();
+  drawProjectStatus(chat.id);
   render();
 });
 
@@ -8846,39 +8846,7 @@ function saveGroupOrder(order) {
   }
 }
 
-// Workspaces and groups share one order, so either can sit before the other at any level.
-let compareKeys = () => 0;
-const spaceKey = (name) => `workspace:${name}`;
-
-function orderGroups(tree) {
-  const keys = [];
-  const collect = (spaces) => {
-    for (const workspace of spaces) {
-      keys.push(spaceKey(workspace.name), ...workspace.groups.map(([key]) => key));
-      collect(workspace.spaces);
-    }
-  };
-  collect(tree.workspaces);
-  keys.push(...tree.groups.map(([key]) => key));
-  const saved = readGroupOrder();
-  const missing = keys.filter((key, index) => !saved.includes(key) && keys.indexOf(key) === index);
-  if (missing.length) {
-    saved.unshift(...missing);
-    saveGroupOrder(saved);
-  }
-  const rank = new Map(saved.map((key, index) => [key, index]));
-  compareKeys = (a, b) => (a === NO_TOPIC) - (b === NO_TOPIC) || rank.get(a) - rank.get(b);
-}
-
-// Child workspaces and groups in their shared order; a workspace's own chats follow them.
-function branchElements(spaces, groups, byTopic) {
-  return [
-    ...spaces.map((workspace) => [spaceKey(workspace.name), () => workspaceElement(workspace, byTopic)]),
-    ...groups.map(([key, list]) => [key, () => groupElement(key, list, byTopic)]),
-  ].sort(([a], [b]) => compareKeys(a, b)).map(([, make]) => make());
-}
-
-const workspaceCount = (workspace) => workspace.chats.length + workspace.groups.reduce((total, [, list]) => total + list.length, 0) + workspace.spaces.reduce((total, child) => total + workspaceCount(child), 0);
+const spaceKey = (name) => 'workspace:' + name;
 
 function placeGroup(key, workspace) {
   if (key.startsWith('workspace:')) deck.setWorkspaceParent(key.slice('workspace:'.length), workspace);
@@ -8970,22 +8938,29 @@ function sideMoveText(m) {
 const sideParent = (key) => (key.startsWith('workspace:') ? currentIndex.workspaceParents?.[sideSpace(key)] : currentIndex.workspaces?.[key]) ?? '';
 
 // The index answers a moment after the backend call; until then the local copy moves too, so the drop glides to its place.
-function setSideParent(key, workspace) {
+function setSideParent(key, workspace, edits) {
   placeGroup(key, workspace);
   const space = key.startsWith('workspace:');
   const map = space ? (currentIndex.workspaceParents ??= {}) : (currentIndex.workspaces ??= {});
-  if (workspace) map[space ? sideSpace(key) : key] = workspace;
-  else delete map[space ? sideSpace(key) : key];
+  const name = space ? sideSpace(key) : key;
+  if (workspace) map[name] = workspace;
+  else delete map[name];
+  edits.push([space ? 'workspaceParents' : 'workspaces', name, workspace]);
 }
 
-function setSideChatSpace(chat, space) {
+function setSideChatSpace(chat, space, edits) {
   placeChat(chat, { workspace: space });
   for (const s of currentIndex.sessions) if (s.chatId === chat.chatId) s.space = space || undefined;
+  edits.push(['sessions', chat.chatId, space]);
 }
 
-function redrawSide() {
-  drawnSignature = '';
-  renderSessions(currentIndex);
+function redrawSide(edits) {
+  const drawing = readSidebar(true, edits).catch((error) => drawIndexStatus({ error: String(error) }));
+  if (edits) {
+    sidebarMove = drawing;
+    drawing.finally(() => { if (sidebarMove === drawing) sidebarMove = null; });
+  }
+  return drawing;
 }
 
 // Groups and workspaces already listed where a move lands, in order, without the ones being moved.
@@ -8998,24 +8973,24 @@ function sideKids(m) {
 }
 
 // Applies a move and returns what undoes it.
-function moveInFolders(m) {
+function moveInFolders(m, edits) {
   const workspace = m.parentKind === 'ws' ? sideSpace(m.parentId) : '';
   if (m.kind === 'chat') {
     const moved = m.ids.map((id) => chatsById.get(id)).filter(Boolean);
     const before = moved.map((chat) => [chat, chat.space ?? '']);
-    for (const chat of moved) setSideChatSpace(chat, workspace);
-    return () => { for (const [chat, space] of before) setSideChatSpace(chat, space); };
+    for (const chat of moved) setSideChatSpace(chat, workspace, edits);
+    return (edits) => { for (const [chat, space] of before) setSideChatSpace(chat, space, edits); };
   }
   const before = m.ids.map((key) => [key, sideParent(key)]);
   const order = readGroupOrder();
   const kids = sideKids(m);
-  for (const key of m.ids) if (sideParent(key).toLowerCase() !== workspace.toLowerCase()) setSideParent(key, workspace);
+  for (const key of m.ids) if (sideParent(key).toLowerCase() !== workspace.toLowerCase()) setSideParent(key, workspace, edits);
   const rest = order.filter((key) => !m.ids.includes(key));
   const at = m.beforeId ? rest.indexOf(m.beforeId) : rest.indexOf(kids.at(-1)) + 1 || -1;
   rest.splice(at < 0 ? rest.length : at, 0, ...m.ids);
   saveGroupOrder(rest);
-  return () => {
-    for (const [key, parent] of before) if (sideParent(key) !== parent) setSideParent(key, parent);
+  return (edits) => {
+    for (const [key, parent] of before) if (sideParent(key) !== parent) setSideParent(key, parent, edits);
     saveGroupOrder(order);
   };
 }
@@ -9036,15 +9011,18 @@ function onSideMove(m) {
     moveInTopics(m);
     return;
   }
-  const undo = moveInFolders(m);
-  redrawSide();
+  const edits = [];
+  const undo = moveInFolders(m, edits);
+  const draw = redrawSide(edits);
   showUndo(sideMoveText(m), () => {
     sideDrag.flip(() => {
-      undo();
-      redrawSide();
+      const edits = [];
+      undo(edits);
+      return redrawSide(edits);
     });
     showUndo(t('projects.undone'), null, true);
   });
+  return draw;
 }
 
 // Which drops make sense: false shows "not allowed" there.
@@ -9077,7 +9055,7 @@ function sideDragOutside(d) {
 }
 
 const sideDrag = treeDrag($('groups'), {
-  canDrag: (kind, id, item) => !item.closest('.pinned') && !projectBusy && !(kind === 'ws' && filteredWorkspace),
+  canDrag: (kind, id, item) => !item.closest('.pinned') && !projectBusy && !(kind === 'ws' && spaceFilter),
   onStart: ({ ids }) => {
     if (!ids.some((id) => sideSel.has(id))) clearSideSel();
   },
@@ -9275,7 +9253,7 @@ const spaceFolder = (name) => currentIndex?.sessions.filter((s) => withinSpace(s
 
 // A folder group is not a Projects item: it can join a workspace, start a chat in its folder, change its look and list its servers.
 // v3 order: Move to workspace, then New chat and the look, then MCP servers.
-function folderGroupMenu(key, label, look = [], folder = key, topic) {
+function folderGroupMenu(key, label, look) {
   fetchMcp({ folder: key }, 30_000);
   return [
     { label: t('menu.move-workspace'), icon: 'arrow-right', disabled: !spaceNames.length, sub: () => {
@@ -9284,7 +9262,7 @@ function folderGroupMenu(key, label, look = [], folder = key, topic) {
         ...(current ? [{ separator: true }, { label: t('organize.workspace.placeholder'), icon: 'x', run: () => placeGroup(key, '') }] : [])];
     } },
     { separator: true },
-    { label: t('bar.new.label'), icon: 'chat', run: () => startChat(folder, topic) },
+    { label: t('bar.new.label'), icon: 'chat', run: () => startChat(key) },
     ...look,
     { separator: true },
     { label: t('mcp.title'), icon: 'plug', run: () => openMcpDialog({ folder: key }) },
@@ -9297,7 +9275,6 @@ async function withSideModel(run) {
   if (!frugalSettingsData && !frugalSettingsLoading) await loadFrugalSettings();
   await refreshProjectSessions();
   if (projectSessionsError) return projectUndo(t('sidebar.index.error', { error: projectSessionsError }), null, 4500);
-  paintProjectIndex();
   return run(projectModel.items);
 }
 
@@ -9390,18 +9367,25 @@ function treeElement(key, kind) {
   return element;
 }
 
-function groupElement(key, chats, byTopic) {
+const sideChats = (ids) => ids.map((id) => chatsById.get(id));
+
+function groupElement({ name: key, chats: ids }) {
+  const chats = sideChats(ids);
   const group = treeElement(key, 'grp');
-  const label = byTopic ? groupLabel(key) : folderName(key);
+  const label = folderName(key);
   const target = { kind: 'group', name: key, label, fallback: 'folder', chats: () => chats };
   const summary = treeSummary(sidebarMark(target, sidebarIcon(target)), label, chats.length);
-  summary.dataset.tip = byTopic ? label : key;
-  addMenu(summary, label, () => folderGroupMenu(key, label, sidebarIconMenu(target, summary), byTopic ? chats[0]?.cwd ?? key : key, byTopic ? key : undefined));
+  summary.dataset.tip = key;
+  addMenu(summary, label, () => folderGroupMenu(key, label, sidebarIconMenu(target, summary)));
   group.append(summary, chatList(limitedChats(key, chats), 'tree__kids', t('sidebar.empty.group')));
   return group;
 }
 
-function workspaceElement(workspace, byTopic) {
+function folderBranchElement(branch) {
+  return branch.kind === 'workspace' ? workspaceElement(branch) : groupElement(branch);
+}
+
+function workspaceElement(workspace) {
   const key = spaceKey(workspace.name);
   const group = treeElement(key, 'ws');
   group.dataset.workspace = workspace.name;
@@ -9409,24 +9393,21 @@ function workspaceElement(workspace, byTopic) {
   const target = {
     kind: 'workspace', name, label: name, fallback: 'workspace',
     chats: () => [...chatsById.values()].filter((chat) => withinSpace(
-      chat.space ?? currentIndex.workspaces?.[byTopic ? chat.topic ?? NO_TOPIC : chat.cwd], name, currentIndex,
+      chat.space ?? currentIndex.workspaces?.[chat.cwd], name, currentIndex,
     )),
   };
-  const count = workspaceCount(workspace);
+  const { count } = workspace;
   const summary = treeSummary(sidebarMark(target, sidebarIcon(target)), name, count);
   summary.dataset.tip = name;
   addNodeActions(summary, 'workspace', name, count);
   group.append(
     summary,
-    chatList([...branchElements(workspace.spaces, workspace.groups, byTopic), ...limitedChats(key, workspace.chats)], 'tree__kids', t('sidebar.empty.workspace')),
+    chatList([...workspace.branches.map(folderBranchElement), ...limitedChats(key, sideChats(workspace.chats))], 'tree__kids', t('sidebar.empty.workspace')),
   );
   return group;
 }
 
-const sideChats = (items) => items.filter((item) => item.kind === 'chat').map((item) => chatsById.get(item.session.chatId) ?? item.session);
-// A folder that was once moved into a workspace is stored like a group name; with no chats it is not one.
-const sideOwners = (items) => items.filter((item) => item.kind !== 'chat' && (item.count || !/[/\\]/.test(item.name)));
-const sideSubtreeChats = (item) => [...sideChats(item.children), ...sideOwners(item.children).flatMap(sideSubtreeChats)];
+const sideSubtreeChats = (item) => [...sideChats(item.chats), ...item.branches.flatMap(sideSubtreeChats)];
 
 // A workspace or group of the topic view, from the same tree as Settings > Projects.
 function projectElement(item) {
@@ -9441,23 +9422,9 @@ function projectElement(item) {
   addNodeActions(summary, kind, name, item.count);
   group.append(
     summary,
-    chatList([...sideOwners(item.children).map(projectElement), ...limitedChats(key, sideChats(item.children))], 'tree__kids', t(workspace ? 'sidebar.empty.workspace' : 'sidebar.empty.group')),
+    chatList([...item.branches.map(projectElement), ...limitedChats(key, sideChats(item.chats))], 'tree__kids', t(workspace ? 'sidebar.empty.workspace' : 'sidebar.empty.group')),
   );
   return group;
-}
-
-// The sidebar's top-level sections: [zone, label, elements]. data-zone is ws, grp or none (chats with no group, at the root).
-function topicZones(model) {
-  if (filteredWorkspace) {
-    const item = model.items.get(ownerKey('workspace', filteredWorkspace.name));
-    return item ? [['ws', t('sidebar.workspaces'), [projectElement(item)]]] : [];
-  }
-  const owners = sideOwners(model.roots);
-  return [
-    ['ws', t('sidebar.workspaces'), owners.filter((item) => item.kind === 'workspace').map(projectElement)],
-    ['grp', t('sidebar.groups'), owners.filter((item) => item.kind === 'group').map(projectElement)],
-    ['none', t('sidebar.no-topic'), limitedChats(NO_TOPIC, sideChats(model.roots))],
-  ];
 }
 
 // Sections that have rows, each under its label and apart from the next by a separator.
@@ -9504,58 +9471,41 @@ function* workspaceEntries(spaces, depth = 0) {
   }
 }
 
-function drawSpaces(chats, index, treeSpaces, model) {
-  const parents = index.workspaceParents ?? {};
-  const names = [
-    ...treeSpaces.map(({ name }) => name),
-    ...Object.keys(index.projectMeta?.workspace ?? {}),
-    ...chats.map((chat) => chat.space),
-    ...Object.values(index.workspaces ?? {}),
-    ...Object.values(parents),
-    ...Object.keys(parents),
-  ].filter(Boolean);
-  spaceNames = [...new Set(names)].sort((a, b) => a.localeCompare(b, 'en-US'));
-  const { workspaces } = buildTree([], undefined, undefined, parents, names);
-  spaceOptions = [
-    { value: '', label: t('sidebar.all-workspaces'), icon: 'workspace' },
-    ...Array.from(workspaceEntries(workspaces), ({ workspace, depth }) => ({
-      value: workspace.name.toLowerCase(), label: workspace.name, icon: workspace.spaces.length ? 'workspace' : 'topic', depth, workspace,
-    })),
-  ];
-  const chosen = spaceOptions.find((option) => option.value === spaceFilter) ?? spaceOptions[0];
-  spaceFilter = chosen.value;
-  filteredWorkspace = chosen.workspace;
-  const counts = new Map(model
-    ? [...model.items.values()].filter((item) => item.kind === 'workspace').map((item) => [item.name.toLowerCase(), item.count])
-    : treeSpaces.map((workspace) => [workspace.name.toLowerCase(), workspaceCount(workspace)]));
-  const countOf = (value) => (value === '' ? chats.length : counts.get(value) ?? 0);
-  // Rebuilt only on a change: replacing the options closes an open picker.
-  const view = JSON.stringify(spaceOptions.map(({ value, label, depth }) => [value, label, depth, countOf(value)]));
-  if (view !== drawnSpaces) {
-    drawnSpaces = view;
-    for (const option of spaceSelect.querySelectorAll('option')) option.remove();
-    spaceSelect.append(...spaceOptions.map(({ value, label, icon: name, depth = 0 }, index) => {
-      const option = node('option');
-      option.value = String(index);
-      option.style.setProperty('--depth', depth);
-      option.append(icon(name), label, ' ', node('span', 'meta', countOf(value)));
-      return option;
-    }));
+function drawSpaces(side) {
+  const label = t('sidebar.all-workspaces');
+  const source = side.pickerSignature + label;
+  if (source !== spacePickerSource) {
+    spacePickerSource = source;
+    spaceOptions = [
+      { value: '', label, icon: 'workspace', count: side.chats.length, depth: 0 },
+      ...Array.from(workspaceEntries(side.picker), ({ workspace, depth }) => ({
+        value: workspace.name.toLowerCase(), label: workspace.name, icon: workspace.spaces.length ? 'workspace' : 'topic',
+        count: workspace.count, depth,
+      })),
+    ];
+    // Replacing the options closes an open picker.
+    const view = JSON.stringify(spaceOptions);
+    if (view !== drawnSpaces) {
+      drawnSpaces = view;
+      for (const option of spaceSelect.querySelectorAll('option')) option.remove();
+      spaceSelect.append(...spaceOptions.map(({ label, icon: name, count, depth }, index) => {
+        const option = node('option');
+        option.value = String(index);
+        option.style.setProperty('--depth', depth);
+        option.append(icon(name), label, ' ', node('span', 'meta', count));
+        return option;
+      }));
+    }
   }
-  spaceSelect.value = String(spaceOptions.indexOf(chosen));
-}
-
-function drawGroupNames(index) {
-  groupNames = [...new Set([...index.sessions.map((session) => session.topic), ...Object.keys(index.projectMeta?.group ?? {})].filter(Boolean))]
-    .sort((a, b) => a.localeCompare(b, 'en-US'));
+  spaceSelect.value = String(spaceOptions.findIndex((option) => option.value === spaceFilter));
 }
 
 let drawnView;
 let sideSeen = null;
 const spaceSelect = $('space-filter');
 let drawnSpaces = '';
+let spacePickerSource = '';
 let spaceFilter = '';
-let filteredWorkspace;
 let spaceNames = [];
 let spaceOptions = [];
 let groupNames = [];
@@ -9576,6 +9526,8 @@ function renderSessions(index) {
   if (!index) return;
   const first = index.cached && !currentIndex?.cached;
   const started = first ? performance.now() : null;
+  const side = index.sidebar ?? currentIndex?.sidebar;
+  index.sidebar = side;
   currentIndex = index;
   if (sidebarImages.size) {
     const files = new Set(Object.values(index.sidebarIcons ?? {}).flatMap((icons) =>
@@ -9602,68 +9554,40 @@ function renderSessions(index) {
   if (projectsVisible() && !projectBusy) paintProjectIndex();
   queueProjectRefresh();
 
-  // Transcripts change every second during a turn; rebuilding only when the list changes keeps focus and scroll.
-  const signature = `${sessionView}\n${JSON.stringify(index.workspaces ?? {})}\n${JSON.stringify(index.workspaceParents ?? {})}\n${JSON.stringify(index.groupParents ?? {})}\n${JSON.stringify(index.projectMeta ?? {})}\n${projectThreshold(localStorage.getItem('projectsLargeGroup'))}\n${projectSuggest()}\n${localStorage.getItem('projectsNoSuggest')}\n${JSON.stringify(index.sidebarIcons ?? {})}\n${index.ambiguous.length}\n${index.sessions.map((s) => `${s.id}\n${s.chatId}\n${s.title}\n${s.cwd}\n${new Date(s.lastAt).toDateString()}\n${s.pinned}\n${s.deck}\n${s.space}\n${s.tags}\n${s.topic}\n${s.userGroup ?? ''}\n${s.noGroup ?? ''}`).join('\n')}`;
+  if (!side) return;
+
+  const signature = JSON.stringify([side.signature, projectThreshold(localStorage.getItem('projectsLargeGroup')),
+    projectSuggest(), localStorage.getItem('projectsNoSuggest')]);
   if (signature === drawnSignature) {
     updateExternalCount();
     return;
   }
   drawnSignature = signature;
 
-  const sessions = index.sessions.filter((s) => s.deck);
-  const allChats = groupChats(sessions);
   chatsById.clear();
-  for (const chat of allChats) chatsById.set(chat.chatId, chat);
-
-  const byTopic = sessionView === 'topics';
-  const keyOf = (chat) => (byTopic ? chat.topic ?? NO_TOPIC : chat.cwd);
-  const unpinned = allChats.filter((chat) => !chat.pinned);
-  // In the folders view a chat whose group sits in a workspace shows in that workspace, as Projects places it.
-  const lower = (map) => new Map(Object.entries(map ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
-  const groupSpaces = lower(index.workspaces);
-  const groupUp = lower(index.groupParents);
-  const groupSpace = (name) => {
-    for (let at = name?.toLowerCase(), seen = new Set(); at && !seen.has(at); seen.add(at), at = groupUp.get(at)?.toLowerCase()) {
-      if (groupSpaces.get(at)) return groupSpaces.get(at);
-    }
-    return null;
-  };
-  const spaceOf = (chat) => chat.space ?? (byTopic || chat.noGroup ? null : groupSpace(chat.userGroup ?? chat.topic));
-  const tree = buildTree(unpinned, keyOf, index.workspaces, index.workspaceParents, [], spaceOf);
-  const treeSpaces = Array.from(workspaceEntries(tree.workspaces), ({ workspace }) => workspace);
-  const unpinnedIds = new Set(unpinned.map((chat) => chat.chatId));
-  const model = byTopic ? buildProjects({ ...index, sessions: sessions.filter((s) => unpinnedIds.has(s.chatId)) }, projectMainFolder()) : null;
-  drawSpaces(allChats, index, treeSpaces, model);
-  drawGroupNames(index);
-  const workspaceNames = filteredWorkspace && new Set(Array.from(workspaceEntries([filteredWorkspace]), ({ workspace }) => workspace.name.toLowerCase()));
-  const pinned = allChats.filter((chat) => {
-    if (!chat.pinned) return false;
-    if (spaceFilter === '') return true;
-    const name = spaceOf(chat) ?? index.workspaces?.[keyOf(chat)];
-    return workspaceNames.has(name?.toLowerCase());
-  });
-  const selected = filteredWorkspace && treeSpaces.find(({ name }) => name.toLowerCase() === spaceFilter);
-  const { workspaces: spaces, groups } = tree;
-  orderGroups(tree);
-  // The folders view is built from chats, so workspaces and groups with none come from the Projects model.
-  const empty = byTopic || filteredWorkspace ? [] : emptyOwners(buildProjects({ ...index, sessions }, projectMainFolder()));
-  const emptySpaces = empty.filter((item) => item.kind === 'workspace').map(projectElement);
-  const emptyGroups = empty.filter((item) => item.kind === 'group').map(projectElement);
+  for (const chat of side.chats) chatsById.set(chat.chatId, chat);
+  spaceFilter = side.filter;
+  drawSpaces(side);
+  const byName = (a, b) => a.localeCompare(b, 'en-US');
+  spaceNames = side.spaceNames.toSorted(byName);
+  groupNames = side.groupNames.toSorted(byName);
+  if (side.order.length !== readGroupOrder().length) saveGroupOrder(side.order);
+  const pinned = sideChats(side.pinned);
+  const branch = side.topics ? projectElement : folderBranchElement;
   const focused = document.activeElement?.dataset?.session;
   const focusedRow = document.activeElement?.closest('.tree > summary');
   const focusedButton = focusedRow && [...focusedRow.querySelectorAll('button')].indexOf(document.activeElement);
   const list = $('groups');
   list.replaceChildren(
     ...(pinned.length ? [pinnedElement(pinned)] : []),
-    ...sideZones(model ? topicZones(model)
-      : filteredWorkspace ? (selected ? [['ws', t('sidebar.workspaces'), [workspaceElement(selected, byTopic)]]] : [])
-        : [
-          ['ws', t('sidebar.workspaces'), [...branchElements(spaces, [], byTopic), ...emptySpaces]],
-          ['grp', t('sidebar.groups'), [...branchElements([], groups, byTopic), ...emptyGroups]],
-        ], pinned.length > 0),
+    ...sideZones([
+      ['ws', t('sidebar.workspaces'), [...side.workspaces.map(branch), ...side.emptyWorkspaces.map(projectElement)]],
+      ['grp', t('sidebar.groups'), [...side.groups.map(branch), ...side.emptyGroups.map(projectElement)]],
+      ['none', t('sidebar.no-topic'), limitedChats(NO_TOPIC, sideChats(side.loose))],
+    ], pinned.length > 0),
   );
   // Only a change of view fades: the list also rebuilds while transcripts update.
-  const view = JSON.stringify([sessionView, spaceFilter]);
+  const view = JSON.stringify([side.topics, spaceFilter]);
   // Rows that were not there on the last draw of this view slide in, as deck.html does.
   const keyed = [...list.querySelectorAll('[data-session], details.tree > summary')];
   const rowKey = (row) => row.dataset.session ?? row.parentElement.dataset.treeKey;
@@ -10221,8 +10145,7 @@ function attachCombo(input, names) {
 
 spaceSelect.onchange = () => {
   spaceFilter = spaceOptions[Number(spaceSelect.value)].value;
-  drawnSignature = '';
-  renderSessions(currentIndex);
+  redrawSide();
 };
 
 const viewRadios = document.querySelectorAll('input[name="session-view"]');
@@ -10231,7 +10154,7 @@ function setSessionView(view) {
   sessionView = view;
   localStorage.setItem('sessionView', view);
   for (const radio of viewRadios) radio.checked = radio.value === view;
-  renderSessions(currentIndex);
+  redrawSide();
 }
 
 // An error stays. Success clears after a few seconds, unless a later status replaced it.
@@ -10493,8 +10416,11 @@ function loadSettingsPanel(name) {
   if (name === 'projects') {
     renderProjectSettings();
     paintProjectIndex();
-    if (currentIndex && !currentIndex.error) refreshProjectSessions();
-    else refreshProjects().catch(showProjectIndexError);
+    if (currentIndex && !currentIndex.error) {
+      renderProjectTree();
+      renderProjectDetails();
+      refreshProjectSessions();
+    } else refreshProjects().catch(showProjectIndexError);
   }
   const frugal = ['chats', 'projects', 'tools', 'system'].includes(name) || (name === 'accounts' && !$('settings-api-keys-backup').closest('[data-subp]').hidden);
   if (frugal && !frugalSettingsLoading) loadFrugalSettings();
@@ -10546,6 +10472,7 @@ let projectSessionsError = '';
 let projectRefresh = 0;
 let projectBusy = false;
 let projectSignature = '';
+let projectFolder;
 let projectDetailSignature = '';
 
 const projectsVisible = () => settingsDialog.open && !projectsSection.hidden;
@@ -10897,6 +10824,22 @@ function projectChatStatus(item) {
   return statusIcon(Object.hasOwn(STATUS_LABEL, status) ? status : 'replied');
 }
 
+function setProjectChatTip(button, item) {
+  const count = item.session.earlier.length + 1;
+  button.dataset.tip = [item.name, button.firstElementChild.getAttribute('aria-label'), count > 1 && tp('chat.history.label', count)].filter(Boolean).join('\n');
+}
+
+function drawProjectStatus(id) {
+  if (!projectsVisible() || projectBusy) return;
+  const button = projectsTree.querySelector('[data-project-session="' + CSS.escape(id) + '"]');
+  const item = projectModel.items.get(button?.dataset.project);
+  if (item) {
+    button.firstElementChild.replaceWith(projectChatStatus(item));
+    setProjectChatTip(button, item);
+  }
+  if (projectModel.items.get(projectSelected)?.session?.id === id) renderProjectDetails();
+}
+
 function projectDate(session, className) {
   const date = new Date(session.lastAt ?? NaN);
   const time = node('time', className);
@@ -10914,10 +10857,9 @@ function projectChatRows(list, key, loose = false) {
     row.dataset.dropNode = item.id;
     const button = projectNodeButton(projectButton('', (event) => selectProject(item, event), 'row session'), item, 'main');
     button.draggable = !item.session.projectPending;
-    const mark = projectChatStatus(item);
-    const count = item.session.earlier.length + 1;
-    button.dataset.tip = [item.name, mark.getAttribute('aria-label'), count > 1 && tp('chat.history.label', count)].filter(Boolean).join('\n');
-    button.append(mark, node('span', 'session__title row__t', item.name), projectDate(item.session, 'count'));
+    button.dataset.projectSession = item.session.id;
+    button.append(projectChatStatus(item), node('span', 'session__title row__t', item.name), projectDate(item.session, 'count'));
+    setProjectChatTip(button, item);
     row.append(button, projectMore(item, 'btn btn--icon chatline__more'));
     return row;
   });
@@ -11076,28 +11018,18 @@ function paintProjectIndexState() {
   $('project-index-retry').hidden = !error;
 }
 
-function paintProjectIndex() {
-  const index = currentIndex ?? {};
+function paintProjectIndex(result) {
   paintProjectIndexState();
-  projectNewGroup.disabled = projectNewWorkspace.disabled = !currentIndex || Boolean(index.error);
-  const sessions = (projectSessions ?? index.sessions ?? []).filter((session) =>
-    session.deck && (!session.archived || chats.has(session.id))).map((session) => {
-    const start = projectStarts.get(session.id);
-    return start ? { ...session, title: start.title, userGroup: start.userGroup, space: start.space, projectPending: true } : session;
-  });
-  if (projectStarts.size) {
-    const indexed = new Set(sessions.map((session) => session.id));
-    for (const start of projectStarts.values()) {
-      if (!indexed.has(start.id) && chats.has(start.id)) sessions.push(start);
-    }
-  }
-  const mainFolder = projectMainFolder();
-  const signature = JSON.stringify([mainFolder, index.workspaces, index.workspaceParents, index.groupParents, index.projectMeta, index.sidebarIcons,
-    sessions.map((s) => [s.id, s.chatId, s.title, s.deckTitle, s.cwd, s.lastAt, s.space, s.topic, s.userGroup, s.noGroup, s.projectPending, projectStatus(s)])]);
-  if (signature === projectSignature) return;
-  projectSignature = signature;
+  projectNewGroup.disabled = projectNewWorkspace.disabled = !currentIndex || Boolean(currentIndex.error);
+  if (!result?.model) return;
+  projectSignature = result.signature;
+  const { items, roots, count } = result.model;
   const previous = projectModel;
-  projectModel = buildProjects({ ...index, sessions }, mainFolder);
+  for (const item of items) {
+    item.parent = items[item.parent] ?? null;
+    item.children = item.children.map((at) => items[at]);
+  }
+  projectModel = { items: new Map(items.map((item) => [item.id, item])), roots: roots.map((at) => items[at]), count };
   if (projectQuery) {
     for (const item of projectModel.items.values()) {
       if (item.kind === 'chat' || previous.items.has(item.id)) continue;
@@ -11114,14 +11046,19 @@ function paintProjectIndex() {
 // Index events arrive faster than a full read finishes, so a newer request must not cancel the running one.
 const refreshProjectSessions = coalesce(async () => {
   try {
-    const sessions = await deck.getAllSessions();
-    projectSessions = Array.isArray(sessions) ? sessions : (currentIndex?.sessions ?? []);
+    const mainFolder = projectMainFolder();
+    const result = await deck.getProjects({
+      mainFolder, signature: projectSignature, openIds: [...chats.keys()], starts: [...projectStarts.values()],
+    });
+    projectFolder = mainFolder;
+    projectSessions = result.sessions;
     projectSessionsError = '';
     saveNewProjectTitles(projectSessions);
+    paintProjectIndex(result);
   } catch (error) {
     projectSessionsError = String(error);
+    if (projectsVisible()) paintProjectIndex();
   }
-  if (projectsVisible()) paintProjectIndex();
 });
 
 function queueProjectRefresh() {
@@ -11136,9 +11073,7 @@ async function refreshProjects() {
   clearTimeout(projectRefresh);
   projectRefresh = 0;
   try {
-    const index = await deck.getSessions(Number(sidebarDays()));
-    sidebarUpdates++;
-    renderSessions(index);
+    await readSidebar(true);
   } finally {
     clearTimeout(projectRefresh);
     projectRefresh = 0;
@@ -14373,7 +14308,7 @@ function drawFrugalRows() {
   for (const chat of chats.values()) checkCap(chat);
   if (projectsVisible()) {
     renderProjectSettings();
-    paintProjectIndex();
+    if (projectMainFolder() !== projectFolder) refreshProjectSessions();
   }
 }
 
@@ -17630,6 +17565,7 @@ drawMaximizeButton(false);
 deck.onMaximized(drawMaximizeButton);
 let sidebarUpdates = 0;
 let sidebarFrame = 0;
+let sidebarMove;
 let pendingSidebar;
 function queueSidebar(index) {
   if (!index.cached) return drawIndexStatus(index);
@@ -17643,14 +17579,24 @@ function queueSidebar(index) {
     if (next.update === sidebarUpdates && next.index.days === Number(sidebarDays())) renderSessions(next.index);
   });
 }
-const loadSidebar = coalesce(async () => {
+async function readSidebar(immediate, edits) {
   const update = ++sidebarUpdates;
   try {
-    const index = await deck.getSessions(Number(sidebarDays()));
-    if (update === sidebarUpdates) queueSidebar(index);
+    const index = await deck.getSessions(Number(sidebarDays()), {
+      topics: sessionView === 'topics', spaceFilter, groupOrder: readGroupOrder(), edits,
+      signature: currentIndex?.sidebar?.signature,
+    });
+    if (update !== sidebarUpdates) return;
+    if (immediate) renderSessions(index);
+    else queueSidebar(index);
   } catch (error) {
-    if (update === sidebarUpdates) drawIndexStatus({ sessions: [], error: String(error) });
+    if (immediate) throw error;
+    if (update === sidebarUpdates) drawIndexStatus({ error: String(error) });
   }
+}
+const loadSidebar = coalesce(async () => {
+  if (sidebarMove) await sidebarMove;
+  await readSidebar();
 });
 deck.onSessionProgress((progress) => {
   if (pendingSidebar?.index.indexing) pendingSidebar.index.progress = progress;

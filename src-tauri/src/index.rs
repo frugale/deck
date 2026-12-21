@@ -2317,7 +2317,7 @@ impl Index {
         self.with_launch_index(|index| workspaces_of(index, space, topic, folder))
     }
 
-    // chats.mjs groupChats: a chat's group and workspace come from any of its sessions, so a session continued from it has them too.
+    // Like the sidebar, a chat's group and workspace come from any of its sessions, so a session continued from it has them too.
     pub fn chat_place(&self, id: &str) -> (Option<String>, Value) {
         self.with_launch_index(|index| chat_place(index, id))
     }
@@ -2677,10 +2677,24 @@ pub async fn record_folder_move(index: State<'_, Index>, from: PathBuf, to: Path
 }
 
 #[tauri::command]
-pub async fn sessions_get(app: AppHandle, days: u64) -> std::result::Result<Value, String> {
+pub async fn sessions_get(app: AppHandle, days: u64, view: Option<crate::session_views::SidebarOptions>) -> std::result::Result<Value, String> {
     let days = if matches!(days, 0 | 7 | 30 | 90) { days } else { 0 };
     app.state::<Index>().sidebar_days.store(days, Ordering::Relaxed);
-    tauri::async_runtime::spawn_blocking(move || sidebar_of(&app)).await.map_err(|error| error.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut snapshot = sidebar_of(&app);
+        if let Some(view) = view {
+            snapshot["sidebar"] = crate::session_views::sidebar(&mut snapshot, view);
+        }
+        snapshot
+    }).await.map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn sessions_projects(app: AppHandle, options: crate::session_views::ProjectOptions) -> std::result::Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let snapshot = app.state::<Index>().state.lock().unwrap().clone();
+        crate::session_views::projects(&snapshot, options)
+    }).await.map_err(|error| error.to_string())
 }
 
 #[tauri::command]
