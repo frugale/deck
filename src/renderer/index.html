@@ -261,7 +261,7 @@
       <button id="path" class="btn btn--ghost btn--xs path" type="button" data-tip="Open this folder" data-i18n-tip="readout.folder.tip"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-folder"/></svg><span></span></button>
       <p id="split-keys" class="foot__keys" hidden><span><kbd>Ctrl</kbd> <kbd>1–4</kbd> <span data-i18n="split.keys.focus">focus</span></span><span><kbd>Ctrl</kbd> <kbd>\</kbd> <span data-i18n="split.keys.split">split</span></span><span><kbd>Ctrl</kbd> <kbd>W</kbd> <span data-i18n="split.keys.close">close pane</span></span></p>
       <span class="status__fill"></span>
-      <button id="usage-open" class="btn btn--ghost btn--xs ctx dk dk--3" type="button" popovertarget="usage" aria-label="Usage" data-i18n-aria-label="usage.label" hidden><span class="meter meter--sm" aria-hidden="true"></span><span class="num"></span></button>
+      <button id="usage-open" class="btn btn--ghost btn--xs ctx dk dk--3" type="button" aria-label="Usage" data-i18n-aria-label="usage.label" hidden><span class="meter meter--sm" aria-hidden="true"></span><span class="num"></span></button>
       <select id="dock-model" class="select" aria-label="Model" data-i18n-aria-label="account.model.label" disabled><button><selectedcontent></selectedcontent></button></select>
       <select id="dock-effort" class="select" aria-label="Effort" data-i18n-aria-label="sort.effort.label" disabled><button><selectedcontent></selectedcontent></button></select>
       <span class="status__sep dk dk--1"></span>
@@ -327,17 +327,6 @@
   </div>
 </aside>
 <div id="info-resize" class="sidebar__resize info__resize" role="separator" aria-orientation="vertical" aria-label="Resize the details panel" tabindex="0" data-tip="Drag to resize. Double-click to reset" hidden data-i18n-aria-label="info.resize.label" data-i18n-tip="common.resize.tip"></div>
-</div>
-<div id="usage" class="usage" popover="auto" aria-label="Usage" data-i18n-aria-label="usage.label">
-  <div id="meter-context" class="meter" hidden data-i18n="usage.context.label">Context <meter aria-label="Context used" min="0" max="100" low="60" high="80" optimum="0" data-i18n-aria-label="usage.context.meter.label"></meter><span class="measured"></span></div>
-  <div id="usage-tokens" class="meter" hidden data-i18n="usage.tokens.label">Chat tokens <span class="measured"></span></div>
-  <div id="accounts-state" class="empty" hidden>
-    <p role="status"></p>
-    <button class="btn" type="button" hidden data-i18n="common.retry">Retry</button>
-  </div>
-  <div id="accounts" class="accounts"></div>
-  <p id="usage-delegates" class="usage__delegates" hidden><span data-i18n="usage.delegates.label">Delegates</span> <span id="usage-delegate-count" class="row__meta"></span></p>
-  <button id="usage-manage" class="btn btn--ghost usage__manage" type="button" data-i18n="usage.manage-accounts">Manage accounts…</button>
 </div>
 <div id="tools-pop" class="menu tools-pop" popover="auto" role="menu" aria-label="Tools" data-i18n-aria-label="bar.tools.label">
   <button class="menu__item" type="button" role="menuitem" data-tool="rec"><span class="tile"><svg class="icon" aria-hidden="true"><use href="#i-rec"/></svg></span><span><span data-i18n="settings.recorder.title">Deck Rec</span><small data-i18n="tools.rec.hint">Screen, window or area</small></span><span class="kbd" data-tool-keys="rec"></span></button>

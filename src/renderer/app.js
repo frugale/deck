@@ -810,20 +810,11 @@ const failureLabels = {
   limit: (time) => t('usage.limit-until', { time }),
   errors: (time) => t('usage.errors-until', { time }),
   config: (time) => t('usage.config-until', { time }),
-  benched: (ready, count) => tp('usage.benched-count', count, { ready }),
 };
 const benchTime = resetDay;
 const resetExact = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact' });
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
-
-function drawMeter(id, pct, text) {
-  const element = $(id);
-  element.hidden = pct === null || pct === undefined;
-  if (element.hidden) return;
-  element.querySelector('meter').value = pct;
-  element.querySelector('.measured').textContent = text;
-}
 
 // A reading whose window already reset says nothing about the current one.
 const liveLimit = (limit) => (limit && (!limit.resetsAt || limit.resetsAt * 1000 > Date.now()) ? limit : null);
@@ -1142,10 +1133,7 @@ function showVoiceOptions() {
 }
 
 async function confirmAccountAction(title, message, action, run) {
-  const usage = $('usage');
-  const reopen = usage.matches(':popover-open');
   const confirmed = await askConfirm(title, message, action, true);
-  if (reopen) usage.showPopover();
   if (confirmed) report(await run());
 }
 
@@ -1252,7 +1240,7 @@ const limitsDialog = $('limits-dialog');
 let limitsFor = null;
 
 function askLimits(account, opener) {
-  limitsFor = { account, opener, reopen: $('usage').matches(':popover-open') };
+  limitsFor = { account, opener };
   $('limits-title').textContent = t('account.limits.title', { name: account.name });
   $('limits-error').textContent = '';
   $('limits-caps').replaceChildren(capControl(account, 'fiveHour', t('usage.max-five-hour')), capControl(account, 'sevenDay', t('usage.max-weekly')));
@@ -1283,10 +1271,8 @@ $('limits-form').onsubmit = async (event) => {
 $('limits-cancel').onclick = () => limitsDialog.close();
 // The panel redraws on every status line, so focus goes back to the same account's More button if the first one is gone.
 limitsDialog.addEventListener('close', () => {
-  const { account, opener, reopen } = limitsFor;
-  if (reopen && !$('usage').matches(':popover-open')) $('usage').showPopover();
-  const panel = settingsDialog.open ? settingsDialog : $('usage');
-  (opener.isConnected ? opener : panel.querySelector(`.account__more[data-account="${CSS.escape(account.id)}"]`))?.focus();
+  const { account, opener } = limitsFor;
+  (opener.isConnected ? opener : settingsDialog.querySelector(`.account__more[data-account="${CSS.escape(account.id)}"]`))?.focus();
 });
 
 // The first local day of the spend period, as frugal writes spend.since: YYYY-MM-DD.
@@ -1575,38 +1561,6 @@ function useButton(account, label = t('account.use')) {
   return button;
 }
 
-// frugal: blocks are redrawn on every status line, so keyboard focus on Use is lost when a reading arrives.
-function accountBlock(account, featured) {
-  const block = node('section', 'account');
-  const head = node('div', 'row');
-  const main = node('div', 'row__main');
-  const controls = node('div', 'row__controls');
-  const age = account.limits?.at ? t('account.read-ago', { duration: spanText(Date.now() - account.limits.at) }) : '';
-  main.append(accountName(account, [account.configDir, featured ? '' : age]));
-  if (account.id === accountState.primary) controls.append(node('span', 'tag tag--primary', t('account.primary')));
-  if (account.signedIn && (!featured || switchable(account).length)) controls.append(useButton(account));
-  controls.append(withMenu(block, account));
-  head.append(main, controls);
-  block.append(head, ...loginLines(account));
-  const limits = accountLimits(account).filter(([, limit]) => limit);
-  if (limits.length) block.append(...limits.map(([label, limit]) => limitRow(label, limit)));
-  else if (!accountsLoading && !accountsError) {
-    const message = account.signedIn
-      ? t('account.no-reading.signed-in')
-      : t('account.no-reading.signed-out');
-    block.append(node('p', 'empty account__detail', message));
-  }
-  return block;
-}
-
-function delegateSummary(delegates) {
-  const benched = delegates.filter((delegate) => delegate.exhaustedUntil);
-  const ready = tp('usage.ready-count', delegates.length - benched.length);
-  return benched.some((delegate) => delegate.benchReason === 'errors' || delegate.benchReason === 'config')
-    ? failureLabels.benched(ready, benched.length)
-    : benched.length ? tp('usage.at-limit-count', benched.length, { ready }) : ready;
-}
-
 function delegateState(other) {
   let state = t('account.steps.ready');
   if (other.exhaustedUntil) {
@@ -1819,11 +1773,6 @@ function drawAccounts(quiet = false) {
   const drawn = JSON.stringify([accountState, current?.id, shown, Boolean(accountsLoading), accountsError, opencodeListed, Math.floor(Date.now() / 60_000)]);
   if (quiet && drawn === accountsDrawn) return;
   accountsDrawn = drawn;
-  drawAccountStatus($('accounts-state'), current ? '' : t('account.empty-chat'));
-  $('accounts').replaceChildren(...(current ? [accountBlock(current, true)] : []));
-  $('usage-delegates').hidden = !others.length;
-  $('usage-delegate-count').textContent = others.length ? delegateSummary(others) : '';
-
   if (!settingsDialog.open || $('settings-accounts').closest('[data-section]').hidden) return;
   drawAccountStatus($('settings-accounts-state'), accounts.length ? '' : t('account.empty'));
   const ordered = main ? [main, ...accounts.filter((account) => account !== main)] : accounts;
@@ -2191,7 +2140,6 @@ async function busyChats(open) {
 // Switching accounts moves every open chat with --resume. Busy chats (working, or waiting for an answer) lose their
 // turn, so the dialog lists them: switch all, switch only the idle ones (busy ones stay on their account), or cancel.
 async function useAccount(account) {
-  $('usage').hidePopover();
   const open = switchable(account);
   const busy = await busyChats(open);
   let moving = open;
@@ -2329,11 +2277,6 @@ function drawMeters() {
   const tracksTokens = chat?.inputTokens !== null && chat?.inputTokens !== undefined || chat?.outputTokens !== null && chat?.outputTokens !== undefined;
   const tokenText = tracksTokens ? t('usage.tokens.in-out', { input: compact.format(chat.inputTokens ?? 0), output: compact.format(chat.outputTokens ?? 0) }) : '';
   const sized = chat?.contextTokens !== null && chat?.contextTokens !== undefined && chat?.contextSize !== null && chat?.contextSize !== undefined;
-  drawMeter('meter-context', context, context === null ? '' : t('common.percent', { percent: Math.round(context) }));
-  $('meter-context').dataset.tip = [sized ? t('usage.context.of', { used: compact.format(chat.contextTokens), total: compact.format(chat.contextSize) }) : '', tokenText].filter(Boolean).join('\n') || t('usage.context.tip');
-  const tokens = $('usage-tokens');
-  tokens.hidden = !tracksTokens || context !== null;
-  if (!tokens.hidden) tokens.querySelector('.measured').textContent = tokenText;
   const button = $('usage-open');
   button.dataset.dockLabel = t('usage.label');
   button.hidden = !chat?.account && !tracksTokens;
@@ -2341,8 +2284,8 @@ function drawMeters() {
   const warning = worst >= WARN_PCT;
   button.classList.toggle('is-warn', warning);
   button.dataset.tip = warning ? t('usage.limit-warning.tip')
-    : sized ? t('dock.context.tip', { used: compact.format(chat.contextTokens), total: compact.format(chat.contextSize) })
-    : t('usage.open.tip');
+    : [sized ? t('dock.context.tip', { used: compact.format(chat.contextTokens), total: compact.format(chat.contextSize) }) : '', tokenText].filter(Boolean).join('\n')
+      || t('usage.open.tip');
   const meter = button.querySelector('.meter');
   meter.hidden = warning || context === null;
   if (context !== null) meter.style.setProperty('--v', String(Math.min(1, Math.max(0, context / 100))));
@@ -5884,11 +5827,8 @@ function fitDock() {
     else popPosition(menu, dockMore, true);
   }
   dockSeen = seen;
-  popPosition($('usage'), dockAnchor($('usage-open')), true);
   if (rulesIsOpen()) popPosition(rulesPop, dockAnchor(rulesTrigger), true);
 }
-
-$('usage').addEventListener('toggle', () => popPosition($('usage'), dockAnchor($('usage-open')), true));
 
 function fitDockSoon() {
   dockFrame ||= requestAnimationFrame(() => {
@@ -5921,10 +5861,7 @@ dockMore.onclick = () => {
         icon: button === $('usage-open') ? 'context' : button.querySelector('use')?.getAttribute('href').slice(3),
         kbd: Object.hasOwn(SHORTCUTS, button.dataset.kbd) ? shortcutOf(button.dataset.kbd) : button.dataset.kbd,
         disabled: button.disabled,
-        run: () => {
-          if (button === $('usage-open')) $('usage').showPopover({ source: dockMore });
-          else button.click();
-        },
+        run: () => button.click(),
       });
     }
   }
@@ -6627,7 +6564,6 @@ async function saveKey() {
 function addAccount() {
   if (accountDialog.open) return;
   accountOpener = document.activeElement;
-  $('usage').hidePopover();
   accountProviders = null;
   accountForm.reset();
   accountPicker.reset();
@@ -7195,8 +7131,7 @@ async function runAccountAdd(run, key) {
 
 function signInAccount(account, opener) {
   if (accountDialog.open) return;
-  accountOpener = opener?.closest('#usage') ? $('usage-open') : opener;
-  $('usage').hidePopover();
+  accountOpener = opener;
   accountDialog.showModal();
   runAccountAdd({ kind: account.kind ?? 'claude', id: account.id, name: account.name,
     models: account.models?.length ? account.models : [account.model ?? ''], registered: true });
@@ -8306,18 +8241,13 @@ accountDialog.addEventListener('close', loadNotices);
 window.addEventListener('focus', () => { if (!document.hidden) loadNotices(); });
 loadNotices();
 
-for (const id of ['accounts-state', 'settings-accounts-state', 'settings-keys-state', 'settings-use-state']) $(id).querySelector('button').onclick = () => loadAccounts(true);
+for (const id of ['settings-accounts-state', 'settings-keys-state', 'settings-use-state']) $(id).querySelector('button').onclick = () => loadAccounts(true);
 deck.onAccounts(setAccounts);
 loadAccounts();
 
-$('usage').addEventListener('toggle', (event) => {
-  if (event.newState === 'open') loadAccounts(true);
-  else if (!settingsDialog.open) chats.get(activeId)?.term.focus();
-});
-
 let accountClock;
 function updateAccountClocks() {
-  const resets = document.querySelectorAll('#usage:popover-open [data-reset], #settings-dialog[open] section[data-section="accounts"]:not([hidden]) [data-reset]');
+  const resets = document.querySelectorAll('#settings-dialog[open] section[data-section="accounts"]:not([hidden]) [data-reset]');
   for (const element of resets) {
     const text = resetLabel(Number(element.dataset.reset));
     if (element.textContent !== text) element.textContent = text;
@@ -8325,11 +8255,10 @@ function updateAccountClocks() {
 }
 function syncAccountClock() {
   clearInterval(accountClock);
-  if (document.hidden || !document.querySelector('#usage:popover-open, #settings-dialog[open] section[data-section="accounts"]:not([hidden])')) return;
+  if (document.hidden || !document.querySelector('#settings-dialog[open] section[data-section="accounts"]:not([hidden])')) return;
   updateAccountClocks();
   accountClock = setInterval(updateAccountClocks, 30000);
 }
-$('usage').addEventListener('toggle', syncAccountClock);
 settingsDialog.addEventListener('toggle', syncAccountClock);
 
 let frame = 0;
@@ -10141,11 +10070,9 @@ menu.onkeydown = tabsMoreMenu.onkeydown = (event) => {
 const askDialog = $('ask-dialog');
 let askRun = null;
 let askNames = [];
-let askReturn = false;
 
 function ask({ title, text, value = null, names = [], action, danger = false, run }) {
   const input = $('ask-value');
-  askReturn = $('usage').matches(':popover-open');
   $('ask-title').textContent = title;
   $('ask-text').textContent = text;
   $('ask-field').hidden = value === null;
@@ -10165,11 +10092,8 @@ $('ask-form').onsubmit = () => {
   askRun((input.dataset.selectedValue ?? input.value).trim());
 };
 $('ask-cancel').onclick = () => askDialog.close();
-// A question asked from the accounts panel returns to it.
-askDialog.addEventListener('close', () => {
-  if (askReturn && !$('usage').matches(':popover-open')) $('usage').showPopover();
-});
-$('usage-manage').onclick = () => {
+// The v3 context button has no popover: limits and accounts live in Settings > Accounts.
+$('usage-open').onclick = () => {
   settingsSubs.accounts = 'accounts';
   openSettings('accounts');
 };

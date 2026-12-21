@@ -957,7 +957,7 @@ details[open] > summary > .disclosure { transform: rotate(90deg); }
 .start { display: grid; flex: 1; place-items: center; height: 100%; }
 .start__acts { display: flex; gap: var(--space-xs); justify-content: center; margin-block-start: var(--space-xs); }
 .start .state .btn { margin: 0; }
-:is(.usage, .procs, .models__list) .empty { padding: 0; border-radius: 0; background: none; }
+:is(.procs, .models__list) .empty { padding: 0; border-radius: 0; background: none; }
 
 #notice {
   position: absolute;
@@ -1001,26 +1001,12 @@ details[open] > summary > .disclosure { transform: rotate(90deg); }
 @container dock (max-width: 30rem) { .dock .dk--3 { display: none; opacity: 0; scale: 0.8; } }
 @container dock (max-width: 25rem) { .dock .status > .select { flex: 0 1 auto; min-width: var(--size-control-lg); } .dock .status > .select selectedcontent { display: block; overflow: hidden; text-overflow: ellipsis; } .dock .send .dk-lbl { display: none; } .dock .send { padding-inline: var(--space-xs); } }
 
-.usage { inset: auto; margin: 0; width: var(--popover-width); max-width: calc(100% - 2 * var(--space-md)); max-height: calc(100% - 2 * var(--space-md)); overflow: hidden auto; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); font-size: var(--text-sm); border: 0; border-radius: var(--radius-card); background: var(--color-control-2); box-shadow: var(--shadow-float); color: var(--color-ink); }
-.usage:popover-open { display: grid; transition: opacity var(--dur-short) var(--ease-out), translate var(--dur-short) var(--ease-out); }
-@starting-style { .usage:popover-open { opacity: 0; translate: 0 var(--space-2xs); } }
-.usage .meter { display: flex; align-items: center; gap: var(--space-xs); white-space: nowrap; }
-.usage .meter meter { flex: 1; width: auto; }
-.usage .meter .measured { margin-inline-start: auto; }
-.usage__manage { justify-self: start; min-height: var(--size-control-xs); margin-inline-start: calc(-1 * var(--space-xs)); padding-inline: var(--space-xs); font-size: var(--text-xs); }
-.usage__delegates { display: flex; justify-content: space-between; gap: var(--space-xs); color: var(--color-muted); }
-.accounts { display: grid; gap: var(--space-xs); }
-.accounts:empty { display: none; }
-.accounts > .account + .account, .usage__delegates, .usage > .meter:not([hidden]) ~ .accounts { padding-block-start: var(--space-xs); border-block-start: var(--rule-hair) solid var(--color-rule); }
-/* The head row lines its name up with the limits under it. */
-.account > .row { padding-inline: 0; }
 /* Block, not the button's flex, so a long name ends in an ellipsis. */
 .btn.account__name { display: block; min-height: 0; max-width: 100%; margin-inline-start: calc(-1 * var(--space-xs)); padding: 0 var(--space-xs); overflow: hidden; font-weight: 400; text-align: start; text-overflow: ellipsis; }
 .btn--ghost.account__name { color: var(--color-ink); }
 .account__more { width: var(--size-control-xs); min-height: var(--size-control-xs); padding: 0; background: none; box-shadow: none; }
 .account__more:hover:not(:disabled) { background: var(--color-highlight); filter: none; }
 .account__more .icon { width: var(--icon-sm); height: var(--icon-sm); }
-.account { display: grid; gap: var(--space-3xs); font-size: var(--text-sm); }
 .limit { display: grid; grid-template-columns: 1fr auto auto; align-items: baseline; column-gap: var(--space-sm); row-gap: var(--space-3xs); margin-block-start: var(--space-3xs); font-variant-numeric: tabular-nums; }
 .limit__reset { color: var(--color-muted); font-size: var(--text-xs); white-space: nowrap; }
 .limit__pct { min-width: 2.5rem; text-align: end; }
@@ -1034,7 +1020,7 @@ details[open] > summary > .disclosure { transform: rotate(90deg); }
 .tag--primary { background: var(--color-select); color: var(--color-select-ink); }
 .tag--cause { background: var(--color-control); color: var(--color-ink-2); }
 .tag--warn { background: var(--color-control); color: var(--color-bad); }
-.account .is-warn, .limit__pct.is-warn, .acct .is-warn { color: var(--color-bad); }
+.limit__pct.is-warn, .acct .is-warn { color: var(--color-bad); }
 /* One grid for every cap, so labels, sliders and numbers line up across rows. */
 .limits__caps { display: grid; grid-template-columns: max-content minmax(0, 1fr) 3.25rem; align-items: center; gap: var(--space-xs); color: var(--color-muted); font-size: var(--text-xs); }
 .limits__caps > .cap { display: contents; }
