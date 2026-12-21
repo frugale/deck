@@ -427,6 +427,8 @@ impl Accounts {
     }
     fn caps_apply(&self, id: &str) -> &'static str {
         match self.frugal_accounts().iter().find(|e| e["id"] == id) {
+            // A cap also holds the chats of an account that takes no delegated work.
+            None if self.claude_accounts().iter().any(|a| a["id"] == id) => "ok",
             None => "not-delegate",
             Some(e) if e["kind"] == "claude" || e["kind"] == "codex" => "ok",
             _ => "no-reading",
@@ -2240,7 +2242,10 @@ pub(crate) mod tests {
         assert!(a.save_reading("x", &reading, at).unwrap());
         a.save_reading("x", &json!({"fiveHour": {"pct": 1}}), at + 1.0).unwrap();
         assert_eq!(a.load()["readings"]["x"]["sevenDay"], reading["sevenDay"]);
-        assert!(!a.set_account_cap(MAIN, "fiveHour", &json!(0)).unwrap());
+        assert!(!a.set_account_cap("x", "fiveHour", &json!(0)).unwrap());
+        assert!(a.set_account_cap(MAIN, "fiveHour", &json!(90)).unwrap());
+        assert_eq!(a.load()["caps"][MAIN]["fiveHour"], json!(90.0));
+        assert!(!a.frugal_file().exists());
         write_json(&a.frugal_file(), &json!({"accounts": [{"id": "x", "kind": "claude"}], "keep": true})).unwrap();
         assert!(!a.set_account_cap("x", "bad", &json!(0)).unwrap());
         assert!(!a.set_account_cap("x", "fiveHour", &json!("bad")).unwrap());
