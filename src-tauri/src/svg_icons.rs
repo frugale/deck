@@ -222,10 +222,7 @@ pub fn library_add(dir: &Path, name: &str, svg: &str, at: u64) -> Result<Value, 
     Ok(json!({"id": entry["id"], "name": entry["name"], "at": entry["at"], "svg": svg}))
 }
 
-// Newest first. Each file is sanitized again on the way out, so a file edited on disk never reaches the UI unchecked.
-pub fn library_list(dir: &Path) -> Vec<Value> { library_load(dir).unwrap_or_default() }
-
-// Same as library_list, but an unreadable or corrupt index is an error instead of an empty library.
+// Newest first. Each icon is sanitized again before it reaches the UI. An unreadable or corrupt index is an error, not an empty library.
 pub fn library_load(dir: &Path) -> Result<Vec<Value>, String> {
     let _guard = LIBRARY.lock().unwrap();
     let mut entries = crate::accounts::read_strict(&dir.join("index.json"), json!([])).map_err(|error| error.to_string())?;
@@ -395,14 +392,14 @@ mod tests {
         let other = r##"<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="#fff"/></svg>"##;
         library_add(&dir, "Deck", other, 30).unwrap();
         assert!(library_add(&dir, "Deck", "<svg><script/></svg>", 30).is_err());
-        let list = library_list(&dir);
+        let list = library_load(&dir).unwrap();
         assert_eq!(list.iter().map(|entry| entry["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Deck", "InkaNode"]);
         // A file replaced on disk by something unsafe is dropped from the list.
         let id = first["id"].as_str().unwrap();
         std::fs::write(dir.join(format!("{id}.svg")), "<svg><script/></svg>").unwrap();
-        assert_eq!(library_list(&dir).len(), 1);
+        assert_eq!(library_load(&dir).unwrap().len(), 1);
         library_remove(&dir, list[0]["id"].as_str().unwrap()).unwrap();
-        assert!(library_list(&dir).is_empty());
+        assert!(library_load(&dir).unwrap().is_empty());
         assert!(library_remove(&dir, "../../x").is_err());
         library_remove(&dir, id).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
