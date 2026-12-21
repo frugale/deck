@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { groupChats, buildTree, indexedHistory } from '../src/renderer/chats.mjs';
+import * as Split from '../src/renderer/split.mjs';
 
 const sessions = [
   { id: 's1', chatId: 'c1', title: 'First', lastAt: '2026-01-03', pinned: false, space: 'Work', tags: ['a'], topic: 'T', parentId: null },
@@ -148,6 +149,68 @@ for (const carry of [true, false]) {
   assert.equal(chats.get('child').linkFrom, undefined);
   assert.equal(links.length, 1);
   assert.equal(loads.length, 2);
+}
+
+const restoreFunctions = renderer.slice(renderer.indexOf('let restored = false;'), renderer.indexOf('let drawnSignature'));
+for (const editTabs of [false, true]) {
+  const a = { id: 'a' }, b = { id: 'b' }, c = { id: 'c' }, added = { id: 'new' };
+  const chats = new Map();
+  const tabs = [];
+  const tree = Split.branch('row', Split.leaf('a'), Split.branch('col', Split.leaf('b'), Split.leaf('c')));
+  const storage = new Map([['openChats', JSON.stringify({
+    ids: ['a', 'b', 'c', 'gone'], chains: { b: ['earlier'] }, active: 'b', split: { tree, focus: 'b' },
+  })]]);
+  const saved = () => JSON.parse(storage.get('openChats'));
+  const activate = (id) => { context.activeId = id; };
+  const resumeSession = (session, chain) => {
+    const tab = {
+      before(other) {
+        tabs.splice(tabs.indexOf(other), 1);
+        tabs.splice(tabs.indexOf(this), 0, other);
+      },
+    };
+    chats.set(session.id, { id: session.id, tab, chain });
+    tabs.push(tab);
+    activate(session.id);
+  };
+  const { promise, resolve } = Promise.withResolvers();
+  let lookup = promise;
+  const context = {
+    Split, chats, activeId: null, split: null, currentIndex: { indexing: true, sessions: [a, c] },
+    sessionsById: (sessions) => new Map(sessions.map((session) => [session.id, session])),
+    activate, render() {}, resumeSession,
+    splitIds: () => Split.paneIds(context.split),
+    tabOrder: () => tabs.map((tab) => [...chats.values()].find((chat) => chat.tab === tab).id),
+    $: () => ({ querySelectorAll: () => tabs }),
+    localStorage: { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) },
+    deck: { getAllSessions: () => lookup, debugLog() {} },
+  };
+  const { restoreChats, saveOpenChats } = runInNewContext(restoreFunctions + '\n({ restoreChats, saveOpenChats })', context);
+  const restoring = restoreChats(context.currentIndex);
+  assert.deepEqual(context.tabOrder(), ['a', 'c']);
+  assert.deepEqual(saved().ids, ['a', 'b', 'c', 'gone']);
+  assert.deepEqual(saved().chains.b, ['earlier']);
+  assert.equal(saved().active, 'b');
+
+  if (editTabs) {
+    tabs.splice(tabs.indexOf(chats.get('c').tab), 1);
+    chats.delete('c');
+    resumeSession(added);
+    saveOpenChats();
+    assert.deepEqual(saved().ids, ['a', 'b', 'gone', 'new']);
+    context.currentIndex = { indexing: true, sessions: [a, b, c] };
+  }
+  lookup = Promise.resolve([]);
+  resolve(editTabs ? [] : [b]);
+  await restoring;
+  assert.deepEqual(context.tabOrder(), editTabs ? ['a', 'b', 'new'] : ['a', 'b', 'c']);
+  assert.deepEqual(saved().chains.b, ['earlier']);
+  assert.equal(context.activeId, editTabs ? 'new' : 'b');
+  if (!editTabs) assert.deepEqual(context.split, tree);
+
+  context.currentIndex = { indexing: false, sessions: [a, b, c] };
+  await restoreChats(context.currentIndex);
+  assert.deepEqual(saved().ids, editTabs ? ['a', 'b', 'new'] : ['a', 'b', 'c']);
 }
 
 console.log('chats check ok');

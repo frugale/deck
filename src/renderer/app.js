@@ -7168,6 +7168,7 @@ async function openChat({ id, cwd, name, resume, group, space, handoff, chain, l
 
   const chat = { id, cwd, name, el, root: shell ?? el, shell, chain: chain?.length ? chain : null, linkFrom, detach, showHistory, handoffPrompt: handoff?.prompt, term, fit, state: 'starting', trustUntil: null, status: null, busy: false, inputAt: 0, pendingSpace: space, group, tab, pinned: tab?.classList.contains('is-pinned') };
   chats.set(id, chat);
+  pendingRestore?.pending.delete(id);
   if (tab) {
     tab.chat = chat;
     tab.querySelector('.tab__open').firstElementChild.replaceWith(tabStatusIcon(null));
@@ -7200,8 +7201,13 @@ async function openChat({ id, cwd, name, resume, group, space, handoff, chain, l
   const size = { id, cols: term.cols, rows: term.rows };
   chat.bypassOn = chatBypass(chat, handoff);
   chat.adminOn = await confirmAdmin(chat.bypassOn, chatAdmin(chat, handoff));
+  if (chats.get(id) !== chat) return { error: t('error.chat-closed-before-start') };
   const result = await (handoff ? deck.continueIn({ ...size, ...handoff, bypass: chat.bypassOn, admin: chat.adminOn })
     : deck.start({ ...size, cwd, resume, group, space: chat.pendingSpace, bypass: chat.bypassOn, admin: chat.adminOn, frugal: !resume && startsWithFrugal(), model: defaultModel(), effort: defaultEffort() }));
+  if (chats.get(id) !== chat) {
+    if (result.ok && !chats.has(id)) deck.kill(id);
+    return { error: t('error.chat-closed-before-start') };
+  }
   if (result.error) {
     chat.state = 'error';
     chat.error = result.error;
@@ -7874,6 +7880,7 @@ async function closeChat(id, force = false) {
   chat.earlier?.resize.disconnect();
   clearTimeout(chat.lowTimer);
   const heir = splitWithout(chat);
+  if (pendingRestore) pendingRestore.layout = JSON.stringify(split);
   chat.term.dispose();
   chat.root.remove();
   chat.dock?.remove();
@@ -8285,59 +8292,120 @@ function saveOpenGroups() {
 let chatsById = new Map();
 let restored = false;
 let restoring = false;
+let pendingRestore;
+
+function restoreTabPosition(id, saved, open) {
+  const next = saved.slice(saved.indexOf(id) + 1).find((later) => open.includes(later));
+  return next === undefined ? open.findLastIndex((openId) => saved.includes(openId)) + 1 : open.indexOf(next);
+}
 
 // Tabs that come back on the next start: sessions only, since a sign-in or a chat with no message yet has nothing to resume.
 function saveOpenChats() {
-  if (!restored) return; // The first renders run before the saved tabs are back.
+  if ((!restored && !pendingRestore) || pendingRestore?.applying) return;
   try {
     // Tab order, so a handoff that took a tab's place comes back in it; chains keep the history of the chats that have one.
     const tabs = [...$('tabs').querySelectorAll('.tab')];
     const rank = (chat) => (tabs.includes(chat.tab) ? tabs.indexOf(chat.tab) : tabs.length);
     const open = [...chats.values()].sort((a, b) => rank(a) - rank(b));
+    const ids = open.map((chat) => chat.id);
     const chains = Object.fromEntries(open.filter((chat) => chat.chain).map((chat) => [chat.id, chat.chain]));
-    const saved = JSON.stringify({ ids: open.map((chat) => chat.id), chains, active: activeId, split: split ? { tree: split, focus: activeId } : undefined });
+    let active = activeId;
+    let layout = split ? { tree: split, focus: activeId } : undefined;
+    if (pendingRestore) {
+      const restore = pendingRestore;
+      if (restore.active !== activeId) {
+        restore.saved.active = activeId;
+        if (restore.saved.split && !Split.paneIds(restore.saved.split.tree).includes(activeId)) restore.saved.split = layout;
+      }
+      if (restore.layout !== JSON.stringify(split)) restore.saved.split = layout;
+      restore.active = activeId;
+      restore.layout = JSON.stringify(split);
+      for (const id of restore.pending) {
+        ids.splice(restoreTabPosition(id, restore.ids, ids), 0, id);
+        const chain = restore.saved.chains?.[id];
+        if (Array.isArray(chain)) chains[id] = chain;
+      }
+      active = ids.includes(restore.saved.active) ? restore.saved.active : activeId;
+      restore.saved.split = Split.restoreLayout(restore.saved.split, (id) => ids.includes(id));
+      layout = restore.saved.split ?? layout;
+    }
+    const saved = JSON.stringify({ ids, chains, active, split: layout });
     if (localStorage.getItem('openChats') !== saved) localStorage.setItem('openChats', saved);
   } catch {}
 }
 
 const reopensChats = () => localStorage.getItem('reopenChats') !== 'false';
 
+function applyRestoredSessions(sessions, complete) {
+  const restore = pendingRestore;
+  const previous = activeId;
+  let opened = false;
+  restore.applying = true;
+  try {
+    for (const id of restore.pending) {
+      const session = sessions.get(id);
+      if (!session) continue;
+      restore.pending.delete(id);
+      if (chats.has(id)) continue;
+      const chain = restore.saved.chains?.[id];
+      resumeSession(session, Array.isArray(chain) ? chain.filter((earlier) => typeof earlier === 'string') : undefined);
+      opened = true;
+      const open = tabOrder().filter((openId) => openId !== id);
+      const next = open[restoreTabPosition(id, restore.ids, open)];
+      if (next !== undefined) chats.get(next).tab.before(chats.get(id).tab);
+    }
+    if (complete) restore.pending.clear();
+    if (opened) {
+      const active = chats.has(restore.saved.active) ? restore.saved.active : previous;
+      const layout = Split.restoreLayout(restore.saved.split, (id) => chats.has(id));
+      split = layout?.tree ?? null;
+      const focus = layout && !splitIds().includes(active) ? layout.focus : active;
+      if (chats.has(focus)) activate(focus);
+      else render();
+    }
+    restore.active = activeId;
+    restore.layout = JSON.stringify(split);
+    if (!restore.pending.size) {
+      restored = true;
+      pendingRestore = undefined;
+    }
+  } finally {
+    restore.applying = false;
+    saveOpenChats();
+  }
+}
+
 async function restoreChats(index) {
   restoring = true;
-  let saved = {};
   try {
-    if (reopensChats()) saved = JSON.parse(localStorage.getItem('openChats')) ?? {};
-  } catch {}
-  const ids = Array.isArray(saved.ids) ? saved.ids.filter((id) => typeof id === 'string') : [];
-  const sessions = new Map(index.sessions.map((session) => [session.id, session]));
-  const missing = ids.filter((id) => !sessions.has(id));
-  try {
-    if (missing.length) {
-      for (const session of await deck.getAllSessions(missing)) sessions.set(session.id, session);
+    if (!pendingRestore) {
+      let saved = {};
+      try {
+        if (reopensChats()) saved = JSON.parse(localStorage.getItem('openChats')) ?? {};
+      } catch {}
+      const ids = Array.isArray(saved.ids) ? saved.ids.filter((id) => typeof id === 'string') : [];
+      if (activeId != null) {
+        saved.active = activeId;
+        if (split) saved.split = { tree: split, focus: activeId };
+      }
+      pendingRestore = { saved, ids, pending: new Set(ids.filter((id) => !chats.has(id))), active: activeId, layout: JSON.stringify(split) };
     }
-  } catch (error) {
-    deck.debugLog('history', `Could not restore chats: ${error}`);
-    return;
+    for (;;) {
+      const sessions = sessionsById(index.sessions);
+      applyRestoredSessions(sessions, false);
+      if (restored) return;
+      try {
+        for (const session of await deck.getAllSessions([...pendingRestore.pending])) sessions.set(session.id, session);
+      } catch (error) {
+        deck.debugLog('history', `Could not restore chats: ${error}`);
+      }
+      applyRestoredSessions(sessions, !index.indexing && currentIndex === index);
+      if (restored || !currentIndex || currentIndex === index) return;
+      index = currentIndex;
+    }
   } finally {
     restoring = false;
   }
-  if (currentIndex !== index && !currentIndex.indexing && ids.some((id) => !sessions.has(id))) {
-    return restoreChats(currentIndex);
-  }
-  if (index.indexing && ids.some((id) => !sessions.has(id))) return;
-  const active = activeId ?? saved.active;
-  for (const id of ids) {
-    const session = sessions.get(id);
-    const chain = saved.chains?.[id];
-    if (session) resumeSession(session, Array.isArray(chain) ? chain.filter((earlier) => typeof earlier === 'string') : undefined);
-  }
-  const layout = Split.restoreLayout(saved.split, (id) => chats.has(id));
-  if (layout) {
-    split = layout.tree;
-    activate(splitIds().includes(active) ? active : layout.focus);
-  } else if (chats.has(active)) activate(active);
-  restored = true;
-  saveOpenChats();
 }
 let drawnSignature = '';
 let currentIndex;
