@@ -1154,7 +1154,7 @@
     </div>
 </dialog>
 
-<dialog id="config-export" class="mdl" aria-labelledby="config-export-heading">
+<dialog id="config-export" class="mdl mdl--flat" aria-labelledby="config-export-heading">
   <header class="mdl__head"><div><h3 id="config-export-heading" data-i18n="config.export.title">Export config</h3><p data-i18n="config.export.hint">The ZIP will include these items.</p></div><button class="btn btn--icon btn--ghost" type="button" data-config-close aria-label="Close" data-i18n-aria-label="common.close" data-tip="Close" data-i18n-tip="common.close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></header>
   <ul class="mdl__list config-checklist">
     <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="config.deck">Deck settings</span></li>
@@ -1187,7 +1187,7 @@
   </footer>
 </dialog>
 
-<dialog id="config-confirm" class="mdl" aria-labelledby="config-confirm-heading">
+<dialog id="config-confirm" class="mdl mdl--flat" aria-labelledby="config-confirm-heading">
   <header class="mdl__head"><h3 id="config-confirm-heading" data-i18n="config.confirm.title">Export sessions, accounts and keys?</h3></header>
   <p class="mdl__warn config-danger" data-i18n="config.confirm.warning">Anyone with this encrypted ZIP and its password can use your accounts and keys and read your chats.</p>
   <label class="config-check"><input id="config-acknowledge" type="checkbox"><span data-i18n="config.acknowledge">I understand the risks</span></label>
@@ -1212,7 +1212,7 @@
   </form>
 </dialog>
 
-<dialog id="config-import" class="mdl" aria-labelledby="config-import-heading">
+<dialog id="config-import" class="mdl mdl--flat" aria-labelledby="config-import-heading">
   <header class="mdl__head"><div><h3 id="config-import-heading" data-i18n="config.import.title">Import config</h3><p data-i18n="config.import.hint">Review what will change before importing.</p></div><button class="btn btn--icon btn--ghost" type="button" data-config-close aria-label="Close" data-i18n-aria-label="common.close" data-tip="Close" data-i18n-tip="common.close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></header>
   <p class="config-archive-name"><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg><span id="config-import-name"></span></p>
   <ul class="mdl__list config-summary">
@@ -1231,7 +1231,7 @@
   </footer>
 </dialog>
 
-<dialog id="config-result" class="mdl" aria-labelledby="config-result-heading">
+<dialog id="config-result" class="mdl mdl--flat" aria-labelledby="config-result-heading">
   <header class="mdl__head">
     <div><h3 id="config-result-heading" data-i18n="config.import.done">Config imported</h3><p id="config-result-note"></p></div>
     <button class="btn btn--icon btn--ghost" type="button" data-config-close aria-label="Close" data-i18n-aria-label="common.close" data-tip="Close" data-i18n-tip="common.close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
@@ -1310,7 +1310,7 @@
     </div>
   </form>
 </dialog>
-<dialog id="clean-dialog" class="mdl clean" closedby="any" aria-labelledby="clean-title" aria-describedby="clean-hint">
+<dialog id="clean-dialog" class="mdl mdl--flat clean" closedby="any" aria-labelledby="clean-title" aria-describedby="clean-hint">
   <div class="mdl__head"><div><h2 id="clean-title" class="dialog__title" data-i18n="clean.title">Import and clean</h2><p id="clean-hint" data-i18n="clean.hint">Frugale Deck keeps one copy of each plugin and MCP server and shares it with every Claude account. Pick what to import, keep or remove. Everything changed is backed up first, except old plugin copies: Claude Code downloads them again if needed. Chats started or restarted afterward pick up the changes.</p></div><button class="btn btn--icon btn--ghost" type="button" id="clean-close" aria-label="Close" data-tip="Close" data-i18n-aria-label="common.close" data-i18n-tip="common.close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
   <div class="clean__body">
           <div id="clean-busy" class="clean__busy" hidden>
@@ -1353,7 +1353,7 @@
     <button id="clean-apply" class="btn btn--accent" type="button" data-i18n="common.apply">Apply</button>
   </div>
 </dialog>
-<dialog id="mcp-login" class="mdl mcp-login" closedby="none" aria-labelledby="mcp-login-title" aria-describedby="mcp-login-hint">
+<dialog id="mcp-login" class="mdl mdl--flat mcp-login" closedby="none" aria-labelledby="mcp-login-title" aria-describedby="mcp-login-hint">
   <div class="mdl__head mcp-login__head">
     <div><h2 id="mcp-login-title" class="dialog__title"></h2></div>
     <label class="organize__field" data-i18n="mcp-login.account.label">Account <select id="mcp-login-account"></select></label>

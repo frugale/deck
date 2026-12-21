@@ -711,7 +711,6 @@ body { container: deck / inline-size; zoom: var(--ui-zoom); height: calc(100dvh 
 
 .disclosure { flex: none; width: var(--icon-sm); height: var(--icon-sm); color: var(--color-muted); transition: transform var(--dur-micro) var(--ease-out); }
 summary:has(> .disclosure) { display: flex; align-items: center; gap: var(--space-xs); list-style: none; }
-summary:has(> .disclosure)::-webkit-details-marker { display: none; }
 details[open] > summary > .disclosure { transform: rotate(90deg); }
 
 .sidebar__status {
@@ -1052,10 +1051,11 @@ meter::-webkit-meter-even-less-good-value { background: var(--color-bad); border
 .organize { width: min(26rem, calc(100% - 2rem)); padding: 0; border: 0; border-radius: var(--radius-card); background: var(--color-paper); box-shadow: var(--shadow-card); color: var(--color-ink); }
 .organize::backdrop { background: var(--color-scrim); }
 .mdl { scrollbar-width: thin; scrollbar-color: var(--color-control) transparent; }
-/* v3 .dlg look: head, padded body, then the footer bar; children of the form (or of a dialog without one) take the body padding. */
-.mdl form, .mdl[open]:not(:has(form)) { display: grid; gap: var(--space-md); padding: 0; }
-:is(.mdl form, .mdl:not(:has(form))) > * { margin-inline: var(--space-md); }
-:is(.mdl form, .mdl:not(:has(form))) > :last-child:not(.mdl__foot) { margin-block-end: var(--space-md); }
+/* v3 .dlg look: head, padded body, then the footer bar; children of the form (or of a .mdl--flat dialog, which has none) take the body padding.
+   Never :not(:has(form)) > * here: it restyled the whole window on every change in a terminal. */
+.mdl form, dialog.mdl--flat[open] { display: grid; gap: var(--space-md); padding: 0; }
+:is(.mdl form, .mdl--flat) > * { margin-inline: var(--space-md); }
+:is(.mdl form, .mdl--flat) > :last-child:not(.mdl__foot) { margin-block-end: var(--space-md); }
 .mdl .mdl__head { margin: 0; padding: var(--space-md) var(--space-xs) 0 var(--space-md); }
 .mdl__head :is(h2, h3) { line-height: var(--size-control-sm); }
 .mdl .mdl__foot { margin: 0; padding: var(--space-sm) var(--space-md); border-block-start: var(--rule-hair) solid var(--color-rule); background: var(--color-paper-2); }
@@ -2098,13 +2098,13 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 /* Projects > More options: large group suggestions (settings.html preview) */
 #settings-dialog .group__title .group__tools { display: flex; align-items: center; gap: var(--space-xs); margin-inline-start: auto; }
 .mlabel { display: inline-flex; align-items: center; gap: var(--space-xs); }
-.mlabel .icon { color: var(--color-muted); transition: color var(--dur-short) var(--ease-out); }
+.mlabel .icon { color: var(--pick-icon, var(--color-muted)); transition: color var(--dur-short) var(--ease-out); }
 #settings-dialog .dim { transition: opacity var(--dur-short) var(--ease-out); }
 #settings-dialog .dim.is-off { opacity: var(--opacity-disabled); }
 .pickrow, .plist .row { cursor: pointer; }
 .pickrow .row__label { transition: color var(--dur-short) var(--ease-out); }
 .pickrow:not(:has(:checked)) .row__label { color: var(--color-ink-2); }
-.pickrow:has(:checked) .mlabel .icon { color: var(--color-ink); }
+.pickrow:has(:checked) { --pick-icon: var(--color-ink); }
 /* convert a group to a workspace: choose, pick, AI loading and review (deck.html preview, #d-cws) */
 .row.cvextra { min-height: 0; padding-block: 0 var(--space-xs); padding-inline-start: calc(var(--icon) + var(--space-xs)); border-block-start: 0; }
 .cvextra .row__hint { display: flex; align-items: flex-start; gap: var(--space-2xs); }
