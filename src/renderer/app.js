@@ -9450,7 +9450,8 @@ function drawPalette() {
   paletteOptions().forEach((row, i) => { row.id = `palette-option-${i}`; });
   const empty = !matches.length && !commands.length;
   $('palette-empty').textContent = paletteLoading || paletteError || t('palette.empty');
-  $('palette-empty-text').textContent = empty && !paletteLoading && !paletteError ? t('palette.empty-text') : '';
+  const query = $('palette-query').value.trim();
+  $('palette-empty-text').textContent = empty && !paletteLoading && !paletteError ? (query ? t('palette.empty-query', { query }) : t('palette.empty-text')) : '';
   $('palette-state').hidden = !empty && !paletteLoading && !paletteError;
   $('palette-retry').hidden = !paletteError;
   selectPaletteRow(empty ? -1 : 0);
