@@ -837,7 +837,6 @@
   "organize.group.remove-text": "其聊天保留，不在任何分组中。",
   "organize.group.rename-text": "使用另一个分组的名称以合并它们。",
   "organize.group.tip": "选择一个工作区以将其聊天放在其中但不在分组内，或其下的分组",
-  "organize.link.label": "链接到聊天…",
   "organize.link.tip": "将此聊天加入另一个聊天，如同来自其交接",
   "organize.linked": "已链接到 {title}。",
   "organize.merge": "合并",

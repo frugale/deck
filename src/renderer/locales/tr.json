@@ -857,7 +857,6 @@
   "organize.group.remove-text": "Sohbetleri kalır, herhangi bir grubun dışında.",
   "organize.group.rename-text": "Birleştirmek için başka bir grubun adını kullanın.",
   "organize.group.tip": "Bu sohbeti bir çalışma alanına yerleştirmek için çalışma alanı seçin veya altındaki bir grup",
-  "organize.link.label": "Sohbete bağla…",
   "organize.link.tip": "Bu sohbeti el değiştirmesinden gelmiş gibi başka bir sohbete ekle",
   "organize.linked": "{title} sohbetine bağlandı.",
   "organize.merge": "Birleştir",

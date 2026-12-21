@@ -837,7 +837,6 @@
   "organize.group.remove-text": "이 그룹의 채팅은 어떤 그룹에도 속하지 않은 채 유지됩니다.",
   "organize.group.rename-text": "병합하려면 다른 그룹의 이름을 사용하십시오.",
   "organize.group.tip": "작업 공간을 선택하면 채팅이 그룹 없이 그 안에 배치됩니다. 또는 그 아래의 그룹을 선택하십시오",
-  "organize.link.label": "채팅에 연결…",
   "organize.link.tip": "인계로 이어진 것처럼 이 채팅을 다른 채팅에 이어 붙입니다",
   "organize.linked": "{title}에 연결했습니다.",
   "organize.merge": "병합",

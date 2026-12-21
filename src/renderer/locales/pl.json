@@ -897,7 +897,6 @@
   "organize.group.remove-text": "Czaty pozostaną bez grupy.",
   "organize.group.rename-text": "Wpisz nazwę innej grupy, aby je scalić.",
   "organize.group.tip": "Wybierz obszar roboczy, aby umieścić w nim czat poza grupami, lub wybierz jedną z jego grup",
-  "organize.link.label": "Połącz z czatem…",
   "organize.link.tip": "Połącz ten czat z innym tak, jakby powstał po przekazaniu pracy z tamtego czatu",
   "organize.linked": "Połączono z czatem {title}.",
   "organize.merge": "Scal",

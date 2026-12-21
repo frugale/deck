@@ -857,7 +857,6 @@
   "organize.group.remove-text": "Its chats stay, outside any group.",
   "organize.group.rename-text": "Use the name of another group to merge them.",
   "organize.group.tip": "Pick a workspace to place this chat in it outside any group, or a group under it",
-  "organize.link.label": "Link to chat…",
   "organize.link.tip": "Join this chat to another chat, as if it came from its handoff",
   "organize.linked": "Linked to {title}.",
   "organize.merge": "Merge",

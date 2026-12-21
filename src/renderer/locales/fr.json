@@ -858,7 +858,6 @@
   "organize.group.remove-text": "Ses chats restent, hors de tout groupe.",
   "organize.group.rename-text": "Utilisez le nom d'un autre groupe pour les fusionner.",
   "organize.group.tip": "Choisissez un espace de travail pour placer ce chat hors de tout groupe, ou un groupe en dessous",
-  "organize.link.label": "Lier à un chat…",
   "organize.link.tip": "Joindre ce chat à un autre chat, comme s'il venait de son relais",
   "organize.linked": "Lié à {title}.",
   "organize.merge": "Fusionner",

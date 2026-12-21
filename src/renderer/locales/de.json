@@ -857,7 +857,6 @@
   "organize.group.remove-text": "Die Chats bleiben außerhalb jeder Gruppe.",
   "organize.group.rename-text": "Verwende den Namen einer anderen Gruppe, um sie zusammenzuführen.",
   "organize.group.tip": "Wähle einen Arbeitsbereich, um diesen Chat dort ohne Gruppe abzulegen, oder eine Gruppe darunter",
-  "organize.link.label": "Mit Chat verknüpfen…",
   "organize.link.tip": "Diesen Chat mit einem anderen verbinden, als stamme er aus dessen Übergabe",
   "organize.linked": "Mit {title} verknüpft.",
   "organize.merge": "Zusammenführen",

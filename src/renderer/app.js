@@ -10763,7 +10763,6 @@ function nodeMenu(item, anchor, x, y, session) {
   let items;
   if (item.kind === 'chat') {
     const chat = chatsById.get(item.session.chatId) ?? item.session;
-    const linked = session && session.id !== item.session.id ? session : item.session;
     items = [
       rename,
       action(chat.pinned ? 'menu.unpin' : 'menu.pin', 'pin', () => pinChat(item.session.chatId, !chat.pinned)),
@@ -10771,8 +10770,6 @@ function nodeMenu(item, anchor, x, y, session) {
       { ...moveMenu('menu.move-group', 'folder-input', () => moveGroupEntries([item])), disabled: pending || !moveGroupEntries([item]).length },
       { ...moveMenu('menu.move-workspace', 'arrow-right', () => moveWorkspaceEntries([item])), disabled: pending || !moveWorkspaceEntries([item]).length },
       action('projects.sessions', 'clock', () => openInProjects(item, true)),
-      action('organize.link.label', 'link', () => linkSideChat(item.session)),
-      ...(linked.parentId ? [action('organize.unlink.label', 'x', () => unlinkSession(linked))] : []),
       separator,
       action('projects.convert-group-menu', 'folder-plus', () => newProjectDialog('group', projectWorkspace(item), anchor, [item]), pending),
       action('projects.convert-workspace-menu', 'layers', () => newProjectDialog('workspace', null, anchor, [item]), pending),
@@ -10863,19 +10860,6 @@ async function archiveChat(chatId) {
   await leaveRows([...$('groups').querySelectorAll('[data-session]')].filter((row) => ids.includes(row.dataset.session)));
   deck.setArchived(ids, true);
   showUndo(t('organize.archived'), () => deck.setArchived(ids, false));
-}
-
-function linkSideChat(session) {
-  const otherChats = async () => groupChats(await deck.getAllSessions()).filter((c) => c.chatId !== session.chatId);
-  showPalette(otherChats, (target) => {
-    deck.link(session.chatId, target.id);
-    showUndo(t('organize.linked', { title: target.title }));
-  }, t('palette.link-prompt'));
-}
-
-function unlinkSession(session) {
-  deck.link(session.id, null);
-  showUndo(t('organize.unlinked'));
 }
 
 // Right-click on a sidebar chat or one of its earlier sessions: the v3 chat menu.

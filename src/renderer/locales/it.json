@@ -858,7 +858,6 @@
   "organize.group.remove-text": "Le chat vengono conservate fuori da qualsiasi gruppo.",
   "organize.group.rename-text": "Usa il nome di un altro gruppo per unirli.",
   "organize.group.tip": "Scegli uno spazio di lavoro per inserire la chat fuori da qualsiasi gruppo, oppure scegli un gruppo al suo interno",
-  "organize.link.label": "Collega a una chat…",
   "organize.link.tip": "Collega questa chat a un’altra come se fosse nata da un passaggio da quella chat",
   "organize.linked": "Collegata a {title}.",
   "organize.merge": "Unisci",

@@ -858,7 +858,6 @@
   "organize.group.remove-text": "Sus chats se quedan, fuera de cualquier grupo.",
   "organize.group.rename-text": "Usa el nombre de otro grupo para fusionarlos.",
   "organize.group.tip": "Elige un espacio de trabajo para colocar este chat fuera de cualquier grupo, o un grupo dentro de él",
-  "organize.link.label": "Vincular a chat…",
   "organize.link.tip": "Unir este chat a otro chat, como si viniera de su handoff",
   "organize.linked": "Vinculado a {title}.",
   "organize.merge": "Fusionar",

@@ -837,7 +837,6 @@
   "organize.group.remove-text": "チャットはどのグループにも属さずに残ります。",
   "organize.group.rename-text": "統合するには別のグループの名前を使用してください。",
   "organize.group.tip": "このチャットをグループ外のワークスペースに配置するか、その下のグループを選択してください",
-  "organize.link.label": "チャットにリンク…",
   "organize.link.tip": "このチャットを、そのハンドオフから来たかのように別のチャットに結合します",
   "organize.linked": "{title} にリンクしました。",
   "organize.merge": "統合",
