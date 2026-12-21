@@ -5,7 +5,7 @@ import { groupChats, buildTree, indexedHistory } from './chats.mjs';
 import { RULE_KEYS, effectiveSet, setActive, emptyDiff, hasRules, chainOf, rulesRoot } from './rules.mjs';
 import { parseMarkdown } from './markdown.mjs';
 import { catalog, shortModel, sortByScore, unavailableModels } from './opencode-models.mjs';
-import { terminalTrustPromptKey } from './trust.mjs';
+import { nextTrustAnswer, terminalTrustPromptKey } from './trust.mjs';
 import { loginNotices } from './notices.mjs';
 import { trimSilence, encodeWav, joinChunks, dictatedText, afterLeftover, promptRow } from './voice.mjs';
 import { loadLocale, applyI18n, t, tp, languages, currentLanguage, pickLanguage, ago } from './i18n.mjs';
@@ -7611,21 +7611,22 @@ $('handoff-continue').onclick = () => {
 const TRUST_PROMPT_MS = 15000;
 const alwaysTrusts = () => localStorage.getItem('alwaysTrust') === 'true';
 
-const TRUST_RETRY_MS = 1000;
-
-function answerTrustPrompt(chat) {
-  if (!chats.has(chat.id) || !alwaysTrusts()) return;
-  // Counted from the first output, so a slow start (UAC, a busy machine) still gets its answer.
-  chat.trustUntil ??= Date.now() + TRUST_PROMPT_MS;
-  if (Date.now() > chat.trustUntil) return;
-  const key = terminalTrustPromptKey(chat.term);
-  // A key sent before the TUI reads input is lost, so the same answer goes again while the screen still asks.
-  if (!key || (chat.trustSent === key && Date.now() - chat.trustSentAt < TRUST_RETRY_MS)) return;
-  chat.trustSent = key;
-  chat.trustSentAt = Date.now();
-  deck.input(chat.id, key);
+function answerTrustPrompt(chat, listening = false) {
   clearTimeout(chat.trustTimer);
-  chat.trustTimer = setTimeout(() => answerTrustPrompt(chat), TRUST_RETRY_MS);
+  const now = performance.now();
+  if (listening) {
+    if (chat.dead || chat.stopping) return;
+  } else {
+    if (chats.get(chat.id) !== chat || chat.state === 'exited' || !alwaysTrusts()) return;
+    // Counted from the first output, so a slow start (UAC, a busy machine) still gets its answer.
+    chat.trustUntil ??= now + TRUST_PROMPT_MS;
+    if (now > chat.trustUntil) return;
+  }
+  const key = terminalTrustPromptKey(chat.term);
+  const { state, send } = nextTrustAnswer(chat.trustAnswer ?? {}, key, now);
+  chat.trustAnswer = state;
+  if (send) deck.input(chat.id, send);
+  if (key) chat.trustTimer = setTimeout(() => answerTrustPrompt(chat, listening), 100);
 }
 
 // A shortcut is a combo like "Ctrl+Shift+K". The Settings > Shortcuts rows record it; the handlers below compare against it.
@@ -8210,7 +8211,7 @@ deck.onRestarting((id) => {
   resetStatus(chat);
   chat.state = 'starting';
   chat.trustUntil = null;
-  chat.trustSent = null;
+  chat.trustAnswer = null;
   render();
 });
 
@@ -16913,18 +16914,13 @@ function screenRows(term, dim = false) {
 deck.onData((id, data) => {
   const l = listener;
   if (l?.id !== id) return;
-  l.term.write(data, () => {
-    // The trust screen's hints are dim, so it is read with them.
-    const key = terminalTrustPromptKey(l.term);
-    if (!key || Date.now() - (l.trustAt ?? 0) < TRUST_RETRY_MS) return;
-    l.trustAt = Date.now();
-    deck.input(id, key);
-  });
+  l.term.write(data, () => answerTrustPrompt(l, true));
 });
 deck.onExit((id) => {
   if (listener?.id !== id) return;
   if (!listener.stopping) deck.debugLog('voice', `listener exited: ${screenRows(listener.term, true).filter(Boolean).slice(-6).join(' | ')}`, true);
   listener.dead = true;
+  clearTimeout(listener.trustTimer);
   clearInterval(listener.hold);
 });
 
@@ -17024,6 +17020,7 @@ function stopListener(recordingId) {
   const l = listener;
   if (!l || l.stopping) return voiceSaving;
   l.stopping = true;
+  clearTimeout(l.trustTimer);
   voiceSaving = (async () => {
     await l.starting;
     clearInterval(l.tick);

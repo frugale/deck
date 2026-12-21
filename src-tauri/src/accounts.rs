@@ -39,6 +39,46 @@ pub(crate) fn write_json(file: &Path, data: &Value) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn trust_claude_folder(file: &Path, folder: &Path) -> Result<()> {
+    let mut lock = file.as_os_str().to_owned();
+    lock.push(".lock");
+    let deadline = Instant::now() + Duration::from_secs(1);
+    loop {
+        match fs::create_dir(&lock) {
+            Ok(()) => break,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && Instant::now() < deadline => {
+                let stale = fs::metadata(&lock).and_then(|m| m.modified()).ok()
+                    .and_then(|t| t.elapsed().ok()).is_some_and(|age| age > Duration::from_secs(10));
+                if stale && fs::remove_dir(&lock).is_ok() { continue; }
+                thread::sleep(Duration::from_millis(50));
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+
+    let result = (|| -> Result<()> {
+        // A missing config can still be going through Claude's first-run setup.
+        let mut config = read_strict(file, Value::Null)?;
+        let root = config.as_object_mut().ok_or("Claude config is missing or not an object")?;
+        let projects = root.entry("projects").or_insert_with(|| json!({})).as_object_mut().ok_or("Claude projects is not an object")?;
+        let same_folder = |a: &str, b: &str| if cfg!(windows) { crate::mcp::same_folder(a, b) } else { a == b };
+        let folder: PathBuf = folder.components().collect();
+        if folder.ancestors().any(|path| {
+            projects.iter().any(|(key, project)| project["hasTrustDialogAccepted"] == true && same_folder(key, &path.to_string_lossy()))
+        }) {
+            return Ok(());
+        }
+        let key = folder.to_string_lossy().replace('\\', "/");
+        let key = if projects.contains_key(&key) { key } else { projects.keys().find(|path| same_folder(path, &key)).cloned().unwrap_or(key) };
+        let project = projects.entry(key).or_insert_with(|| json!({})).as_object_mut().ok_or("Claude project is not an object")?;
+        project.insert("hasTrustDialogAccepted".into(), json!(true));
+        write_json(file, &config)
+    })();
+    let released = fs::remove_dir(&lock);
+    result?;
+    Ok(released?)
+}
+
 pub(crate) fn object(value: &mut Value) -> &mut serde_json::Map<String, Value> {
     if !value.is_object() { *value = json!({}); }
     value.as_object_mut().unwrap()
@@ -1987,6 +2027,54 @@ pub(crate) mod tests {
             assert_eq!(resolved.parent().unwrap(), std::env::temp_dir().canonicalize().unwrap());
             remove_tree(&resolved).unwrap();
         }
+    }
+
+    #[test]
+    fn trust_adds_the_folder_flag_and_preserves_config() {
+        let dir = TempDir::new();
+        let file = dir.0.join(".claude.json");
+        fs::write(&file, r#"{"z":1,"projects":{"C:/Work":{"keep":2},"C:/Other":{"hasTrustDialogAccepted":true}},"a":3}"#).unwrap();
+        trust_claude_folder(&file, Path::new("C:/Work")).unwrap();
+        let config = read_strict(&file, Value::Null).unwrap();
+        assert_eq!(config.to_string(), r#"{"z":1,"projects":{"C:/Work":{"keep":2,"hasTrustDialogAccepted":true},"C:/Other":{"hasTrustDialogAccepted":true}},"a":3}"#);
+        assert!(!dir.0.join(".claude.json.lock").exists());
+    }
+
+    #[test]
+    fn trust_leaves_a_trusted_parent_untouched() {
+        let dir = TempDir::new();
+        let file = dir.0.join(".claude.json");
+        let original = b"{ \"projects\": { \"C:/Work\": { \"hasTrustDialogAccepted\": true } } }\n";
+        fs::write(&file, original).unwrap();
+        let folder = if cfg!(windows) { "c:\\WORK\\child" } else { "C:/Work/child" };
+        trust_claude_folder(&file, Path::new(folder)).unwrap();
+        assert_eq!(fs::read(file).unwrap(), original);
+    }
+
+    #[test]
+    fn trust_leaves_missing_and_invalid_config_untouched() {
+        let dir = TempDir::new();
+        let file = dir.0.join(".claude.json");
+        assert!(trust_claude_folder(&file, Path::new("C:/Work")).is_err());
+        assert!(!file.exists());
+        for original in ["{broken", "null", r#"{"projects":[]}"#] {
+            fs::write(&file, original).unwrap();
+            assert!(trust_claude_folder(&file, Path::new("C:/Work")).is_err());
+            assert_eq!(fs::read_to_string(&file).unwrap(), original);
+        }
+        assert!(!dir.0.join(".claude.json.lock").exists());
+    }
+
+    #[test]
+    fn trust_skips_a_fresh_lock() {
+        let dir = TempDir::new();
+        let file = dir.0.join(".claude.json");
+        let lock = dir.0.join(".claude.json.lock");
+        fs::write(&file, "{}").unwrap();
+        fs::create_dir(&lock).unwrap();
+        assert!(trust_claude_folder(&file, Path::new("C:/Work")).is_err());
+        assert_eq!(fs::read_to_string(file).unwrap(), "{}");
+        assert!(lock.is_dir());
     }
 
     // accounts.js:469-476: all 3 inline usage assertions.

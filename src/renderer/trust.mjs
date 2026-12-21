@@ -28,6 +28,21 @@ export function trustPromptKey(lines, firstVisible = 0) {
   return yes < cursor ? UP : DOWN;
 }
 
+export function nextTrustAnswer(state, key, now) {
+  const changedAt = key === state.key ? state.changedAt : now;
+  let { arrowAt, enterAt } = state;
+  let send = null;
+  if (key !== state.key) enterAt = undefined;
+  if (key === ENTER && now - changedAt >= 500 && now - (enterAt ?? -Infinity) >= 1000) {
+    enterAt = now;
+    send = key;
+  } else if ((key === UP || key === DOWN) && now - (arrowAt ?? -Infinity) >= 1000) {
+    arrowAt = now;
+    send = key;
+  }
+  return { state: { key, changedAt, arrowAt, enterAt }, send };
+}
+
 export function terminalTrustPromptKey(term) {
   const buffer = term.buffer.active;
   const start = Math.max(0, buffer.baseY - term.rows * 4);

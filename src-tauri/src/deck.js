@@ -74,6 +74,9 @@
     return channel;
   };
 
+  const alwaysTrusts = () => localStorage.getItem('alwaysTrust') === 'true';
+  const launchChat = (channel, options) => invoke(channel, { options, alwaysTrust: alwaysTrusts(), output: output(options.id) });
+
   // WebView2 gives File objects no path: a drop is held, its files go to the host (os.rs serve_drop_paths), and the
   // drop is dispatched again with the paths it answers, which pathForFile then reads.
   const dropPaths = new Map();
@@ -137,8 +140,8 @@
     thumbnail: (file) => invoke('files:thumbnail', { file }),
     savePasted: (bytes, type) => invoke('files:save-pasted', { bytes: Array.from(bytes), kind: type }),
     defaultFolder: () => invoke('folder:default'),
-    start: (options) => invoke('chat:start', { options, output: output(options.id) }),
-    listen: (id) => invoke('chat:listen', { id, output: output(id) }),
+    start: (options) => launchChat('chat:start', options),
+    listen: (id) => invoke('chat:listen', { id, alwaysTrust: alwaysTrusts(), output: output(id) }),
     subagents: (id, cwd) => invoke('chat:subagents', { id, cwd }),
     commands: (id, cwd) => invoke('chat:commands', { id, cwd }),
     processes: (id) => invoke('chat:processes', { id }),
@@ -178,8 +181,8 @@
     onDebugLine: (callback) => on('debug:line', callback),
     onActivity: (callback) => on('activity', callback),
     onPluginsChanged: (callback) => on('plugins:changed', callback),
-    continueIn: (options) => invoke('chat:continue', { options, output: output(options.id) }),
-    switchAccount: (options) => invoke('chat:switch-account', { options, output: output(options.id) }),
+    continueIn: (options) => launchChat('chat:continue', options),
+    switchAccount: (options) => launchChat('chat:switch-account', options),
     setLanguage: (language) => invoke('i18n:language', { language }),
     setVoiceMode: (mode) => send('voice:mode', { mode }),
     setPermissions: (mic, clipboard) => send('permissions:set', { mic, clipboard }),

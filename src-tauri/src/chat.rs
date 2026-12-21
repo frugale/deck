@@ -287,6 +287,15 @@ fn command(claude: PathBuf, env: HashMap<String, String>, cwd: &Path) -> Command
     command
 }
 
+fn chat_command(claude: PathBuf, env: HashMap<String, String>, cwd: &Path, trust_file: Option<PathBuf>) -> CommandBuilder {
+    if let Some(file) = trust_file {
+        if let Err(error) = accounts::trust_claude_folder(&file, cwd) {
+            crate::debug_log!("chat", "Could not trust {} in {}: {error}", cwd.display(), file.display());
+        }
+    }
+    command(claude, env, cwd)
+}
+
 fn login_command(exe: PathBuf, args: &[String], env: HashMap<String, String>, cwd: &Path) -> Result<CommandBuilder, Value> {
     let shim = cfg!(windows) && exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
     if shim && std::iter::once(exe.to_string_lossy().as_ref()).chain(args.iter().map(String::as_str))
@@ -447,7 +456,7 @@ fn chat_plugin_dirs(accounts: &Accounts, account: &Value, states: &Value, picked
 
 // main.js launchChat. The place is the session whose chat sets the group and workspace, the source chat's for a handoff.
 #[allow(clippy::too_many_arguments)]
-fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u16), resume: bool, group: &Value, space: &Value, account: &Value, prompt: Option<&str>, flags: &[&str], bypass: bool, admin: bool, chain_rules: bool, output: Channel<Value>, slot: Option<LaunchSlot<'_>>) -> Value {
+fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u16), resume: bool, group: &Value, space: &Value, account: &Value, prompt: Option<&str>, flags: &[&str], bypass: bool, admin: bool, chain_rules: bool, always_trust: bool, output: Channel<Value>, slot: Option<LaunchSlot<'_>>) -> Value {
     let chats = app.state::<Chats>();
     let slot = match slot.map_or_else(|| chats.reserve(id), Ok) {
         Ok(slot) => slot,
@@ -544,7 +553,7 @@ fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u
     if !denied.is_empty() {
         settings["deniedMcpServers"] = json!(denied);
     }
-    let mut command = command(claude.clone(), env, &folder);
+    let mut command = chat_command(claude.clone(), env, &folder, always_trust.then(|| accounts.claude_json(account)));
     // --mcp-config takes several values, so it goes before the other flags and never next to the prompt.
     if let Some(config) = deck_mcp {
         command.args(["--mcp-config", &config.to_string()]);
@@ -587,18 +596,18 @@ fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u
 
 // An administrator chat waits on the UAC prompt, so starts run off the main thread.
 #[tauri::command]
-pub async fn chat_start(app: AppHandle, options: StartOptions, output: Channel<Value>) -> Value {
-    tauri::async_runtime::spawn_blocking(move || start(&app, options, output)).await.unwrap_or_else(|error| json!({ "error": error.to_string() }))
+pub async fn chat_start(app: AppHandle, options: StartOptions, always_trust: Option<bool>, output: Channel<Value>) -> Value {
+    tauri::async_runtime::spawn_blocking(move || start(&app, options, always_trust.unwrap_or_default(), output)).await.unwrap_or_else(|error| json!({ "error": error.to_string() }))
 }
 
 // A hidden Claude Code used only for the recorder's dictation: the renderer holds Space in it and reads its prompt.
 // It is never sent a message, so it writes no transcript.
 #[tauri::command]
-pub async fn chat_listen(app: AppHandle, id: String, output: Channel<Value>) -> Value {
-    tauri::async_runtime::spawn_blocking(move || listen(&app, &id, output)).await.unwrap_or_else(|error| json!({ "error": error.to_string() }))
+pub async fn chat_listen(app: AppHandle, id: String, always_trust: Option<bool>, output: Channel<Value>) -> Value {
+    tauri::async_runtime::spawn_blocking(move || listen(&app, &id, always_trust.unwrap_or_default(), output)).await.unwrap_or_else(|error| json!({ "error": error.to_string() }))
 }
 
-fn listen(app: &AppHandle, id: &str, output: Channel<Value>) -> Value {
+fn listen(app: &AppHandle, id: &str, always_trust: bool, output: Channel<Value>) -> Value {
     if !is_uuid(id) {
         return invalid();
     }
@@ -606,7 +615,13 @@ fn listen(app: &AppHandle, id: &str, output: Channel<Value>) -> Value {
         return json!({ "error": no_claude() });
     };
     let accounts = app.state::<Mutex<Accounts>>();
-    let (account, env) = { let a = accounts.lock().unwrap(); let account = a.primary(); let env = account_env(&a, &account); (account, env) };
+    let (account, env, trust_file) = {
+        let accounts = accounts.lock().unwrap();
+        let account = accounts.primary();
+        let env = account_env(&accounts, &account);
+        let trust_file = always_trust.then(|| accounts.claude_json(&account));
+        (account, env, trust_file)
+    };
     let prepared = (|| -> Result<_, Box<dyn std::error::Error>> {
         let folder = sessions_folder()?;
         if account["id"] != MAIN {
@@ -618,7 +633,7 @@ fn listen(app: &AppHandle, id: &str, output: Channel<Value>) -> Value {
         Ok(folder) => folder,
         Err(error) => return json!({ "error": crate::i18n::t("error.claude-start-failed", &[("error", &error)]) }),
     };
-    let mut command = command(claude, env, &folder);
+    let mut command = chat_command(claude, env, &folder, trust_file);
     command.args(["--session-id", id, "--strict-mcp-config", "--settings", &json!({ "voice": { "enabled": true, "mode": "hold" } }).to_string()]);
     match spawn(app, id, command, (120, 30), None, output, true, |_, _| {}) {
         Ok(()) => json!({ "ok": true }),
@@ -626,7 +641,7 @@ fn listen(app: &AppHandle, id: &str, output: Channel<Value>) -> Value {
     }
 }
 
-fn start(app: &AppHandle, options: StartOptions, output: Channel<Value>) -> Value {
+fn start(app: &AppHandle, options: StartOptions, always_trust: bool, output: Channel<Value>) -> Value {
     let (chats, index, accounts) = (app.state::<Chats>(), app.state::<Index>(), app.state::<Mutex<Accounts>>());
     let resume = !matches!(options.resume, Value::Null | Value::Bool(false));
     // A resumed chat always runs in the folder the index recorded, never one sent by the renderer.
@@ -657,7 +672,7 @@ fn start(app: &AppHandle, options: StartOptions, output: Channel<Value>) -> Valu
             index.run(move |db, _| crate::index::save_archived(db, &ids, false));
         }
     }
-    let mut started = launch(app, &options.id, &options.id, folder, (options.cols, options.rows), resume, &options.group, &options.space, &account, prompt, &flags, options.bypass == true, options.admin == true, true, output, None);
+    let mut started = launch(app, &options.id, &options.id, folder, (options.cols, options.rows), resume, &options.group, &options.space, &account, prompt, &flags, options.bypass == true, options.admin == true, true, always_trust, output, None);
     if started["ok"] == true {
         started["frugal"] = json!(frugal);
     }
@@ -666,8 +681,8 @@ fn start(app: &AppHandle, options: StartOptions, output: Channel<Value>) -> Valu
 
 // A handoff continues in the folder its chat runs in, or the one the index recorded once it exits, on the account it ran on.
 #[tauri::command]
-pub async fn chat_continue(app: AppHandle, options: ContinueOptions, output: Channel<Value>) -> Value {
-    tauri::async_runtime::spawn_blocking(move || continue_chat(&app, options, output)).await.unwrap_or_else(|error| json!({ "error": error.to_string() }))
+pub async fn chat_continue(app: AppHandle, options: ContinueOptions, always_trust: Option<bool>, output: Channel<Value>) -> Value {
+    tauri::async_runtime::spawn_blocking(move || continue_chat(&app, options, always_trust.unwrap_or_default(), output)).await.unwrap_or_else(|error| json!({ "error": error.to_string() }))
 }
 
 fn handoff_prompt(text: &str) -> std::borrow::Cow<'_, str> {
@@ -679,7 +694,7 @@ fn handoff_prompt(text: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
-fn continue_chat(app: &AppHandle, o: ContinueOptions, output: Channel<Value>) -> Value {
+fn continue_chat(app: &AppHandle, o: ContinueOptions, always_trust: bool, output: Channel<Value>) -> Value {
     let (chats, index, accounts) = (app.state::<Chats>(), app.state::<Index>(), app.state::<Mutex<Accounts>>());
     let running = chats.live.lock().unwrap().get(&o.from).and_then(|chat| Some(chat.info.as_ref()?.folder.clone()));
     let folder = running.or_else(|| index.session(&o.from).and_then(|session| session["cwd"].as_str().map(PathBuf::from)));
@@ -691,16 +706,16 @@ fn continue_chat(app: &AppHandle, o: ContinueOptions, output: Channel<Value>) ->
         return invalid();
     };
     let prompt = handoff_prompt(text);
-    launch(app, &o.id, &o.from, folder, (o.cols, o.rows), false, &Value::Null, &Value::Null, &account, Some(&prompt), &[], o.bypass == true, o.admin == true, o.rules != Some(false), output, None)
+    launch(app, &o.id, &o.from, folder, (o.cols, o.rows), false, &Value::Null, &Value::Null, &account, Some(&prompt), &[], o.bypass == true, o.admin == true, o.rules != Some(false), always_trust, output, None)
 }
 
 // Waits for the old claude.exe to exit, so it runs off the main thread.
 #[tauri::command]
-pub async fn chat_switch_account(app: AppHandle, options: SwitchOptions, output: Channel<Value>) -> Value {
-    tauri::async_runtime::spawn_blocking(move || switch_account(&app, options, output)).await.unwrap_or_else(|error| json!({ "error": error.to_string() }))
+pub async fn chat_switch_account(app: AppHandle, options: SwitchOptions, always_trust: Option<bool>, output: Channel<Value>) -> Value {
+    tauri::async_runtime::spawn_blocking(move || switch_account(&app, options, always_trust.unwrap_or_default(), output)).await.unwrap_or_else(|error| json!({ "error": error.to_string() }))
 }
 
-fn switch_account(app: &AppHandle, o: SwitchOptions, output: Channel<Value>) -> Value {
+fn switch_account(app: &AppHandle, o: SwitchOptions, always_trust: bool, output: Channel<Value>) -> Value {
     let accounts = app.state::<Mutex<Accounts>>();
     let config = accounts.lock().unwrap().clone();
     let account = config.claude_accounts().into_iter().find(|account| account["id"] == o.account_id);
@@ -760,7 +775,7 @@ fn switch_account(app: &AppHandle, o: SwitchOptions, output: Channel<Value>) -> 
     let _ = chat.exited.recv();
     drop(chat);
     let _ = app.emit("chat:restarting", [&o.id]);
-    let mut started = launch(app, &o.id, &o.id, folder, (o.cols, o.rows), resume, &group, &space, &account, None, &[], bypass, admin, true, output, Some(slot));
+    let mut started = launch(app, &o.id, &o.id, folder, (o.cols, o.rows), resume, &group, &space, &account, None, &[], bypass, admin, true, always_trust, output, Some(slot));
     if started["error"].is_string() {
         started["stopped"] = json!(true);
     }

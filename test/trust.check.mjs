@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { terminalTrustPromptKey, trustPromptKey } from '../src/renderer/trust.mjs';
+import { nextTrustAnswer, terminalTrustPromptKey, trustPromptKey } from '../src/renderer/trust.mjs';
 
 const screen = (...options) => ['Accessing workspace:', '', 'C:\\Windows\\Web', '', 'Security guide', '', ...options, '', 'Enter to confirm · Esc to cancel'];
 
@@ -94,5 +94,21 @@ assert.equal(trustPromptKey(asks('folder', 'No, exit', '> Yes, I trust this fold
 assert.equal(trustPromptKey(asks('repository and your home folder', 'No, exit', '❯ Yes, I trust this repository and my home folder')), null);
 assert.equal(trustPromptKey(asks('folder', 'No, exit', '❯ Yes, I trust this repository')), null);
 assert.equal(trustPromptKey(asks('folder', 'No, exit', '❯ Yes, I trust this folder').filter((line) => !line.startsWith('Files'))), null);
+
+let trustState = {};
+const answer = (key, now) => {
+  const { state, send } = nextTrustAnswer(trustState, key, now);
+  trustState = state;
+  return send;
+};
+assert.equal(answer('\x1b[B', 0), '\x1b[B');
+assert.equal(answer('\x1b[B', 999), null);
+assert.equal(answer('\x1b[B', 1000), '\x1b[B');
+assert.equal(answer('\r', 1100), null);
+assert.equal(answer('\r', 1599), null);
+assert.equal(answer('\x1b[B', 1600), null);
+assert.equal(answer('\r', 1700), null);
+assert.equal(answer('\r', 2199), null);
+assert.equal(answer('\r', 2200), '\r');
 
 console.log('trust ok');
