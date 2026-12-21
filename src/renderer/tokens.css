@@ -73,7 +73,7 @@
   /* App-only tokens */
   --font-term: "Cascadia Mono", Consolas, monospace;
   --sidebar-tile-bg: 33% 0.06; --sidebar-tile-ink: 85% 0.1; --sidebar-swatch: 72% 0.13;
-  --color-claude: oklch(70% 0.14 40); --color-codex: oklch(82% 0.02 250); --color-opencode: oklch(80% 0.02 250); --color-api: oklch(74% 0.1 170); --size-account: 8.3125rem;
+  --color-claude: oklch(70% 0.14 40); --color-codex: oklch(80% 0.1 215); --color-opencode: oklch(78% 0.11 340); --color-api: oklch(74% 0.1 170); --size-account: 8.3125rem;
   --color-grok: oklch(90% 0.01 250); --color-antigravity: oklch(78% 0.12 250);
   --color-openrouter: oklch(76% 0.11 285); --color-hf: oklch(84% 0.14 90); --color-higgsfield: oklch(80% 0.13 145); --color-local: oklch(77% 0.12 245);
 }

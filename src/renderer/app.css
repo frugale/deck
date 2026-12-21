@@ -1946,7 +1946,10 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 .ent__tile.k-claude, .icon.k-claude { --k: var(--color-claude); }
 .ent__tile.k-codex, .icon.k-codex { --k: var(--color-codex); }
 .ent__tile.k-opencode, .icon.k-opencode { --k: var(--color-opencode); }
-.ent__tile.k-api, .ent__tile.k-openrouter, .ent__tile.k-deepseek { --k: var(--color-api); }
+.ent__tile.k-grok, .icon.k-grok { --k: var(--color-grok); }
+.ent__tile.k-antigravity, .icon.k-antigravity { --k: var(--color-antigravity); }
+.ent__tile.k-openrouter, .icon.k-openrouter { --k: var(--color-openrouter); }
+.ent__tile.k-api, .ent__tile.k-deepseek { --k: var(--color-api); }
 .ent__tile.k-higgsfield { --k: var(--color-higgsfield); }
 .ent__tile .icon { width: var(--icon); height: var(--icon); }
 .ent__tile svg { width: 18px; height: 18px; }
