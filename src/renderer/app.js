@@ -13568,7 +13568,6 @@ async function openSettings(section = localStorage.getItem('settingsSection')) {
   showVoiceOptions();
   $('settings-roles').checked = await deck.getRoles();
   $('settings-mouse').checked = await deck.getMouse();
-  $('settings-keep-transcripts').checked = await deck.getKeepTranscripts();
   loadRetention();
   $('settings-frugal').checked = startsWithFrugal();
   updateExternalCount();
@@ -16330,7 +16329,6 @@ $('settings-hue').oninput = (event) => {
   applyAccent();
   syncAccentRow();
 };
-$('settings-keep-transcripts').onchange = (event) => deck.setKeepTranscripts(event.target.checked).catch((error) => showStatus('transcripts-status', t('settings.accounts.keep-transcripts.error', { error }), true));
 // Settings > System > Stored sessions: how long the Deck keeps its own copy of each session (archive.rs prunes), and what the copies weigh.
 const RETENTION_PRESETS = ['30', '90', '365'];
 let retention = 'forever';

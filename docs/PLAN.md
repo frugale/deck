@@ -256,7 +256,6 @@ Claude Code deletes transcripts whose file has not changed in `cleanupPeriodDays
 - **Reopen.** Opening an archived session clears its flag. Before `--resume`, a session that exists only as a copy is decompressed back to its original path (`.tmp` and rename, never over an existing file), and the watcher points the row at it again.
 - **Not copied:** subagent transcripts and the `<id>/` folder beside each transcript; config folders outside `%USERPROFILE%`.
 - **Tests:** a `.gz` parses like its `.jsonl`; a deleted transcript with a copy stays listed; copy freshness; restore path; archived sessions leave the sidebar unless open.
-- **Keep transcripts** (the user's choice on 2026-11-14): a Deck setting, off by default, that writes `cleanupPeriodDays: 3650` to the `settings.json` of every Claude account, at start, when an account is added, and when it is turned on, so Claude Code also stops deleting when started outside the Deck. Turning it off removes only that value.
 
 **Status (2026-11-14): archive built, not yet checked by hand.** `src-tauri/src/archive.rs`, the index changes and the Archived dialog (sidebar button, Archive in the chat's organize dialog); 95 `cargo test`s. Reopening an archived session unarchives its whole chat.
 

@@ -400,7 +400,6 @@
       const rows = [['deck', 'setup.review.deck'], ['claude', 'setup.review.claude'], ['groups', 'setup.review.groups'], ['settings', 'setup.review.settings']];
       const hidden = { deck: $('row-deck').hidden, claude: $('row-claude').hidden, groups: $('row-groups').hidden, settings: $('row-settings').hidden };
       $('review-removed').innerHTML = li(t('setup.review.program'), esc(t('setup.review.program-text')))
-        + li(t('setup.review.transcripts'), esc(t('setup.review.transcripts-text')))
         + rows.filter(([name]) => p[name]).map(([, key]) => li(t(key))).join('')
         + (p.deck && p.claude ? li(t('setup.review.archive'), '<code>~/.frugale-deck/archive</code>') : '');
       $('review-kept').innerHTML = rows.filter(([name]) => !p[name] && !hidden[name]).map(([, key]) => li(t(key))).join('')

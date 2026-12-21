@@ -31,8 +31,6 @@ const OLD_EXE: &str = "frugal-deck.exe";
 const EXE: &str = "frugale-deck.exe";
 // ShellExecuteEx's error when the administrator prompt is refused.
 const CANCELLED: i32 = 0x8007_04C7_u32 as i32;
-// The Deck's "Keep transcripts" value in each account's settings.json (accounts.rs KEEP_DAYS).
-const KEEP_DAYS: i64 = 3650;
 
 // The install folder when this runs as the uninstaller, from --from (set by the copy in %TEMP%).
 static UNINSTALL_FROM: OnceLock<PathBuf> = OnceLock::new();
@@ -616,14 +614,6 @@ async fn uninstall(app: AppHandle, deck: bool, claude: bool, groups: bool, setti
         }
         if groups { for path in index_files(&home) { remove(&path, &mut errors); } }
         if settings { for path in settings_paths(&home) { remove(&path, &mut errors); } }
-        // Only the Deck's own value; Claude Code goes back to deleting transcripts idle for 30 days.
-        for dir in claude_dirs(&home) {
-            let file = dir.join("settings.json");
-            if let Some(mut config) = read_json(&file).filter(|c| c["cleanupPeriodDays"].as_i64() == Some(KEEP_DAYS)) {
-                config.as_object_mut().unwrap().remove("cleanupPeriodDays");
-                if let Err(error) = write_json(&file, &config) { errors.push(path_error(&file, error)); }
-            }
-        }
         if deck && claude { remove(&compat::deck_dir(&home).join("archive"), &mut errors); }
         for name in compat::DECK_DIRS { let _ = std::fs::remove_dir(compat::under(&home, name)); }
         let _ = std::fs::remove_dir(home.join(".frugale"));

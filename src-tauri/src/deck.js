@@ -249,8 +249,6 @@
     getMouse: () => invoke('settings:mouse'),
     setMouse: (on) => send('settings:set-mouse', { on }),
     setArchived: (ids, archived) => send('sessions:set-archived', { ids, archived }),
-    getKeepTranscripts: () => invoke('settings:keep-transcripts'),
-    setKeepTranscripts: (on) => invoke('settings:set-keep-transcripts', { on }),
     getSessionRetention: () => invoke('archive:retention'),
     setSessionRetention: (value) => invoke('archive:set-retention', { value }),
     archiveSize: () => invoke('archive:size'),

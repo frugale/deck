@@ -276,7 +276,7 @@ fn main() {
                     let accounts = startup.state::<Mutex<accounts::Accounts>>();
                     let accounts = accounts.lock().unwrap();
                     // Also covers accounts added to the Frugale pool outside the Deck.
-                    let _ = accounts.apply_keep_transcripts();
+                    accounts.unify_accounts();
                     accounts.home.clone()
                 };
                 index::start(startup.clone());
@@ -353,8 +353,6 @@ fn main() {
             accounts::settings_set_roles,
             accounts::settings_mouse,
             accounts::settings_set_mouse,
-            accounts::settings_keep_transcripts,
-            accounts::settings_set_keep_transcripts,
             accounts::accounts_rename,
             accounts::accounts_set_cap,
             accounts::accounts_set_primary,
