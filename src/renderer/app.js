@@ -5560,13 +5560,15 @@ function earlierStatus(earlier, text, retry, label = t('common.retry')) {
   earlier.top.replaceChildren();
   earlier.top.hidden = !text;
   if (!text) return;
-  earlier.top.append(node('p', 'earlier__note', text));
+  const line = node('div', 'sdiv earlier__status');
+  line.append(retry ? icon(label === t('common.retry') ? 'circle-alert' : 'topic') : node('span', 'spinner'), node('span', '', text));
   if (retry) {
-    const button = node('button', 'btn', label);
+    const button = node('button', 'link', label);
     button.type = 'button';
     button.onclick = retry;
-    earlier.top.append(button);
+    line.append(button);
   }
+  earlier.top.append(line);
 }
 
 async function loadEarlier(chat) {
@@ -5577,15 +5579,10 @@ async function loadEarlier(chat) {
   const at = earlier.next;
   earlierStatus(earlier, t('common.loading'));
   try {
-    const following = chain[at + 1] ?? chat.id;
-    // The prompt the next session opened with is what the handoff passed on; the open tab knows its own.
-    const [session, opening] = await Promise.all([
-      deck.sessionTranscript(chain[at]),
-      following === chat.id && chat.handoffPrompt ? chat.handoffPrompt : deck.sessionTranscript(following, 1).then((next) => next.messages[0]?.text ?? '', () => ''),
-    ]);
+    const session = await deck.sessionTranscript(chain[at]);
     if (chain !== chat.chain || chats.get(chat.id) !== chat) return;
     const before = shell.scrollHeight;
-    earlier.top.after(earlierSession(chain[at], session, opening, at + 1, chain.length + 1));
+    earlier.top.after(earlierSession(chain[at], session, at + 1, chain.length + 1));
     earlier.next = at - 1;
     // The first load shows the terminal in full; later ones add above what is on screen, which stays where it is.
     if (at === chain.length - 1 && !chat.root.hidden) shell.scrollTop = shell.scrollHeight;
@@ -5659,6 +5656,8 @@ const messageClock = new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute:
 const clockOf = (time) => (time && !Number.isNaN(Date.parse(time)) ? messageClock.format(new Date(time)) : '');
 // The raw markdown of each message row, which a cite or a copy quotes instead of the rendered text.
 const earlierRaw = new WeakMap();
+// A longer opening prompt, or one with several lines, folds.
+const OPENING_FOLD = 160;
 const TOOL_ICON = { Read: 'file', Write: 'file', Edit: 'pen', MultiEdit: 'pen', NotebookEdit: 'pen', Grep: 'search', Glob: 'search', Bash: 'terminal', PowerShell: 'terminal' };
 // A tool line reads "Name file", "Name: argument" or just "Name"; any other shape is all argument.
 const toolParts = (text) => {
@@ -5696,7 +5695,7 @@ function eventRow(message) {
   return row;
 }
 
-function earlierRow(message) {
+function earlierRow(message, opening = '') {
   const row = message.role === 'event' ? eventRow(message) : node('div', `earlier__msg earlier__msg--${message.role}`);
   row.dataset.uuid = message.uuid ?? '';
   row.tabIndex = 0;
@@ -5710,7 +5709,13 @@ function earlierRow(message) {
   }
   // Claude Code's own marks: > before what you typed, a dot before Claude's answer.
   row.append(node('span', 'earlier__mark', message.role === 'user' ? '>' : '\u25cf'));
-  if (message.kind === 'command') {
+  if (opening) {
+    const details = node('details', 'earlier__opening');
+    const summary = node('summary', '', opening);
+    summary.append(disclosure());
+    details.append(summary, node('div', 'earlier__plain', message.text));
+    row.append(details);
+  } else if (message.kind === 'command') {
     row.classList.add('earlier__msg--command');
     row.append(node('code', 'earlier__command', message.text));
   } else if (message.role === 'user') row.append(node('div', 'earlier__plain', message.text));
@@ -5725,30 +5730,38 @@ function earlierRow(message) {
   return row;
 }
 
-// A run of tool calls, folded: how many, how many of each tool, and the list.
+// What a run of tool calls did, in the words of Claude Code's own fold: files and patterns count once, other tools by their calls.
+const TOOL_DID = { Read: 'read', Edit: 'edit', MultiEdit: 'edit', Write: 'edit', NotebookEdit: 'edit', Bash: 'shell', PowerShell: 'shell', Grep: 'search', Glob: 'search' };
+function toolsDid(messages) {
+  const did = { read: new Set(), search: new Set(), edit: new Set(), shell: [], other: [] };
+  for (const { text } of messages) {
+    const { name, arg } = toolParts(text);
+    const kind = did[TOOL_DID[name] ?? 'other'];
+    if (Array.isArray(kind)) kind.push(name);
+    else kind.add(arg);
+  }
+  const line = Object.entries(did).map(([kind, items]) => [kind, items.size ?? items.length]).filter(([, count]) => count).map(([kind, count]) => tp(`earlier.did-${kind}`, count)).join(', ');
+  return line.charAt(0).toLocaleUpperCase(currentLanguage()) + line.slice(1);
+}
+
+// A run of tool calls, folded into one muted line that opens into the list.
 function earlierTools(messages) {
   const details = node('details', 'earlier__tools');
-  const summary = node('summary');
-  const kinds = new Map();
-  for (const { text } of messages) {
-    const { name } = toolParts(text);
-    if (name) kinds.set(name, (kinds.get(name) ?? 0) + 1);
-  }
-  const chips = node('span', 'earlier__kinds');
-  chips.append(...[...kinds].map(([name, count]) => node('span', 'earlier__kind', `${name} ${count}`)));
-  summary.append(node('span', 'earlier__mark', '\u25cf'), node('span', 'earlier__count', tp('earlier.tools', messages.length)), chips, disclosure());
+  const summary = node('summary', '', toolsDid(messages));
+  summary.append(disclosure());
   const list = node('div', 'earlier__toollist');
-  list.append(...messages.map(earlierRow));
+  list.append(...messages.map((message) => earlierRow(message)));
   details.append(summary, list);
   return details;
 }
 
 // Messages in turns, as the terminal printed them: tool calls belong to Claude and fold together, and an event sits inside the turn around it.
-function earlierTurn(who, messages) {
+function earlierTurn(who, messages, opening = '') {
   const turn = node('div', `earlier__turn earlier__turn--${who}`);
   for (let i = 0; i < messages.length;) {
     if (messages[i].role !== 'tool') {
-      turn.append(earlierRow(messages[i++]));
+      turn.append(earlierRow(messages[i], i ? '' : opening));
+      i++;
       continue;
     }
     const from = i;
@@ -5758,24 +5771,32 @@ function earlierTurn(who, messages) {
   return turn;
 }
 
-// n of total: the session's place in its chat. Only the divider between sessions is designed (deck.html sdiv); the rest reads like the terminal.
-function earlierSession(id, { path, messages, model }, opening, n, total) {
+// n of total: the session's place in its chat. The divider and the lines are deck.html's sdiv and sbody.
+function earlierSession(id, { path, messages, model, tokens }, n, total) {
   const section = node('div', 'earlier__session');
   const times = messages.map((message) => Date.parse(message.time)).filter((time) => !Number.isNaN(time));
   const date = times.length ? resetExact.format(new Date(times[0])) : '';
-  const span = times.length > 1 ? taskSpan(Math.round((times.at(-1) - times[0]) / 1000)) : '';
+  const minutes = times.length > 1 ? Math.round((times.at(-1) - times[0]) / 60000) : 0;
+  const span = minutes > 60 && minutes < 1440 && minutes % 60 ? t('earlier.span', { hours: Math.floor(minutes / 60), minutes: minutes % 60 }) : times.length > 1 ? taskSpan(Math.round((times.at(-1) - times[0]) / 1000)) : '';
   Object.assign(section.dataset, { session: id, path, date });
   const head = node('h3', 'sdiv earlier__head');
   head.append(icon('handoff'), node('b', '', t('earlier.session', { n, total })));
-  const meta = [date, span, model].filter(Boolean);
-  if (meta.length) head.append(node('span', 'meta', `\u00b7 ${meta.join(' \u00b7 ')}`));
+  if (date) {
+    const meta = node('span', 'meta', `\u00b7 ${[shortDate.format(new Date(times[0])), span].filter(Boolean).join(' \u00b7 ')}`);
+    meta.dataset.tip = [date, model].filter(Boolean).join(' \u00b7 ');
+    head.append(meta);
+  }
   head.append(earlierButton('earlier__open', 'external', t('earlier.open'), () => openEarlier(id)));
   section.append(head);
   if (!messages.length) section.append(node('p', 'earlier__note', t('earlier.empty')));
+  // The prompt a session opened with is often a handoff, pages long: it folds under the session's title.
+  const [first] = messages;
+  const opening = first?.role === 'user' && (first.text.includes('\n') || first.text.length > OPENING_FOLD)
+    ? currentIndex?.sessions?.find((session) => session.id === id)?.title || (/^Goal: (.+)$/m.exec(first.text)?.[1] ?? first.text.split('\n')[0]).slice(0, OPENING_FOLD) : '';
   let who = null;
   let run = [];
   const endTurn = () => {
-    if (run.length) section.append(earlierTurn(who, run));
+    if (run.length) section.append(earlierTurn(who, run, run[0] === first ? opening : ''));
     run = [];
   };
   for (const message of messages) {
@@ -5790,18 +5811,8 @@ function earlierSession(id, { path, messages, model }, opening, n, total) {
     run.push(message);
   }
   endTurn();
-  const card = node('div', 'earlier__card');
-  const title = node('div', 'earlier__card-head');
-  title.append(node('span', 'earlier__mark', '\u273b'), node('span', '', t('earlier.continued')));
-  card.append(title);
-  if (opening) {
-    const details = node('details');
-    const summary = node('summary');
-    summary.append(disclosure(), t('earlier.prompt'));
-    details.append(summary, node('pre', '', opening));
-    card.append(details);
-  }
-  section.append(card);
+  const baked = [span && t('earlier.baked', { duration: span }), tokens && tp('task.tokens', tokens, { count: compact.format(tokens) })].filter(Boolean);
+  if (baked.length) section.append(node('p', 'earlier__baked', `\u273b ${baked.join(' \u00b7 ')}`));
   return section;
 }
 
@@ -7223,7 +7234,7 @@ async function openChat({ id, cwd, name, resume, group, space, handoff, chain, l
   pauseHiddenDraws(term);
   zoomMouse(term);
 
-  const chat = { id, cwd, name, el, root: shell ?? el, shell, chain: chain?.length ? chain : null, linkFrom, detach, showHistory, handoffPrompt: handoff?.prompt, term, fit, state: 'starting', trustUntil: null, status: null, busy: false, inputAt: 0, pendingSpace: space, group, tab, pinned: tab?.classList.contains('is-pinned') };
+  const chat = { id, cwd, name, el, root: shell ?? el, shell, chain: chain?.length ? chain : null, linkFrom, detach, showHistory, term, fit, state: 'starting', trustUntil: null, status: null, busy: false, inputAt: 0, pendingSpace: space, group, tab, pinned: tab?.classList.contains('is-pinned') };
   chats.set(id, chat);
   pendingRestore?.pending.delete(id);
   if (tab) {

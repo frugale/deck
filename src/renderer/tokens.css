@@ -4,6 +4,7 @@
   interpolate-size: allow-keywords;
   --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-3xl: 96px;
   --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem;
+  --term-fs: calc(var(--text-xs) * var(--term-zoom));
   --text-display: 1.728rem; --text-section: 1.2rem; --text-title: 1rem;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-micro: 120ms; --dur-short: 220ms; --dur-tick: 1s; --ease-linear: linear;

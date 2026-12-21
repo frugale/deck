@@ -779,28 +779,37 @@ details[open] > summary > .disclosure { transform: rotate(90deg); }
 .chat-scroll > .term { position: relative; inset: auto; height: calc(100cqh - 2 * var(--space-xs)); margin: var(--space-xs); }
 /* Earlier sessions read like the terminal (deck.html): its text on its ground, and a slim divider between sessions, the only designed part. */
 .earlier { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); padding: var(--space-sm) var(--space-md) 0; background: var(--color-paper-3); color: var(--color-ink-2); font: 400 var(--term-fs) / 1.65 var(--font-outlier); }
-.earlier__top { display: grid; justify-items: start; gap: var(--space-xs); font-family: var(--font-body); }
 .earlier__top[hidden] { display: none; }
 .earlier__sentinel { height: 1px; margin-block-end: calc(-1 * var(--space-xs) - 1px); }
-.earlier__session { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2xs); }
+.earlier__session { display: grid; grid-template-columns: minmax(0, 1fr); }
 .earlier__note { margin: 0; color: var(--color-muted); }
-.sdiv { display: flex; align-items: center; gap: var(--space-xs); margin-block: var(--space-sm); padding: 0; border: 0; background: none; color: var(--color-ink-2); font: 400 var(--term-fs) / 1.4 var(--font-body); white-space: normal; text-align: start; }
+.sdiv { display: flex; align-items: center; gap: var(--space-xs); max-width: none; margin-block: var(--space-sm); padding: 0; border: 0; background: none; color: var(--color-ink-2); font: 400 var(--term-fs) / 1.4 var(--font-body); white-space: normal; text-align: start; }
 .sdiv::before, .sdiv::after { content: ""; flex: 1; min-width: var(--space-md); height: var(--rule-hair); background: var(--color-rule-2); }
 .sdiv > .icon { flex: none; width: var(--icon-sm); height: var(--icon-sm); color: var(--color-muted); }
 .sdiv b { flex: none; color: var(--color-ink); font-weight: 500; }
 .sdiv .meta { min-width: 0; overflow: hidden; color: var(--color-ink-2); font-size: var(--term-fs); text-overflow: ellipsis; white-space: nowrap; }
 .sdiv--now > .icon, .sdiv--now b { color: var(--color-ink); }
+/* The divider reads as the preview's; its button shows over the end of the rule on hover or focus. */
+.earlier__head { position: relative; }
+.btn.earlier__open { position: absolute; inset-inline-end: 0; background: var(--color-paper-3); opacity: 0; transition: opacity var(--dur-short) var(--ease-out); }
+.earlier__head:hover > .earlier__open, .btn.earlier__open:focus-visible { opacity: 1; }
+.earlier__status > .spinner { flex: none; width: var(--icon-sm); height: var(--icon-sm); }
+.earlier__status:has(> .link) > .icon { color: var(--color-ink-2); }
 .btn.earlier__open, .btn.earlier__act { width: var(--size-control-xs); height: var(--size-control-xs); padding: 0; }
 .btn.earlier__open .icon, .btn.earlier__act .icon { width: var(--icon-sm); height: var(--icon-sm); }
 
 /* A line: Claude Code's mark in a two-character gutter, then the text. */
-.earlier__turn { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2xs); min-width: 0; margin-block-start: var(--space-xs); }
+.earlier__turn { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.earlier__session > :not(.earlier__head) + .earlier__turn--user { margin-block-start: 1lh; }
+:is(.earlier__tools, .earlier__msg) + .earlier__msg--assistant { margin-block-start: var(--space-xs); }
 .earlier__msg { position: relative; display: grid; grid-template-columns: 2ch minmax(0, 1fr); align-items: start; min-width: 0; border-radius: var(--radius-sm); color: var(--color-ink-2); }
 .earlier__msg:hover { background: var(--color-highlight); }
 .earlier__msg:focus-visible { outline-offset: -2px; }
 .earlier__msg > :not(.earlier__mark, .earlier__acts) { grid-column: 2; min-width: 0; }
 .earlier__mark { color: var(--color-muted); user-select: none; }
-.earlier__msg--user, .earlier__msg--user > .earlier__mark, .earlier__msg--assistant > .earlier__mark { color: var(--color-ink); }
+.earlier__msg--user, .earlier__msg--user > .earlier__mark, .earlier__msg--assistant { color: var(--color-ink); }
+.earlier__msg--assistant { font-weight: 500; }
+.earlier__msg--assistant > .earlier__mark { color: var(--color-ok); }
 .earlier__plain { overflow-wrap: anywhere; white-space: pre-wrap; }
 .earlier__command { display: block; color: var(--color-ink); font: inherit; overflow-wrap: anywhere; white-space: pre-wrap; }
 .earlier .md { font: inherit; }
@@ -818,28 +827,24 @@ details[open] > summary > .disclosure { transform: rotate(90deg); }
 .earlier__msg--event[data-status="completed"] > .earlier__event > .icon { color: var(--color-ok); }
 .earlier__msg--event[data-status="failed"] > .earlier__event > .icon { color: var(--color-bad); }
 .earlier__msg--event[data-status="stopped"] > .earlier__event > .icon, .earlier__msg--event[data-status="killed"] > .earlier__event > .icon { color: var(--color-warn); }
-.earlier__event-body > summary, .earlier__card summary { width: fit-content; color: var(--color-muted); cursor: pointer; }
-.earlier__event-body > summary:hover, .earlier__card summary:hover { color: var(--color-ink); }
-.earlier__event-body > pre, .earlier__card pre { max-height: 16em; margin: var(--space-3xs) 0 0; padding: var(--space-xs) var(--space-sm); overflow-x: hidden; overflow-y: auto; border-radius: var(--radius-card); background: var(--color-control-2); color: var(--color-ink-2); font: inherit; overflow-wrap: anywhere; white-space: pre-wrap; }
+.earlier__event-body > summary { width: fit-content; color: var(--color-muted); cursor: pointer; }
+.earlier__event-body > summary:hover { color: var(--color-ink); }
+.earlier__event-body > pre { max-height: 16em; margin: var(--space-3xs) 0 0; padding: var(--space-xs) var(--space-sm); overflow-x: hidden; overflow-y: auto; border-radius: var(--radius-card); background: var(--color-control-2); color: var(--color-ink-2); font: inherit; overflow-wrap: anywhere; white-space: pre-wrap; }
 
-/* Tool calls: one line, a green dot and what ran, that opens into the list. */
-.earlier__tools { min-width: 0; }
-.earlier__tools > summary { display: grid; grid-template-columns: 2ch auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-xs); border-radius: var(--radius-sm); color: var(--color-muted); cursor: pointer; list-style: none; }
-.earlier__tools > summary::-webkit-details-marker { display: none; }
-.earlier__tools > summary:hover { background: var(--color-highlight); color: var(--color-ink-2); }
-.earlier__tools > summary > .earlier__mark { color: var(--color-ok); }
-.earlier__count { color: var(--color-ink); font-weight: 500; }
-.earlier__kinds { display: inline-flex; gap: var(--space-xs); min-width: 0; overflow: hidden; white-space: nowrap; }
-.earlier__toollist { display: grid; grid-template-columns: minmax(0, 1fr); padding-inline-start: 2ch; }
+/* Tool calls: one muted line under the answer that opens into the list. */
+.earlier__tools { min-width: 0; padding-inline-start: 2ch; color: var(--color-muted); }
+.earlier__tools > summary, .earlier__opening > summary { width: fit-content; border-radius: var(--radius-sm); cursor: pointer; }
+.earlier__tools > summary:hover { color: var(--color-ink-2); }
+:is(.earlier__tools, .earlier__opening):not([open]) > summary:not(:hover, :focus-visible) > .disclosure { opacity: 0; }
+.earlier__opening > .earlier__plain { color: var(--color-ink-2); }
+.earlier__toollist { display: grid; grid-template-columns: minmax(0, 1fr); }
 .earlier__msg--tool { grid-template-columns: 2ch 10ch minmax(0, 1fr); color: var(--color-muted); }
 .earlier__msg--tool > .earlier__tool-arg { grid-column: 3; }
 .earlier__tool-name, .earlier__tool-arg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .earlier__tool-name { color: var(--color-ink-2); }
 
-/* The handoff closes the session like the terminal's last line. */
-.earlier__card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2xs); margin-block-start: var(--space-xs); color: var(--color-muted); }
-.earlier__card-head { display: grid; grid-template-columns: 2ch minmax(0, 1fr); }
-.earlier__card > details { padding-inline-start: 2ch; }
+/* The session closes like the terminal's last line. */
+.earlier__baked { margin: 1lh 0 0; color: var(--color-muted); }
 
 /* Where the live terminal starts. */
 .earlier__now { margin-block-end: 0; }
