@@ -2034,6 +2034,13 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 :is(#settings-dialog, #mcp-dialog) .area p:empty { display: none; }
 :is(#settings-dialog, #mcp-dialog) .area__foot > .line { flex: 1; }
 .chips { display: flex; flex-wrap: wrap; gap: var(--space-2xs); }
+/* v3 forms in a settings group: Add server */
+.form { display: grid; gap: var(--space-sm); padding-block: var(--space-md); }
+.form__grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-sm); }
+.form__foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-xs); }
+.form__chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+.form__chips[hidden] { display: none; }
+.form .input { width: 100%; }
 .chips button { min-height: var(--size-control-xs); padding-inline: var(--space-xs); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-pill); background: none; color: var(--color-ink-2); font-size: var(--text-xs); cursor: pointer; }
 .chips button:hover { border-color: var(--color-rule-2); color: var(--color-ink); }
 .form2 { display: grid; grid-template-columns: minmax(0, 1fr) 11rem; gap: var(--space-xs); }

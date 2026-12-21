@@ -15060,6 +15060,19 @@ function removedRow(entry) {
   return row;
 }
 
+function mcpEmptyState() {
+  const box = node('div', 'state');
+  box.id = 'mcp-empty';
+  const mark = node('span', 'state__icon');
+  mark.append(icon('plug'));
+  const add = node('button', 'btn btn--accent');
+  add.type = 'button';
+  add.append(icon('plus'), node('span', '', t('mcp.add.title')));
+  add.onclick = () => showMcpForm({ name: '', transport: 'http', target: '' });
+  box.append(mark, node('p', 'state__title', t('mcp.empty.title')), node('p', 'state__text', t('mcp.empty.text')), add);
+  return box;
+}
+
 function mcpGroup(title, rows, empty = '', glyph = 'server') {
   const group = node('div', 'group');
   const list = node('div', 'group__rows');
@@ -15132,13 +15145,16 @@ function drawMcp(result) {
     row.note = [row.source, row.accounts?.length > 1 ? t('mcp.also-in', { accounts: row.accounts.slice(1).join(', ') }) : ''].filter(Boolean).join(' · ');
     owners.set(owner, [...(owners.get(owner) ?? []), row]);
   }
-  const deckGroup = mcpGroup(t('mcp.group.deck'), deckServers.map(([name, config]) => deckRow(name, config, checked(name), (result.signedIn ?? []).includes(name), (result.needsAuth ?? []).includes(name))), t('mcp.deck-servers.none'));
+  // v3: one Your servers list, each row saying where it comes from; none at all shows the empty state.
+  const yours = [
+    ...rows.filter(fromPlugin),
+    ...[...owners].flatMap(([owner, group]) => group.map((row) => ({ ...row, note: [owner && t('mcp.group.account', { name: owner }), row.note].filter(Boolean).join(' · ') }))),
+    ...deckServers.map(([name, config]) => deckRow(name, config, checked(name), (result.signedIn ?? []).includes(name), (result.needsAuth ?? []).includes(name))),
+  ];
+  const deckGroup = mcpGroup(t('mcp.group.yours'), yours);
   deckGroup.id = 'mcp-deck';
-  list.replaceChildren(
-    ...(rows.some(fromPlugin) ? [mcpGroup(t('mcp.group.plugins'), rows.filter(fromPlugin), '', 'puzzle')] : []),
-    ...[...owners].map(([owner, group]) => mcpGroup(owner ? t('mcp.group.account', { name: owner }) : t('mcp.account-servers.title'), group, '', 'user')),
-    deckGroup,
-  );
+  deckGroup.hidden = !yours.length;
+  list.replaceChildren(deckGroup, ...(yours.length ? [] : [mcpEmptyState()]));
   // Not connected and Removed are their own tabs; the folder dialog shows its tab only when it holds something.
   const failing = rows.filter((row) => !row.connected && !row.auth && !fromPlugin(row));
   const removed = result.removed ?? [];
@@ -15159,7 +15175,7 @@ function drawMcp(result) {
 
 function drawMcpSuggestions(servers) {
   const chip = (label, onclick) => {
-    const button = node('button', '', label);
+    const button = node('button', 'btn btn--xs', label);
     button.type = 'button';
     button.onclick = onclick;
     return button;
@@ -15208,9 +15224,6 @@ async function openMcpDialog(scope) {
   $('mcp-add-section').hidden = true;
   $('mcp-new-add').disabled = true;
   showMcpForm({ name: '', transport: 'http', target: '' }, false);
-  $('mcp-task').value = '';
-  $('mcp-ask').value = '';
-  syncMcpAsk();
   $('mcp-error').hidden = true;
   // The last listing shows at once and a fresh one replaces it when it arrives; only a first visit shows the loading state.
   const cached = mcpKnown(scope);
@@ -15230,15 +15243,17 @@ async function openMcpDialog(scope) {
   } else showStatus('mcp-error', result.error, true);
 }
 
+// v3 Type: HTTP, SSE or Local, as a segmented control.
+const mcpTransport = () => $('mcp-new-transport').querySelector('input:checked')?.value ?? 'http';
 function syncMcpTarget() {
-  const stdio = $('mcp-new-transport').value === 'stdio';
+  const stdio = mcpTransport() === 'stdio';
   $('mcp-new-target').setAttribute('aria-label', stdio ? t('task.command') : t('mcp.add.url'));
   $('mcp-new-target').placeholder = stdio ? t('mcp.add.command-placeholder') : t('mcp.add.url-placeholder');
 }
 
 function showMcpForm(server, open = true) {
   $('mcp-new-name').value = server.name;
-  $('mcp-new-transport').value = server.transport;
+  for (const radio of $('mcp-new-transport').querySelectorAll('input')) radio.checked = radio.value === server.transport;
   $('mcp-new-target').value = server.target;
   syncMcpTarget();
   showStatus('mcp-add-status', '');
@@ -15256,85 +15271,12 @@ mcpBody.onchange = ({ target }) => {
     target.dispatchEvent(new Event('input'));
   });
 };
-// The AI fallback is one request at low effort, as mcp_from_prompt in organizer.rs sends it: ~1,400 tokens of overhead, ~110 of instructions, ~80 out, plus the description.
-const mcpAskTokens = (text) => 1590 + Math.ceil(text.length / 4);
-function syncMcpAsk() {
-  $('mcp-ask-run').disabled = !$('mcp-ask').value.trim();
-  $('mcp-ask-ai').hidden = true;
-  $('mcp-ask-cost').textContent = '';
-}
-// A server the Deck already knows by name, or a URL, needs no search.
-function knownMcp(text) {
-  const lower = text.toLowerCase().replace(/\/+$/, '');
-  const known = MCP_RECOMMENDED.find((server) => server.name === lower || server.target.toLowerCase() === lower);
-  if (known) return known;
-  if (!/^https:\/\/\S+$/i.test(text)) return null;
-  try {
-    const host = new URL(text).hostname.split('.').find((part) => !['mcp', 'www', 'api'].includes(part)) ?? 'server';
-    return { name: host.replace(/[^A-Za-z0-9_-]/g, '-'), transport: /\/sse\/?$/.test(text) ? 'sse' : 'http', target: text };
-  } catch {
-    return null;
-  }
-}
-$('mcp-ask').oninput = syncMcpAsk;
-$('mcp-ask').onkeydown = (event) => {
-  if (event.key !== 'Enter') return;
-  event.preventDefault();
-  $('mcp-ask-run').click();
-};
-// Free first: a known server or a URL, then the official MCP registry. Only when nothing fits does the AI action show, and it runs only when clicked.
-$('mcp-ask-run').onclick = async () => {
-  const scope = mcpScope;
-  const text = $('mcp-ask').value.trim();
-  if (!scope || !text || $('mcp-ask-run').disabled) return;
-  const known = knownMcp(text);
-  if (known) {
-    showMcpForm(known);
-    $('mcp-ask-cost').textContent = t('mcp.add.check-target');
-    return;
-  }
-  $('mcp-ask-run').disabled = true;
-  $('mcp-ask-ai').hidden = true;
-  $('mcp-ask-cost').textContent = t('mcp.add.searching');
-  const reply = await deck.mcpLookup(text).catch((error) => ({ error: String(error) }));
-  if (mcpScope !== scope) return;
-  $('mcp-ask-run').disabled = false;
-  const server = reply?.server;
-  if (server?.name) {
-    showMcpForm({ name: server.name, transport: server.transport, target: server.target ?? '' });
-    $('mcp-ask-cost').textContent = server.note || t('mcp.add.check-target');
-    return;
-  }
-  const tokens = mcpAskTokens(text);
-  const ai = aiChoices.mcp !== 'local';
-  $('mcp-ask-cost').textContent = ai ? `${reply?.error ?? t('mcp.add.no-server')} ${tp('mcp.add.estimate', tokens, { count: tokens.toLocaleString(), model: AI_MODELS[aiChoices.mcp] })}.` : (reply?.error ?? t('mcp.add.no-server'));
-  $('mcp-ask-ai').hidden = !ai;
-};
-$('mcp-ask-ai').onclick = async () => {
-  const scope = mcpScope;
-  const text = $('mcp-ask').value.trim();
-  if (!scope || !text || $('mcp-ask-ai').disabled) return;
-  $('mcp-ask-ai').disabled = true;
-  $('mcp-ask-run').disabled = true;
-  $('mcp-ask-cost').textContent = t('mcp.add.asking', { model: AI_MODELS[aiChoices.mcp] });
-  const reply = await deck.mcpFromPrompt(text).catch((error) => ({ error: String(error) }));
-  $('mcp-ask-ai').disabled = false;
-  if (mcpScope !== scope) return;
-  syncMcpAsk();
-  const server = reply?.server;
-  if (reply?.error || !server?.name) {
-    $('mcp-ask-cost').textContent = reply?.error ?? t('mcp.add.no-server');
-    $('mcp-ask-ai').hidden = false;
-    return;
-  }
-  showMcpForm({ name: server.name, transport: server.transport, target: server.target ?? '' });
-  $('mcp-ask-cost').textContent = server.note || t('mcp.add.check-target');
-};
 $('mcp-new-transport').onchange = syncMcpTarget;
+$('mcp-new-clear').onclick = () => showMcpForm({ name: '', transport: 'http', target: '' }, false);
 $('mcp-new-add').onclick = async () => {
   const scope = mcpScope;
   if (!scope) return;
-  const server = { name: $('mcp-new-name').value.trim(), transport: $('mcp-new-transport').value, target: $('mcp-new-target').value.trim() };
+  const server = { name: $('mcp-new-name').value.trim(), transport: mcpTransport(), target: $('mcp-new-target').value.trim() };
   const result = await deck.mcpAdd(server).catch((error) => ({ error: String(error) }));
   if (mcpScope !== scope) return;
   if (result?.error) return showStatus(scope.global ? 'mcp-add-status' : 'mcp-error', result.error, true);
@@ -15343,6 +15285,8 @@ $('mcp-new-add').onclick = async () => {
   showMcpForm({ name: '', transport: 'http', target: '' }, false);
   const section = $('mcp-deck')?.querySelector('.group__rows');
   section?.querySelector('.mcp__empty')?.remove();
+  $('mcp-empty')?.remove();
+  if ($('mcp-deck')) $('mcp-deck').hidden = false;
   for (const input of mcpBody.querySelectorAll(`input[data-name="${CSS.escape(server.name)}"]`)) input.closest('.ent').remove();
   const row = mcpRow(deckRow(server.name, server.transport === 'stdio' ? { type: 'stdio', command: server.target } : { type: server.transport, url: server.target }, true));
   section?.append(row);
@@ -15706,75 +15650,46 @@ $('plugins-install').onclick = async () => {
   } finally { $('plugins-install').disabled = false; }
 };
 
-for (const prefix of ['mcp', 'plugins']) {
-  $(prefix + '-forget-picks').onclick = async () => {
-    const button = $(prefix + '-forget-picks');
-    button.disabled = true;
-    try {
-      await deck.autoPicksClear();
-      showStatus(prefix + '-error', t('common.forgot-picks'));
-    } catch (error) {
-      showStatus(prefix + '-error', String(error), true);
-    } finally { button.disabled = false; }
-  };
-  $(prefix + '-recommend').onclick = async () => {
-    const task = $(prefix + '-task').value.trim();
-    if (!task || (prefix === 'mcp' ? !mcpShown : !pluginsShown)) return;
-    const scope = mcpScope;
-    const visit = pluginsVisit;
-    const button = $(prefix + '-recommend');
-    const message = $(prefix + '-error');
-    button.disabled = true;
-    try {
-      const reply = await deck.recommend(task);
-      if (!(prefix === 'mcp' ? mcpOpen() : settingsDialog.open) || (prefix === 'mcp' ? scope !== mcpScope : visit !== pluginsVisit)) return;
-      if (!Object.keys(reply.mcp).length && !Object.keys(reply.plugins).length) return showStatus(prefix + '-error', t('common.recommend.none'));
-      // Applied and saved at once; a failed save puts back each choice nobody changed since.
-      const undo = [];
-      if (prefix === 'mcp') {
-        for (const input of mcpBody.querySelectorAll('.ent input[data-name]')) {
-          const suggestion = reply.mcp[input.dataset.name];
-          if (!suggestion || input.disabled) continue;
-          const checked = input.checked;
-          input.checked = suggestion.state !== 'off';
-          const applied = input.checked;
-          input.dispatchEvent(new Event('input'));
-          undo.push(() => {
-            if (input.checked !== applied) return;
-            input.checked = checked;
-            input.dispatchEvent(new Event('input'));
-          });
-          input.closest('.ent').dataset.tip = suggestion.why;
-          const state = mcpAccess.get(input.dataset.name);
-          if (!state) continue;
-          const mode = state.mode;
-          state.mode = ['auto', 'delegates'].includes(suggestion.state) ? suggestion.state : 'checked';
-          const next = state.mode;
-          undo.push(() => { if (state.mode === next) { state.mode = mode; drawAccessButton(state); } });
-          drawAccessButton(state);
-        }
-      } else {
-        for (const row of $('plugins-list').querySelectorAll('[data-plugin]')) {
-          const suggestion = reply.plugins[row.dataset.plugin];
-          if (!suggestion) continue;
-          if (row.querySelector(`input[value="${CSS.escape(suggestion.state)}"]`)) {
-            const previous = row.dataset.state;
-            setPluginState(row, suggestion.state);
-            undo.push(() => { if (row.dataset.state === suggestion.state) setPluginState(row, previous); });
-          }
-          row.dataset.tip = suggestion.why;
-        }
+// v3: only Plugins has Recommend and Forget picks.
+$('plugins-forget-picks').onclick = async () => {
+  const button = $('plugins-forget-picks');
+  button.disabled = true;
+  try {
+    await deck.autoPicksClear();
+    showStatus('plugins-error', t('common.forgot-picks'));
+  } catch (error) {
+    showStatus('plugins-error', String(error), true);
+  } finally { button.disabled = false; }
+};
+$('plugins-recommend').onclick = async () => {
+  const task = $('plugins-task').value.trim();
+  if (!task || !pluginsShown) return;
+  const visit = pluginsVisit;
+  const button = $('plugins-recommend');
+  const message = $('plugins-error');
+  button.disabled = true;
+  try {
+    const reply = await deck.recommend(task);
+    if (!settingsDialog.open || visit !== pluginsVisit) return;
+    if (!Object.keys(reply.plugins).length) return showStatus('plugins-error', t('common.recommend.none'));
+    // Applied and saved at once; a failed save puts back each choice nobody changed since.
+    const undo = [];
+    for (const row of $('plugins-list').querySelectorAll('[data-plugin]')) {
+      const suggestion = reply.plugins[row.dataset.plugin];
+      if (!suggestion) continue;
+      if (row.querySelector(`input[value="${CSS.escape(suggestion.state)}"]`)) {
+        const previous = row.dataset.state;
+        setPluginState(row, suggestion.state);
+        undo.push(() => { if (row.dataset.state === suggestion.state) setPluginState(row, previous); });
       }
-      if (prefix === 'mcp') showMcpSection('servers');
-      const revert = () => { for (const step of undo) step(); };
-      if (prefix === 'mcp') saveMcp('mcp-error', revert, t('common.suggestions-applied'));
-      else savePlugins(revert, t('common.suggestions-applied'));
-    } catch (error) {
-      message.textContent = String(error);
-      message.hidden = false;
-    } finally { button.disabled = false; }
-  };
-}
+      row.dataset.tip = suggestion.why;
+    }
+    savePlugins(() => { for (const step of undo) step(); }, t('common.suggestions-applied'));
+  } catch (error) {
+    message.textContent = String(error);
+    message.hidden = false;
+  } finally { button.disabled = false; }
+};
 
 // The chat popover: the MCP servers or plugins on in the open chat. Its switches write the chat's own rules, a diff on top of the rules it inherits
 // that every session of its handoff chain launches with.
@@ -16072,8 +15987,8 @@ async function openExtensions(kind = extKind, scope = { type: 'all' }) {
 function drawExtensions() {
   const global = extScope.type === 'all';
   $('ext-scope').closest('section').dataset.scope = extScope.type;
-  $('ext-mcp').hidden = $('ext-mcp-guide').hidden = extKind !== 'mcp';
-  $('ext-plugins').hidden = $('ext-plugins-guide').hidden = extKind !== 'plugins';
+  $('ext-mcp').hidden = extKind !== 'mcp';
+  $('ext-plugins').hidden = extKind !== 'plugins';
   const scoped = $('ext-scoped');
   scoped.dataset.kind = extKind;
   $(`ext-${extKind}`).append(scoped);

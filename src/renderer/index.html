@@ -993,7 +993,7 @@
       </section>
       <section class="section" data-section="extensions" data-scope="all" aria-label="Extensions" data-i18n-aria-label="extensions.title" hidden>
         <h2><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-plug"/></svg></span><span data-i18n="extensions.title">Extensions</span></h2>
-        <div class="group"><div class="group__rows"><div class="row"><div class="row__text"><label class="row__label" for="ext-scope" data-i18n="extensions.scope.label">Scope of the changes</label><p class="row__hint" id="ext-mcp-guide" data-i18n="extensions.usage.hint">Active loads the server for chats and delegates. Delegates only keeps it out of chats to save context. Off prevents it from loading. Claude Code still asks before using each tool.</p><p class="row__hint" id="ext-plugins-guide" data-i18n="plugins.installed.hint">Active: loaded in every chat. Auto: Deck loads it when the task asks for it. Off: not loaded. Changes apply to chats started or restarted from now on.</p></div><div class="row__ctl"><select class="select" id="ext-scope"><button><selectedcontent></selectedcontent></button></select></div></div></div></div>
+        <div class="group"><div class="group__rows"><div class="row"><div class="row__text"><label class="row__label" for="ext-scope" data-i18n="extensions.scope.label">Apply changes to</label><p class="row__hint" data-i18n="extensions.scope.hint">Catalog and default settings, or only a workspace or group.</p></div><div class="row__ctl"><select class="select" id="ext-scope"><button><selectedcontent></selectedcontent></button></select></div></div></div></div>
         <div class="pv-panel" data-subp="plugins" id="ext-plugins">
           <h3 class="group__title group__title--tool"><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-puzzle"/></svg></span><span data-i18n="plugins.title">Plugins</span></h3>
         <div class="group ext-all" data-group="plugins-installed">
@@ -1298,7 +1298,6 @@
       <button class="settings__tab" type="button" data-section="servers" aria-current="page" data-i18n="mcp.servers.title"><svg class="icon" aria-hidden="true"><use href="#i-plug"/></svg>Servers</button>
       <button id="mcp-tab-failing" class="settings__tab" type="button" data-section="failing" hidden data-i18n="mcp.failing.title"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>Not connected<span class="settings__count"></span></button>
       <button id="mcp-tab-removed" class="settings__tab" type="button" data-section="removed" hidden data-i18n="mcp.removed.title"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>Removed<span class="settings__count"></span></button>
-      <button class="settings__tab" type="button" data-section="recommend" data-i18n="mcp.recommend.title"><svg class="icon" aria-hidden="true"><use href="#i-tasks"/></svg>Recommend</button>
       <button class="settings__tab" type="button" data-section="add" data-i18n="mcp.add.title"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Add server</button>
     </nav>
     <div class="settings__pane">
@@ -1308,34 +1307,19 @@
           <div id="mcp-list" class="panel"></div>
         </div>
         <div class="panel" data-panel="failing" hidden><div class="group"><h3 class="group__title ext-only" data-i18n="mcp.failing.title">Not connected</h3><div id="mcp-failing" class="group__rows"></div></div></div>
-        <div class="panel" data-panel="recommend" hidden><div class="group"><h3 class="group__title group__title--sec ext-only"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"/></svg><span data-i18n="mcp.recommend.title">Recommend</span></h3><div class="group__rows"><div class="area">
-          <label class="row__label" for="mcp-task" data-i18n="common.task.label">What will you work on?</label>
-          <textarea id="mcp-task" maxlength="2000" placeholder="Fix the login page, write the release notes" data-i18n-placeholder="common.task.placeholder"></textarea>
-          <div class="area__foot">
-            <span class="row__hint" data-i18n="mcp.recommend.hint">Checks each server that matches the task.</span>
-            <button id="mcp-forget-picks" class="btn btn--ghost" type="button" data-tip="Servers set to Auto are picked per folder when its first new chat starts, and reused after that." data-i18n-tip="mcp.auto-picks.hint" data-i18n="common.forget-picks.label">Forget picks</button>
-            <button id="mcp-recommend" class="btn btn--accent" type="button" data-i18n="common.recommend">Recommend</button>
+        <div class="panel" data-panel="add" hidden><div class="group"><h3 class="group__title group__title--sec ext-only"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span data-i18n="mcp.add.title">Add server</span></h3><div class="group__rows"><div class="form">
+          <div id="mcp-add-section" class="form__chips" hidden><span class="meta" data-i18n="mcp.add.suggestions">Suggestions</span><span id="mcp-suggest" class="chips"></span></div>
+          <div class="form__grid">
+            <div><label class="label" for="mcp-new-name" data-i18n="mcp.add.name.label">Name</label><input id="mcp-new-name" class="input" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="notion" data-tip="Letters, digits, - and _" data-i18n-tip="mcp.add.name.placeholder"></div>
+            <div><span class="label" id="mcp-new-type-label" data-i18n="mcp.add.type.label">Type</span><div id="mcp-new-transport" class="seg" role="radiogroup" aria-labelledby="mcp-new-type-label">
+              <label data-tip="A server on the web, over HTTP." data-i18n-tip="mcp.add.type.http-tip"><input type="radio" name="mcp-transport" value="http" checked><span>HTTP</span></label>
+              <label data-tip="A server on the web that streams events (SSE)." data-i18n-tip="mcp.add.type.sse-tip"><input type="radio" name="mcp-transport" value="sse"><span>SSE</span></label>
+              <label data-tip="A program on this PC that Deck starts." data-i18n-tip="mcp.add.type.stdio-tip"><input type="radio" name="mcp-transport" value="stdio"><span data-i18n="mcp.add.type.local">Local</span></label>
+            </div></div>
           </div>
-        </div></div></div></div>
-        <div class="panel" data-panel="add" hidden><div class="group"><h3 class="group__title group__title--sec ext-only"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span data-i18n="mcp.add.title">Add server</span></h3><div class="group__rows"><div class="area">
-          <div id="mcp-add-section" class="mcp__suggest" hidden>
-            <span class="row__label" data-i18n="mcp.add.suggestions">Suggestions</span>
-            <div id="mcp-suggest" class="chips"></div>
-          </div>
-          <label class="row__label" for="mcp-ask" data-i18n="mcp.add.describe.or">Or describe it</label>
-          <div class="area__foot">
-            <input id="mcp-ask" class="line" type="text" maxlength="2000" autocomplete="off" placeholder="GitHub's official server, a local Postgres" data-i18n-placeholder="mcp.add.describe.placeholder">
-            <button id="mcp-ask-run" class="btn" type="button" disabled data-i18n="mcp.add.fill">Look up</button>
-            <button id="mcp-ask-ai" class="btn" type="button" hidden data-i18n="mcp.add.fill-ai">Fill with AI</button>
-          </div>
-          <p id="mcp-ask-cost" class="row__hint" aria-live="polite"></p>
-          <div class="form2">
-            <input id="mcp-new-name" class="line" type="text" maxlength="64" autocomplete="off" spellcheck="false" aria-label="Name" data-i18n-aria-label="mcp.add.name.label" placeholder="Name" data-i18n-placeholder="mcp.add.name.label" data-tip="Letters, digits, - and _" data-i18n-tip="mcp.add.name.placeholder">
-            <select id="mcp-new-transport" aria-label="Type" data-i18n-aria-label="mcp.add.type.label"><button><selectedcontent></selectedcontent></button><option value="http" data-i18n="mcp.add.type.http">Remote (HTTP)</option><option value="sse" data-i18n="mcp.add.type.sse">Remote (SSE)</option><option value="stdio" data-i18n="mcp.add.type.stdio">Local command (stdio)</option></select>
-          </div>
-          <input id="mcp-new-target" class="line" type="text" maxlength="2000" autocomplete="off" spellcheck="false">
+          <div><label class="label" for="mcp-new-target" data-i18n="mcp.add.target.label">URL or command</label><input id="mcp-new-target" class="input" type="text" maxlength="2000" autocomplete="off" spellcheck="false"></div>
           <p id="mcp-add-status" class="row__hint" role="status" hidden></p>
-          <div class="area__foot"><button id="mcp-new-add" class="btn btn--accent" type="button" disabled data-i18n="mcp.add.title">Add server</button></div>
+          <div class="form__foot"><button id="mcp-new-clear" class="btn btn--ghost" type="button" data-i18n="common.clear">Clear</button><button id="mcp-new-add" class="btn btn--accent" type="button" disabled data-i18n="mcp.add.title">Add server</button></div>
         </div></div></div></div>
         <div class="panel" data-panel="removed" hidden><div class="group"><h3 class="group__title ext-only" data-i18n="mcp.removed.title">Removed</h3><div id="mcp-removed" class="group__rows"></div></div></div>
       </div>
