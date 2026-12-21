@@ -160,6 +160,7 @@ fn main() {
             app.manage(Mutex::new(accounts));
             activity::init(app.handle().clone(), home, store.clone());
             plugins::clean_orphaned_versions(&store);
+            std::thread::spawn(move || plugins::activate_program(&store));
             accounts::watch_caps(app.handle().clone());
             let bounds_file = app.path().app_data_dir()?.join("window.json");
             // Missing or malformed file: the defaults. A rect no longer on any display keeps its size but is recentered.

@@ -69,8 +69,25 @@ fn record_build_folder() {
     }
 }
 
+// The Frugale plugin's native hook program, which the app embeds: FRUGALE_PROGRAM is the path to a built frugale.exe.
+fn embed_program() {
+    println!("cargo:rerun-if-env-changed=FRUGALE_PROGRAM");
+    let to = Path::new(&std::env::var_os("OUT_DIR").unwrap()).join("frugale-program");
+    match std::env::var("FRUGALE_PROGRAM").ok().filter(|path| !path.is_empty()) {
+        Some(path) => {
+            println!("cargo:rerun-if-changed={path}");
+            fs::write(to, fs::read(&path).unwrap_or_else(|error| panic!("{path}: {error}"))).unwrap();
+        }
+        None => {
+            println!("cargo:warning=FRUGALE_PROGRAM is not set: this build carries no native hook program");
+            fs::write(to, []).unwrap();
+        }
+    }
+}
+
 fn main() {
     record_build_folder();
+    embed_program();
     let dist = Path::new("dist");
     let _ = fs::remove_dir_all(dist);
     for item in FRONTEND {

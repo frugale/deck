@@ -19,6 +19,31 @@ pub(crate) fn frugale_install(config: &Path) -> Option<(&'static str, Value, Pat
     resolve_plugin(config, &registry).map(|(id, entry, path)| (id, entry.clone(), path))
 }
 
+// The plugin's hooks as one native program instead of Python; build.rs leaves it empty in a build without one.
+const PROGRAM: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/frugale-program"));
+
+// The program's hash when `plugin` can take it and does not run that same one yet.
+fn program_to_install(plugin: &Path, program: &[u8]) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let hooks = plugin.join("hooks");
+    if program.is_empty() || !hooks.join("program.py").is_file() || !hooks.join("hooks.native.json").is_file() { return None; }
+    let hash = format!("{:x}", Sha256::digest(program));
+    let active = hooks.join("hooks.python.json").is_file()
+        && fs::read(plugin.join("program/frugale.exe")).is_ok_and(|current| format!("{:x}", Sha256::digest(&current)) == hash);
+    (!active).then_some(hash)
+}
+
+pub fn activate_program(store: &Path) {
+    let Some((_, _, plugin)) = frugale_install(store) else { return };
+    let Some(hash) = program_to_install(&plugin, PROGRAM) else { return };
+    let file = std::env::temp_dir().join(format!("frugale-program-{}.exe", std::process::id()));
+    let result = fs::write(&file, PROGRAM).map_err(|e| e.to_string()).and_then(|()| {
+        run(Command::new("python").arg(plugin.join("hooks/program.py")).args(["install", "--from"]).arg(&file).args(["--sha256", &hash]), Duration::from_secs(60)).map_err(|e| e.to_string())
+    });
+    let _ = fs::remove_file(&file);
+    if let Err(error) = result { crate::activity::log("plugin", &format!("Could not activate the native hook program: {error}")); }
+}
+
 fn frugale_enabled(settings: &Value) -> bool {
     PLUGIN_IDS.into_iter().find_map(|id| settings["enabledPlugins"][id].as_bool()).unwrap_or(false)
 }
@@ -396,6 +421,7 @@ pub(crate) async fn refresh_plugins(app: AppHandle, names: Vec<String>, reinstal
                 errors.push(error);
             }
         }
+        if reinstall { activate_program(&store); }
         crate::activity::check_plugins(&store);
         Ok(errors)
     }).await.map_err(|e| e.to_string())?
@@ -475,6 +501,25 @@ mod tests {
         assert!(!frugale_enabled(&settings));
     }
     use crate::accounts::tests::TempDir;
+
+    #[test]
+    fn program_installs_only_where_it_is_missing_or_different() {
+        let temp = TempDir::new();
+        let plugin = &temp.0;
+        fs::create_dir_all(plugin.join("hooks")).unwrap();
+        fs::create_dir_all(plugin.join("program")).unwrap();
+        fs::write(plugin.join("hooks/hooks.native.json"), "{}").unwrap();
+        assert_eq!(program_to_install(plugin, b"new"), None);
+        fs::write(plugin.join("hooks/program.py"), "").unwrap();
+        assert_eq!(program_to_install(plugin, b""), None);
+        assert!(program_to_install(plugin, b"new").is_some());
+        fs::write(plugin.join("hooks/hooks.python.json"), "{}").unwrap();
+        assert!(program_to_install(plugin, b"new").is_some());
+        fs::write(plugin.join("program/frugale.exe"), "old").unwrap();
+        assert!(program_to_install(plugin, b"new").is_some());
+        fs::write(plugin.join("program/frugale.exe"), "new").unwrap();
+        assert_eq!(program_to_install(plugin, b"new"), None);
+    }
 
     #[test]
     fn only_old_orphan_markers_expire() {
