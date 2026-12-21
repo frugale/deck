@@ -10679,7 +10679,9 @@ const projectOverLimit = (id, count) => count >= projectThreshold(localStorage.g
 const projectLargeNote = (id, count) => projectSuggest() && projectOverLimit(id, count);
 const projectGroups = () => [...(projectModel?.items.values() ?? [])].filter((item) => item.kind === 'group')
   .sort((a, b) => a.name.localeCompare(b.name, currentLanguage()));
-const projectConvertMode = () => (localStorage.getItem('projectsConvertMode') === 'split' ? 'split' : 'loose');
+// Older builds stored loose and split; split grouped by topic, which is what the AI layout proposes now.
+const projectConvertMode = () => ({ pick: 'pick', ai: 'ai', split: 'ai' })[localStorage.getItem('projectsConvertMode')] ?? 'together';
+const projectConvertAuto = () => localStorage.getItem('projectsConvertAuto') === 'on';
 let projectQuery = '';
 let projectSelected = null;
 let projectAnchor = null;
@@ -11302,6 +11304,7 @@ function renderProjectSettings() {
   }
   const mode = projectConvertMode();
   for (const input of document.querySelectorAll('input[name="project-convert"]')) input.checked = input.value === mode;
+  $('project-convert-auto').checked = projectConvertAuto();
   renderProjectLarge();
   const state = projectMainFolderState();
   for (const edit of projectsTree.querySelectorAll('[data-main-folder]')) edit.disabled = state.disabled;
@@ -11419,6 +11422,7 @@ $('project-suggest').onchange = (event) => {
 for (const input of document.querySelectorAll('input[name="project-convert"]')) {
   input.onchange = () => localStorage.setItem('projectsConvertMode', input.value);
 }
+$('project-convert-auto').onchange = (event) => localStorage.setItem('projectsConvertAuto', event.target.checked ? 'on' : 'off');
 
 // The dialog that adds groups to the never-suggest list.
 const noSuggestDialog = $('nosuggest-dialog');
@@ -12214,87 +12218,330 @@ function newProjectDialog(kind, parent, opener, items = []) {
 }
 
 function convertProjectDialog(item, opener) {
-  const workspace = item.kind === 'workspace';
-  const kind = workspace ? 'group' : 'workspace';
-  const parent = workspace ? projectSelect('parent', t('projects.inside'), [
+  if (item.kind !== 'workspace') return convertWorkspaceDialog(item, opener);
+  const parent = projectSelect('parent', t('projects.inside'), [
     ['', t('projects.groups-root')], ...projectDestinations([item]).map(([target, depth]) => [target.id, target.name, depth]),
-  ]) : null;
+  ]);
   const children = item.children.filter((child) => child.kind === 'group');
-  const direct = item.children.filter((child) => child.kind === 'chat');
-  const topics = new Map();
-  for (const chat of direct) {
-    // The index can expose a group name in place of the automatic topic.
-    const topic = projectSessionsFor(chat).find((session) =>
-      session.topic?.trim() && session.topic.toLowerCase() !== item.name.toLowerCase())?.topic;
-    if (!topic) continue;
-    if (!topics.has(topic)) topics.set(topic, []);
-    topics.get(topic).push(chat);
-  }
-  const canSplit = new Set([...topics.keys()].map((topic) => topic.toLowerCase())).size >= 2;
-  const choices = node('fieldset');
-  choices.append(node('legend', '', t('projects.direct-chats')),
-    projectRadio('convert-mode', 'loose', t('projects.keep-loose'), { checked: !canSplit || projectConvertMode() === 'loose' }),
-    projectRadio('convert-mode', 'split', t('projects.split-topics'), { disabled: !canSplit, checked: canSplit && projectConvertMode() === 'split',
-      hint: canSplit ? [...topics.keys()].join(', ') : t('projects.needs-topics') }));
   const preview = node('pre', 'dlg-preview project-path');
   const form = openProjectDialog({
-    title: t(workspace ? 'projects.convert-group-title' : 'projects.convert-workspace-title', { name: item.name }),
-    note: t('projects.convert-note'), verb: t(workspace ? 'projects.convert-group' : 'projects.convert-workspace'),
-    opener, body: [parent?.wrapper ?? choices, preview],
+    title: t('projects.convert-group-title', { name: item.name }),
+    note: t('projects.convert-note'), verb: t('projects.convert-group'),
+    opener, body: [parent.wrapper, preview],
     submit(form) {
-      const target = projectModel.items.get(parent?.input.value) ?? null;
-      if (kind === 'workspace' && item.name.length > 40) return projectInvalid(form, 'projects.error.name');
-      const id = ownerKey(kind, item.name);
-      if (projectModel.items.has(id)) return projectInvalid(form, workspace ? 'projects.error.convert-group' : 'projects.error.convert-workspace', parent?.input);
-      const split = !workspace && form.elements['convert-mode'].value === 'split';
-      const splitGroups = new Map();
-      const groupsById = new Map(children.map((child) => [child.id, child]));
-      if (split) {
-        for (const [topic, chats] of topics) {
-          const groupId = ownerKey('group', topic);
-          const group = groupsById.get(groupId);
-          const problem = !group && nameError(topic, 'group', projectModel.items, item.id);
-          if (problem || topic.trim().length > 500) {
-            return projectInvalid(form, problem || 'projects.error.destination', form.elements['convert-mode'][1]);
-          }
-          const entry = splitGroups.get(groupId) ?? { group: group ?? { kind: 'group', id: groupId, name: topic.trim() }, created: !group, chats: [] };
-          entry.chats.push(...chats);
-          splitGroups.set(groupId, entry);
-        }
-      }
+      const target = projectModel.items.get(parent.input.value) ?? null;
+      const id = ownerKey('group', item.name);
+      if (projectModel.items.has(id)) return projectInvalid(form, 'projects.error.convert-group', parent.input);
       return async () => {
-        const converted = { id, kind, name: item.name };
-        const position = projectSiblings(kind, target).reduce((max, child) => Math.max(max, child.position ?? 0), 0) + 1;
+        const converted = { id, kind: 'group', name: item.name };
+        const position = projectSiblings('group', target).reduce((max, child) => Math.max(max, child.position ?? 0), 0) + 1;
         revealProject(converted, target);
-        await changeProject(t(workspace ? 'projects.converted-group' : 'projects.converted-workspace', { name: item.name }), async (step) => {
+        await changeProject(t('projects.converted-group', { name: item.name }), async (step) => {
           // projects_convert accepts a parent group. Placement directly in a workspace is a separate write.
           await step(deck.convertProject(item.kind, item.name, target?.kind === 'group' ? target.name : null));
-          await step(deck.setProjectMeta(kind, item.name, item.description, item.path, position));
+          await step(deck.setProjectMeta('group', item.name, item.description, item.path, position));
           if (target?.kind === 'workspace') await placeProjectGroup(converted, target, step);
-          let groupPosition = children.reduce((max, child) => Math.max(max, child.position ?? 0), 0);
-          for (const { group, created, chats } of splitGroups.values()) {
-            if (created) {
-              await step(deck.setProjectMeta('group', group.name, '', null, ++groupPosition));
-              await placeProjectGroup(group, converted, step);
-            }
-            for (const chat of chats) {
-              for (const session of projectSessionsFor(chat)) await placeProjectSession(session, group, step, true);
-            }
-          }
         }, { select: id });
       };
     },
   });
-  if (!form) return;
-  const draw = () => {
-    const split = !workspace && form.elements['convert-mode'].value === 'split';
-    const groups = new Map(children.map((child) => [child.id, child.name]));
-    if (split) for (const topic of topics.keys()) groups.set(ownerKey('group', topic), topic);
-    preview.textContent = [item.path, ...[...groups.values()].map((name) => '├─ ' + name),
-      '└─ ' + t(workspace ? 'projects.chats-in-group' : 'projects.loose-chats')].join('\n');
+  if (form) preview.textContent = [item.path, ...children.map((child) => '├─ ' + child.name), '└─ ' + t('projects.chats-in-group')].join('\n');
+}
+
+// Group to workspace (deck.html preview, #d-cws): keep the chats together, pick the groups, or review groups made from
+// the topics the AI organizer already gave each session. Sort into groups automatically skips the first step.
+function convertWorkspaceDialog(item, opener) {
+  if (projectsFormDialog.open || projectBusy) return;
+  const dialog = projectsFormDialog;
+  const esc = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const svg = (name, extra = '') => `<svg class="icon${extra}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+  const subgroups = item.children.filter((child) => child.kind === 'group');
+  const chats = item.children.filter((child) => child.kind === 'chat');
+  const S = { step: 'choose', name: item.name, mode: chats.length ? projectConvertMode() : 'together', made: [], assign: new Map(), review: null, token: 0 };
+  const form = node('form');
+  form.noValidate = true;
+  const title = node('h2', 'dialog__title dlg__title');
+  title.id = 'project-dialog-title';
+  const head = node('div', 'dlg__head');
+  head.append(title, projectIconButton('x', t('common.close'), () => dialog.close(), 'btn btn--icon btn--ghost'));
+  const body = node('div', 'dlg__body');
+  const foot = node('div', 'dlg__foot');
+  form.append(head, body, foot);
+
+  const button = (cls, act, label, glyph, submit = false) =>
+    `<button class="btn ${cls}" type="${submit ? 'submit' : 'button'}"${act ? ` data-cw="${act}"` : ''}>${glyph ? svg(glyph) : ''}${esc(label)}</button>`;
+  const primary = () => ({
+    together: button('btn--accent', '', t('projects.convert-workspace'), '', true),
+    pick: button('btn--accent', 'to-pick', t('projects.convert-choose'), 'arrow-right'),
+    ai: button('btn--accent', 'to-ai', t('projects.convert-sort-ai'), 'sparkles'),
+  }[S.mode]);
+  const modeRow = (value, glyph, key, hint) => `<label class="row pickrow" data-tip="${esc(t(`projects.convert-${key}-tip`))}"><div class="row__text"><span class="row__label mlabel">${svg(glyph)}${esc(t(`projects.convert-${key}`))}</span><p class="row__hint">${esc(t(hint))}</p></div><div class="row__ctl"><input class="radio" type="radio" name="convert-mode" value="${value}"${S.mode === value ? ' checked' : ''}${value !== 'together' && !chats.length ? ' disabled' : ''}></div></label>`;
+  const groupsFor = () => S.step === 'review' ? S.review.groups.map((group) => [group.id, group.name])
+    : [...subgroups.map((group) => ['g:' + group.id, group.name]), ...S.made.map((group) => [group.id, group.name])];
+  const select = (attr, index, selected, label) => `<select class="select" ${attr}="${index}" aria-label="${esc(label)}"><button><selectedcontent></selectedcontent></button><option value=""${selected ? '' : ' selected'}>${svg('inbox')}${esc(t('organize.group.placeholder'))}</option>${groupsFor().map(([id, name]) => `<option value="${esc(id)}"${selected === id ? ' selected' : ''}>${svg('folder')}${esc(name)}</option>`).join('')}</select>`;
+  const chatRow = (attr, index, selected, label) => `<div class="row cvitem">${svg('terminal')}<span class="cvitem__t">${esc(chats[index].name)}</span>${select(attr, index, selected, label)}</div>`;
+  const pickRows = () => chats.map((chat, index) => chatRow('data-pick', index, S.assign.get(index) ?? '', t('projects.convert-group-for', { name: chat.name }))).join('');
+  const pickMeta = () => {
+    const count = subgroups.length + S.made.length;
+    form.querySelector('#cw-pmeta').textContent = tp('projects.convert-chats', chats.length) + ' · ' + (count ? tp('projects.convert-groups', count) : t('projects.convert-no-groups'));
   };
-  form.addEventListener('change', draw);
-  draw();
+  const reviewRows = () => {
+    const R = S.review;
+    const row = (index, id) => chatRow('data-move', index, id, t('projects.convert-move', { name: chats[index].name }));
+    const chip = (count) => `<span class="chip">${esc(tp('projects.convert-chats', count))}</span>`;
+    return R.groups.map((group) => `<details class="cvgrp box" data-g="${group.id}"${group.open ? ' open' : ''}><summary class="navrow">${svg('folder')}<input class="input cvgrp__name" value="${esc(group.name)}" data-gname="${group.id}" aria-label="${esc(t('projects.convert-group-name'))}">${chip(group.idx.length)}${svg('chev', ' icon--sm chev')}</summary><div class="cvgrp__rows">${group.idx.map((index) => row(index, group.id)).join('')}</div></details>`).join('')
+      + (R.rest.length ? `<details class="cvgrp box" data-g=""${R.restOpen ? ' open' : ''}><summary class="navrow">${svg('inbox')}<span class="navrow__t">${esc(t('organize.group.placeholder'))}</span>${chip(R.rest.length)}${svg('chev', ' icon--sm chev')}</summary><div class="cvgrp__rows">${R.rest.map((index) => row(index, '')).join('')}</div></details>` : '');
+  };
+  // items: { id, topic } per chat's session from topics_propose. A chat with no topic, or the group's own name, stays in No group.
+  const propose = (items) => {
+    const byId = new Map(items.map((row) => [row.id, String(row.topic ?? '').trim()]));
+    const topics = new Map();
+    chats.forEach((chat, index) => {
+      const found = byId.get(chat.session.id) ?? '';
+      const topic = found.toLowerCase() === item.name.trim().toLowerCase() ? '' : found;
+      if (!topics.has(topic.toLowerCase())) topics.set(topic.toLowerCase(), { name: topic, idx: [] });
+      topics.get(topic.toLowerCase()).idx.push(index);
+    });
+    const rest = topics.get('')?.idx ?? [];
+    topics.delete('');
+    const groups = [...topics.values()].sort((a, b) => a.name.localeCompare(b.name, currentLanguage()))
+      .map((group, index) => ({ id: 'a' + index, name: group.name, idx: group.idx, open: index === 0 }));
+    S.review = { groups, rest, restOpen: !groups.length };
+  };
+
+  function go(step) {
+    S.step = step;
+    const token = ++S.token;
+    const source = `<p class="cvsrc">${svg('info', ' icon--sm')}${esc(t('projects.convert-from', { name: item.name }))} · ${esc(tp('projects.convert-chats', chats.length))}</p>`;
+    let html = '';
+    let actions = '';
+    let heading = t('projects.convert-workspace');
+    if (step === 'choose') {
+      html = `<div class="cvstep">${source}<div><label class="label" for="cw-name">${esc(t('projects.convert-name'))}</label><input class="input" id="cw-name" autocomplete="off" maxlength="40" aria-describedby="cw-name-error" value="${esc(S.name)}"><p class="dlg__err" id="cw-name-error" role="alert"></p></div>
+        <div><span class="label">${esc(t('projects.convert-how'))}</span><div class="group__rows" role="radiogroup" aria-label="${esc(t('projects.convert-how'))}">
+        ${modeRow('together', 'layers', 'together', 'projects.convert-default.loose')}${modeRow('pick', 'list-checks', 'pick', 'projects.convert-pick-hint')}${modeRow('ai', 'sparkles', 'ai', 'projects.convert-ai-hint')}
+        <div class="row cvextra"${projectConvertAuto() ? ' hidden' : ''}><p class="row__hint">${svg('info', ' icon--sm')}<span>${esc(t('projects.convert-auto-off'))} <button class="link" type="button" data-cw="settings">${esc(t('projects.convert-open-settings'))}</button></span></p></div>
+        </div><p class="hint">${esc(t('projects.convert-default-note'))}</p></div></div>`;
+      actions = button('btn--ghost', 'cancel', t('common.cancel')) + `<span class="cvfoot" id="cw-prim">${primary()}</span>`;
+    } else if (step === 'pick') {
+      heading = t('projects.convert-pick-title');
+      html = `<div class="cvstep">${source}<div class="cvtools"><span class="meta" id="cw-pmeta"></span><span class="cvtools__fill"></span><button class="btn btn--xs" type="button" data-cw="newg">${svg('plus', ' icon--sm')}${esc(t('projects.new-group'))}</button></div>
+        <div class="cvnew reveal" id="cw-newrow" hidden><input class="input" id="cw-gname" autocomplete="off" maxlength="120" placeholder="${esc(t('projects.convert-group-name'))}" aria-label="${esc(t('projects.convert-group-name'))}" aria-describedby="cw-gname-error"><button class="btn btn--accent btn--xs" type="button" data-cw="addg">${esc(t('common.add'))}</button><button class="btn btn--ghost btn--xs" type="button" data-cw="cancelg">${esc(t('common.cancel'))}</button></div>
+        <p class="dlg__err" id="cw-gname-error" role="alert"></p>
+        <div class="group__rows cvlist" id="cw-list" role="group" aria-label="${esc(t('projects.convert-list'))}">${pickRows()}</div></div>`;
+      actions = button('btn--ghost', 'back', t('common.back')) + button('btn--accent', '', t('projects.convert-workspace'), '', true);
+    } else if (step === 'loading') {
+      heading = t('projects.convert-sorting');
+      html = `<div class="cvstep" aria-busy="true"><div class="state cvstate"><span class="state__icon"><span class="spinner"></span></span><p class="state__title">${esc(tp('projects.convert-reading', chats.length))}</p><p class="state__text">${esc(t('projects.convert-reading-text'))}</p></div>
+        <div class="box cvskel" aria-hidden="true">${'<span class="skel"></span>'.repeat(6)}</div></div>`;
+      actions = button('btn--ghost', 'cancel', t('common.cancel'));
+      // One session per chat goes to the model, titles only. Cancel leaves the run to finish and drops its reply.
+      const fail = (error) => {
+        body.querySelector('.cvstep').outerHTML = `<div class="cvstep"><div class="state state--bad cvstate" role="alert"><span class="state__icon">${svg('alert')}</span><p class="state__title">${esc(t('projects.convert-ai-failed'))}</p><p class="state__text">${esc(error)}</p><button class="btn" type="button" data-cw="to-ai">${esc(t('common.retry'))}</button></div></div>`;
+        foot.innerHTML = button('btn--ghost', 'back-ai', t('common.back'));
+      };
+      window.__TAURI__.core.invoke('topics_propose', { name: item.name, ids: chats.map((chat) => chat.session.id) }).then((reply) => {
+        if (!dialog.open || S.token !== token) return;
+        if (reply?.error || !Array.isArray(reply?.items)) return fail(reply?.error ?? t('error.invalid-request'));
+        propose(reply.items);
+        go('review');
+      }, (error) => { if (dialog.open && S.token === token) fail(String(error)); });
+    } else {
+      heading = t('projects.convert-review-title');
+      const note = S.review.groups.length ? t('projects.convert-review', {
+        groups: tp('projects.convert-groups', S.review.groups.length), chats: tp('projects.convert-chats', chats.length),
+      }) : t('projects.convert-review-none');
+      html = `<div class="cvstep"><p class="cvsrc">${svg('sparkles', ' icon--sm')}${esc(note)}</p><div class="cvgroups" id="cw-rev">${reviewRows()}</div></div>`;
+      actions = button('btn--ghost', 'back-ai', t('common.back')) + button('btn--accent', '', t('common.accept'), 'check', true);
+    }
+    title.textContent = heading;
+    body.innerHTML = html + '<p class="dlg__err" role="alert"></p>';
+    foot.innerHTML = actions;
+    foot.classList.remove('cvfoot');
+    void foot.offsetWidth;
+    foot.classList.add('cvfoot');
+    if (step === 'pick') pickMeta();
+    requestAnimationFrame(() => {
+      if (step === 'choose') form.querySelector('#cw-name')?.focus();
+      else (body.querySelector('select, .cvgrp__name, summary') ?? foot.querySelector('button'))?.focus();
+    });
+  }
+
+  // Each target group with its chats; a name that matches a group already in this one reuses it.
+  function plan(entries) {
+    const groups = new Map();
+    for (const { name, idx, input } of entries) {
+      if (!idx.length) continue;
+      const trimmed = name.trim();
+      const id = ownerKey('group', trimmed);
+      const existing = subgroups.find((group) => group.id === id);
+      const problem = !existing && nameError(trimmed, 'group', projectModel.items, item.id);
+      if (problem) return projectInvalid(form, problem, input);
+      const entry = groups.get(id) ?? { group: existing ?? { kind: 'group', id, name: trimmed }, created: !existing, chats: [] };
+      entry.chats.push(...idx.map((index) => chats[index]));
+      groups.set(id, entry);
+    }
+    return [...groups.values()];
+  }
+  function nameProblem() {
+    const name = S.name.trim();
+    const problem = nameError(name, 'workspace', projectModel.items);
+    return problem || (projectModel.items.has(ownerKey('workspace', name)) ? 'projects.error.convert-workspace' : '');
+  }
+  function named() {
+    const problem = nameProblem();
+    if (problem) projectInvalid(form, problem, form.querySelector('#cw-name'));
+    return !problem;
+  }
+  const run = (layout) => async () => {
+    const name = S.name.trim();
+    const id = ownerKey('workspace', name);
+    const converted = { id, kind: 'workspace', name };
+    const position = projectSiblings('workspace', null).reduce((max, child) => Math.max(max, child.position ?? 0), 0) + 1;
+    revealProject(converted, null);
+    await changeProject(t('projects.converted-workspace', { name }), async (step) => {
+      await step(deck.convertProject(item.kind, item.name, null));
+      if (name !== item.name) await step(window.__TAURI__.core.invoke('workspaces_rename', { from: item.name, to: name }));
+      await step(deck.setProjectMeta('workspace', name, item.description, item.path, position));
+      let groupPosition = subgroups.reduce((max, child) => Math.max(max, child.position ?? 0), 0);
+      for (const { group, created, chats: members } of layout) {
+        if (created) {
+          await step(deck.setProjectMeta('group', group.name, '', null, ++groupPosition));
+          await placeProjectGroup(group, converted, step);
+        }
+        for (const chat of members) {
+          for (const session of projectSessionsFor(chat)) await placeProjectSession(session, group, step, true);
+        }
+      }
+    }, { select: id });
+  };
+  function addGroup() {
+    const input = form.querySelector('#cw-gname');
+    const name = input.value.trim();
+    const id = 'n:' + ownerKey('group', name);
+    const taken = S.made.some((group) => group.id === id) || subgroups.some((group) => group.id === ownerKey('group', name));
+    const problem = taken ? 'projects.error.duplicate' : nameError(name, 'group', projectModel.items, item.id);
+    if (problem) return projectInvalid(form, problem, input);
+    projectFormError(form, '');
+    S.made.push({ id, name });
+    form.querySelector('#cw-newrow').hidden = true;
+    const list = form.querySelector('#cw-list');
+    const top = list.scrollTop;
+    list.innerHTML = pickRows();
+    list.scrollTop = top;
+    pickMeta();
+  }
+
+  form.onchange = (event) => {
+    const target = event.target;
+    if (target.name === 'convert-mode') {
+      S.mode = target.value;
+      const slot = form.querySelector('#cw-prim');
+      slot.innerHTML = primary();
+      slot.classList.remove('cvfoot');
+      void slot.offsetWidth;
+      slot.classList.add('cvfoot');
+    }
+    if (target.matches('[data-pick]')) S.assign.set(Number(target.dataset.pick), target.value);
+    if (target.matches('[data-move]')) {
+      const index = Number(target.dataset.move);
+      const R = S.review;
+      for (const group of R.groups) {
+        group.idx = group.idx.filter((other) => other !== index);
+        group.open = Boolean(form.querySelector(`[data-g="${group.id}"]`)?.open) || group.id === target.value;
+      }
+      R.rest = R.rest.filter((other) => other !== index);
+      if (target.value) R.groups.find((group) => group.id === target.value).idx.push(index);
+      else R.rest.push(index);
+      R.restOpen = Boolean(form.querySelector('[data-g=""]')?.open) || !target.value;
+      const list = form.querySelector('#cw-rev');
+      const top = list.scrollTop;
+      list.innerHTML = reviewRows();
+      list.scrollTop = top;
+    }
+  };
+  form.oninput = (event) => {
+    if (event.target.id === 'cw-name') S.name = event.target.value;
+    if (event.target.matches('[data-gname]')) S.review.groups.find((group) => group.id === event.target.dataset.gname).name = event.target.value;
+    projectFormError(form, '');
+  };
+  form.onkeydown = (event) => {
+    if (event.key === 'Enter' && event.target.id === 'cw-gname') {
+      event.preventDefault();
+      addGroup();
+    }
+    // Space and Enter in a group name edit the name; they must not fold the group.
+    if (event.target.matches('.cvgrp__name') && (event.key === ' ' || event.key === 'Enter')) event.stopPropagation();
+  };
+  form.onclick = (event) => {
+    if (event.target.matches('summary .cvgrp__name')) {
+      event.preventDefault();
+      return;
+    }
+    const action = event.target.closest('[data-cw]')?.dataset.cw;
+    if (!action || projectBusy) return;
+    if (action === 'cancel') dialog.close();
+    if (action === 'settings') {
+      dialog.close();
+      Promise.resolve(openSettings('projects')).then(() => document.querySelector('#settings-dialog .navrow[data-section="projects"][data-sub="more"]')?.click());
+    }
+    if (action === 'to-pick' && named()) go('pick');
+    if (action === 'to-ai' && named()) go('loading');
+    if (action === 'back') go('choose');
+    if (action === 'back-ai') {
+      S.mode = 'ai';
+      go('choose');
+    }
+    if (action === 'newg') {
+      form.querySelector('#cw-newrow').hidden = false;
+      const input = form.querySelector('#cw-gname');
+      input.value = '';
+      input.focus();
+    }
+    if (action === 'cancelg') {
+      form.querySelector('#cw-newrow').hidden = true;
+      projectFormError(form, '');
+    }
+    if (action === 'addg') addGroup();
+  };
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (projectBusy) return;
+    projectFormError(form, '');
+    if (nameProblem()) {
+      if (S.step !== 'choose') go('choose');
+      named();
+      return;
+    }
+    let layout = [];
+    if (S.step === 'pick') {
+      const picked = [...subgroups.map((group) => ({ id: 'g:' + group.id, name: group.name })), ...S.made];
+      layout = plan(picked.map((group) => ({ name: group.name, idx: chats.map((_, index) => index).filter((index) => S.assign.get(index) === group.id) })));
+    } else if (S.step === 'review') {
+      layout = plan(S.review.groups.map((group) => ({ name: group.name, idx: group.idx, input: form.querySelector(`[data-gname="${group.id}"]`) })));
+    }
+    if (!layout) return;
+    if (await submitProjectForm(form, run(layout))) dialog.close();
+  };
+
+  dialog.oncancel = (event) => { if (projectBusy) event.preventDefault(); };
+  dialog.onclose = () => {
+    S.token++;
+    dialog.classList.remove('dlg--md');
+    if (opener?.isConnected && !opener.closest('[hidden]')) opener.focus({ preventScroll: true });
+    else focusProject(projectSelected, opener?.dataset.part);
+  };
+  const auto = projectConvertAuto() && !nameProblem();
+  if (auto && S.mode === 'together') {
+    projectBusy = true;
+    run([])().catch((error) => showUndo(t('projects.error.save', { error: String(error) }), null, true)).finally(() => { projectBusy = false; });
+    return;
+  }
+  dialog.replaceChildren(form);
+  dialog.classList.add('dlg--md');
+  go(auto ? (S.mode === 'ai' ? 'loading' : 'pick') : 'choose');
+  dialog.showModal();
+  if (projectConvertAuto() && !auto) named();
 }
 
 function removeProjectDialog(item, opener, merge = false) {
