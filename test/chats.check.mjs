@@ -59,6 +59,11 @@ const looped = buildTree(treeChats, (chat) => chat.id, {}, { 'Client A': 'X', X:
 assert.deepEqual(looped.workspaces.map((w) => [w.name, w.spaces.length]), [['Client A', 0]]);
 assert.deepEqual(plain.groups, [['b', [treeChats[1]]], ['c', [treeChats[2]]], ['d', [treeChats[3]]]]);
 
+// spaceOf puts a chat in a workspace by itself, ahead of its folder's.
+const placed = buildTree(treeChats, (chat) => chat.id, { b: 'Work' }, {}, [], (chat) => chat.space ?? (chat.id === 'c' ? 'Work' : undefined));
+assert.deepEqual(placed.workspaces.find((w) => w.name === 'Work').chats, [treeChats[2]]);
+assert.deepEqual(placed.groups, [['d', [treeChats[3]]]]);
+
 const renderer = readFileSync(new URL('../src/renderer/app.js', import.meta.url), 'utf8');
 const rendererFunction = (name) => renderer.match(new RegExp(`^(?:async )?function ${name}\\([\\s\\S]*?^}`, 'm'))[0];
 const historyFunctions = [

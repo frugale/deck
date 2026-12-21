@@ -9645,7 +9645,18 @@ function renderSessions(index) {
   const byTopic = sessionView === 'topics';
   const keyOf = (chat) => (byTopic ? chat.topic ?? NO_TOPIC : chat.cwd);
   const unpinned = allChats.filter((chat) => !chat.pinned);
-  const tree = buildTree(unpinned, keyOf, index.workspaces, index.workspaceParents);
+  // In the folders view a chat whose group sits in a workspace shows in that workspace, as Projects places it.
+  const lower = (map) => new Map(Object.entries(map ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
+  const groupSpaces = lower(index.workspaces);
+  const groupUp = lower(index.groupParents);
+  const groupSpace = (name) => {
+    for (let at = name?.toLowerCase(), seen = new Set(); at && !seen.has(at); seen.add(at), at = groupUp.get(at)?.toLowerCase()) {
+      if (groupSpaces.get(at)) return groupSpaces.get(at);
+    }
+    return null;
+  };
+  const spaceOf = (chat) => chat.space ?? (byTopic || chat.noGroup ? null : groupSpace(chat.userGroup ?? chat.topic));
+  const tree = buildTree(unpinned, keyOf, index.workspaces, index.workspaceParents, [], spaceOf);
   const treeSpaces = Array.from(workspaceEntries(tree.workspaces), ({ workspace }) => workspace);
   const unpinnedIds = new Set(unpinned.map((chat) => chat.chatId));
   const model = byTopic ? buildProjects({ ...index, sessions: sessions.filter((s) => unpinnedIds.has(s.chatId)) }, projectMainFolder()) : null;
@@ -9656,7 +9667,7 @@ function renderSessions(index) {
   const pinned = allChats.filter((chat) => {
     if (!chat.pinned) return false;
     if (spaceFilter === '') return true;
-    const name = chat.space ?? index.workspaces?.[keyOf(chat)];
+    const name = spaceOf(chat) ?? index.workspaces?.[keyOf(chat)];
     return workspaceNames.has(name?.toLowerCase());
   });
   const selected = filteredWorkspace && treeSpaces.find(({ name }) => name.toLowerCase() === spaceFilter);

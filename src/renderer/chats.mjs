@@ -39,7 +39,8 @@ export function indexedHistory(sessions, id) {
 }
 
 // parents maps a workspace to the workspace that holds it; names match in any case, and a loop leaves its workspaces on top.
-export function buildTree(chats, keyOf, workspaces = {}, parents = {}, names = []) {
+// spaceOf names the workspace a chat sits in by itself, outside its folder or group.
+export function buildTree(chats, keyOf, workspaces = {}, parents = {}, names = [], spaceOf = (chat) => chat.space) {
   const byName = new Map();
   const workspace = (name) => {
     const found = byName.get(name.toLowerCase());
@@ -51,8 +52,9 @@ export function buildTree(chats, keyOf, workspaces = {}, parents = {}, names = [
   const groups = new Map();
   const top = [];
   for (const chat of chats) {
-    if (chat.space != null) {
-      workspace(chat.space).chats.push(chat);
+    const space = spaceOf(chat);
+    if (space != null) {
+      workspace(space).chats.push(chat);
       continue;
     }
     const key = keyOf(chat);
