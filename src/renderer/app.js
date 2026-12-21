@@ -1674,15 +1674,16 @@ function accountRow(account, claude) {
   // Only a provider that trains on its traffic turns the dot red on a supported account; the note says where to allow it.
   const blocked = supported && tone === 'bad' && !invalid;
   const signable = claude || (ACCOUNT_KINDS.has(account.kind) && delegateSignsIn(account));
-  const note = (text) => lines.append(node('p', 'acct__note', text));
+  const acts = node('div', 'acct__acts');
+  const note = (text, parent = lines) => parent.append(node('p', 'acct__note', text));
   if (blocked) note(t('account.training-note'));
   if (invalid) note(t('account.key.invalid-note'));
   else if (!account.signedIn && supported) note(signable ? t('account.sign-in-note') : t('account.signed-out'));
-  else if (benched && !blocked) note(delegateState(account));
+  // Beside the actions when there are limits above it, so the card gets no line more than its neighbour.
+  else if (benched && !blocked) note(delegateState(account), lines.childElementCount ? acts : lines);
   else if (!blocked && !lines.childElementCount && !accountsLoading && !accountsError) {
     note(!supported ? t('account.unsupported') : claude ? t(account.signedIn ? 'account.no-reading.signed-in' : 'account.no-reading.signed-out') : delegateState(account));
   }
-  const acts = node('div', 'acct__acts');
   const act = (label, mark, kinds, run) => {
     const button = node('button', `btn btn--xs ${kinds}`);
     button.type = 'button';
