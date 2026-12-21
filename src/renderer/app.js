@@ -2159,8 +2159,12 @@ async function useAccount(account) {
       deck.activityAdd('states', `Busy chats stayed on their account: ${labels}`);
     }
   }
-  if (!moving.length) return report(await deck.setPrimary(account.id));
-  for (const chat of moving) await switchChat(chat, account, busy.includes(chat));
+  const primary = await deck.setPrimary(account.id).catch((error) => ({ error: String(error) }));
+  if (primary.error) return report(primary);
+  const results = await Promise.allSettled(moving.map((chat) => switchChat(chat, account, busy.includes(chat), false, true)));
+  for (const result of results) {
+    if (result.status === 'rejected') deck.debugLog('chat', `Could not switch account: ${result.reason}`);
+  }
 }
 
 // Busy chats lose their turn on a restart, so they are listed: restart all, only the idle ones, or cancel.
@@ -2206,10 +2210,11 @@ async function switchChatProcess(chat, options) {
 }
 
 // restart: the user chose to stop this chat's turn, or to restart it on its own account.
-async function switchChat(chat, account, restart = false, whenIdle = false) {
+async function switchChat(chat, account, restart = false, whenIdle = false, keepPrimary = false) {
   const bypass = whenIdle ? chat.bypassOn : chatBypass(chat, null);
   const admin = whenIdle ? chat.adminOn : await confirmAdmin(bypass, chatAdmin(chat, null));
-  const result = await switchChatProcess(chat, { id: chat.id, accountId: account.id, cols: chat.cols, rows: chat.rows, bypass, admin, restart, whenIdle });
+  if (chats.get(chat.id) !== chat) return;
+  const result = await switchChatProcess(chat, { id: chat.id, accountId: account.id, cols: chat.cols, rows: chat.rows, bypass, admin, restart, whenIdle, keepPrimary });
   if (chats.get(chat.id) !== chat) {
     if (result.ok && !chats.has(chat.id)) deck.kill(chat.id);
     return result;
@@ -7802,11 +7807,16 @@ const askBoth = () => askConfirm(t('dialog.admin-bypass.title'), t('dialog.admin
 // Bypass and administrator together are confirmed once, across restarts, until either setting is turned off.
 // Declined, the chat starts without administrator rights.
 const BOTH_ACCEPTED = 'adminBypassAccepted';
-async function acceptBoth() {
-  if (localStorage.getItem(BOTH_ACCEPTED) === 'true') return true;
-  const accepted = await askBoth();
-  if (accepted) localStorage.setItem(BOTH_ACCEPTED, 'true');
-  return accepted;
+let bothPrompt = Promise.resolve();
+function acceptBoth() {
+  const next = bothPrompt.then(async () => {
+    if (localStorage.getItem(BOTH_ACCEPTED) === 'true') return true;
+    const accepted = await askBoth();
+    if (accepted) localStorage.setItem(BOTH_ACCEPTED, 'true');
+    return accepted;
+  });
+  bothPrompt = next.catch(() => {});
+  return next;
 }
 const confirmAdmin = async (bypass, admin) => admin && (!bypass || await acceptBoth());
 

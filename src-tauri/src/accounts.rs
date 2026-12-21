@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -66,6 +66,7 @@ fn valid_id(id: &str) -> bool {
 }
 
 // Home and Codex home are explicit so none of the core or tests consult the real user's files.
+#[derive(Clone)]
 pub struct Accounts {
     pub home: PathBuf,
     codex_home: PathBuf,
@@ -701,7 +702,10 @@ fn grok_plan(home: &Path) -> Value {
 fn shared_plans(home: &Path) -> Value { read_json(&crate::compat::data_dir(home).join("plans.json"), json!({})) }
 
 pub fn ensure_onboarded(dir: &Path) -> Result<()> {
+    static ONBOARDING: Mutex<()> = Mutex::new(());
     let file = dir.join(".claude.json");
+    if read_strict(&file, json!({}))?["hasCompletedOnboarding"] == true { return Ok(()); }
+    let _writing = ONBOARDING.lock().unwrap();
     let mut config = read_strict(&file, json!({}))?;
     if config["hasCompletedOnboarding"] != true { object(&mut config).insert("hasCompletedOnboarding".into(), json!(true)); write_json(&file, &config)?; }
     Ok(())
@@ -795,7 +799,7 @@ fn move_missing(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-fn make_junction(link: &Path, source: &Path) -> Result<()> {
+pub(crate) fn make_junction(link: &Path, source: &Path) -> Result<()> {
     #[cfg(windows)]
     {
         // PowerShell's native Junction support needs no symlink privilege. Paths are data, never shell text.
@@ -909,6 +913,8 @@ pub fn unify_account_dirs(account_dir: &Path, main_dir: &Path) -> Result<()> {
         if meta.as_ref().is_ok_and(|m| m.is_symlink()) { continue; }
         if meta.is_ok() {
             if !meta.is_ok_and(|m| m.is_dir()) { continue; }
+            let target = fs::canonicalize(&there)?;
+            if fs::canonicalize(&here)?.to_string_lossy().to_lowercase() == target.to_string_lossy().to_lowercase() { continue; }
             unify_tree(&here, &there, &backup.join(name))?;
             remove_empty_dirs(&here)?;
             fs::remove_dir(&here)?;
@@ -935,10 +941,19 @@ pub fn share_transcript(file: &Path, dir: &Path) -> Result<()> {
     let projects = dir.join("projects");
     let target = projects.join(parent.file_name().ok_or_else(|| crate::i18n::t("error.no-project-name", &[]))?);
     fs::create_dir_all(&projects)?;
-    if !target.exists() { return make_junction(&target, &source); }
+    if !target.exists() {
+        if let Err(error) = make_junction(&target, &source) {
+            if !target.exists() { return Err(error); }
+        }
+    }
     if fs::canonicalize(&target)?.to_string_lossy().to_lowercase() == source.to_string_lossy().to_lowercase() { return Ok(()); }
     let link = target.join(file.file_name().ok_or_else(|| crate::i18n::t("error.no-transcript-name", &[]))?);
-    if !link.exists() { fs::hard_link(file, link)?; }
+    if !link.exists() {
+        if let Err(error) = fs::hard_link(file, &link) {
+            if error.kind() != std::io::ErrorKind::AlreadyExists
+                || !crate::index::same_transcript(&file.to_string_lossy(), &link.to_string_lossy()) { return Err(error.into()); }
+        }
+    }
     Ok(())
 }
 
@@ -947,13 +962,50 @@ pub fn share_transcript(file: &Path, dir: &Path) -> Result<()> {
 pub fn claim_transcript(file: &Path, claude_json: &Path) -> Result<()> {
     let oauth = read_json(claude_json, json!({}))["oauthAccount"].clone();
     let (Some(account), Some(organization)) = (oauth["accountUuid"].as_str(), oauth["organizationUuid"].as_str()) else { return Ok(()) };
-    let text = fs::read_to_string(file)?;
-    let owner = text.lines().rev().filter(|line| line.contains("\"session-owner\"")).filter_map(|line| serde_json::from_str::<Value>(line).ok()).find(|row| row["type"] == "session-owner");
+    let mut input = fs::File::open(file)?;
+    let end = input.metadata()?.len();
+    let mut at = end;
+    let mut block = [0; 64 * 1024];
+    let mut tail = Vec::new();
+    let mut separator = "";
+    let mut owner = None;
+    'blocks: while at > 0 {
+        let len = at.min(block.len() as u64) as usize;
+        let last = at == end;
+        at -= len as u64;
+        input.seek(SeekFrom::Start(at))?;
+        input.read_exact(&mut block[..len])?;
+        if last && block[len - 1] != b'\n' { separator = "\n"; }
+        let mut lines = block[..len].rsplit(|byte| *byte == b'\n').peekable();
+        while let Some(line) = lines.next() {
+            // Keep only the line that spans blocks, reversed so extending it never shifts its bytes.
+            if at > 0 && lines.peek().is_none() {
+                tail.extend(line.iter().rev());
+                break;
+            }
+            let joined;
+            let line = if tail.is_empty() { line } else {
+                tail.extend(line.iter().rev());
+                tail.reverse();
+                joined = std::mem::take(&mut tail);
+                &joined
+            };
+            let text = std::str::from_utf8(line).map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+            if text.contains("\"session-owner\"") {
+                if let Ok(row) = serde_json::from_str::<Value>(text) {
+                    if row["type"] == "session-owner" {
+                        owner = Some(row);
+                        break 'blocks;
+                    }
+                }
+            }
+        }
+    }
     if owner.as_ref().map_or(true, |row| row["accountUuid"] == account) { return Ok(()); }
     let session = file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     let row = json!({ "type": "session-owner", "accountUuid": account, "organizationUuid": organization, "via": "login", "sessionId": session });
     let mut out = fs::OpenOptions::new().append(true).open(file)?;
-    write!(out, "{}{row}\n", if text.is_empty() || text.ends_with('\n') { "" } else { "\n" })?;
+    write!(out, "{separator}{row}\n")?;
     Ok(())
 }
 
@@ -1703,6 +1755,7 @@ pub fn accounts_set_primary(app: AppHandle, accounts: State<Mutex<Accounts>>, id
     let mut a = accounts.lock().unwrap();
     if !a.claude_accounts().iter().any(|a| a["id"] == id) { return Ok(json!({"error": crate::i18n::t("error.invalid-request", &[])})); }
     a.set_primary(&id).and_then(|()| publish(&app, &mut a)).map_err(|e| e.to_string())?;
+    drop(a);
     read_now(&app, &id);
     Ok(json!({"ok": true}))
 }
@@ -2049,6 +2102,34 @@ pub(crate) mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), "xy", "junction target survives");
         remove_tree(&taken).unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "xy", "hard-linked transcript survives");
+    }
+
+    #[test]
+    fn claim_transcript_uses_the_last_owner_across_blocks() {
+        let dir = TempDir::new();
+        let file = dir.0.join("chat.jsonl");
+        let config = dir.0.join(".claude.json");
+        fs::write(&config, json!({"oauthAccount": {"accountUuid": "chosen", "organizationUuid": "org"}}).to_string()).unwrap();
+        let padding = json!({"text": "x".repeat(130_000)}).to_string();
+        let first = json!({"type": "session-owner", "accountUuid": "chosen"});
+        let last = json!({"type": "session-owner", "accountUuid": "old", "padding": padding});
+        let text = format!("{first}\r\n{last}\r\n{padding}\n{{\"type\":\"session-owner\"");
+        fs::write(&file, &text).unwrap();
+
+        claim_transcript(&file, &config).unwrap();
+        let claimed = fs::read_to_string(&file).unwrap();
+        assert!(claimed.starts_with(&format!("{text}\n")));
+        let owner: Value = serde_json::from_str(claimed.lines().last().unwrap()).unwrap();
+        assert_eq!(owner, json!({"type": "session-owner", "accountUuid": "chosen", "organizationUuid": "org", "via": "login", "sessionId": "chat"}));
+        claim_transcript(&file, &config).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), claimed);
+
+        fs::write(&file, format!("{first}\n{padding}")).unwrap();
+        claim_transcript(&file, &config).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), format!("{first}\n{padding}"));
+        fs::write(&file, &padding).unwrap();
+        claim_transcript(&file, &config).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), padding);
     }
 
     fn unify_fixture(dir: &TempDir) -> (PathBuf, PathBuf) {

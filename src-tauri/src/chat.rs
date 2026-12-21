@@ -66,7 +66,34 @@ pub struct Chats {
     picked: Mutex<HashSet<PathBuf>>,
 }
 
+struct LaunchSlot<'a> {
+    chats: &'a Chats,
+    id: &'a str,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl Drop for LaunchSlot<'_> {
+    fn drop(&mut self) {
+        self.chats.launching.lock().unwrap().remove(self.id);
+    }
+}
+
 impl Chats {
+    fn reserve<'a>(&'a self, id: &'a str) -> Result<LaunchSlot<'a>, Value> {
+        let live = self.live.lock().unwrap();
+        if live.contains_key(id) { return Err(invalid()); }
+        self.reserve_locked(id)
+    }
+
+    // The caller holds live while reserving the ID of the chat it is replacing.
+    fn reserve_locked<'a>(&'a self, id: &'a str) -> Result<LaunchSlot<'a>, Value> {
+        let mut launching = self.launching.lock().unwrap();
+        if launching.contains_key(id) { return Err(invalid()); }
+        let cancelled = Arc::new(AtomicBool::new(false));
+        launching.insert(id.to_owned(), cancelled.clone());
+        Ok(LaunchSlot { chats: self, id, cancelled })
+    }
+
     pub fn kill_all(&self) {
         let mut live = self.live.lock().unwrap();
         for chat in live.values_mut() {
@@ -154,6 +181,8 @@ pub struct SwitchOptions {
     restart: bool,
     #[serde(default, rename = "whenIdle")]
     when_idle: bool,
+    #[serde(default)]
+    keep_primary: bool,
     cols: u16,
     rows: u16,
     #[serde(default)]
@@ -319,16 +348,16 @@ fn pump(mut reader: Box<dyn Read + Send>, output: &Channel<Value>, activity: &Ac
 #[allow(clippy::too_many_arguments)]
 fn spawn(app: &AppHandle, id: &str, command: CommandBuilder, (cols, rows): (u16, u16), info: Option<Info>, output: Channel<Value>, fail: bool, on_exit: impl FnOnce(&AppHandle, u32) + Send + 'static) -> Result<(), Value> {
     let chats = app.state::<Chats>();
-    // Administrator chats wait on the UAC prompt; closing one there must not leave it running unseen.
-    let cancelled = Arc::new(AtomicBool::new(false));
-    {
-        let live = chats.live.lock().unwrap();
-        let mut launching = chats.launching.lock().unwrap();
-        if live.contains_key(id) || launching.contains_key(id) {
-            return Err(invalid());
-        }
-        launching.insert(id.to_owned(), cancelled.clone());
-    }
+    let slot = chats.reserve(id)?;
+    spawn_reserved(app, slot, command, (cols, rows), info, output, fail, on_exit)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_reserved(app: &AppHandle, slot: LaunchSlot<'_>, command: CommandBuilder, (cols, rows): (u16, u16), info: Option<Info>, output: Channel<Value>, fail: bool, on_exit: impl FnOnce(&AppHandle, u32) + Send + 'static) -> Result<(), Value> {
+    let LaunchSlot { chats, id, ref cancelled } = slot;
+    let closed = || json!({ "error": crate::i18n::t("error.chat-closed-before-start", &[]) });
+    // Administrator chats can be closed while waiting for the UAC prompt.
+    if cancelled.load(Ordering::Relaxed) { return Err(closed()); }
     let size = PtySize { rows, cols, pixel_width: 0, pixel_height: 0 };
     let started = if info.as_ref().is_some_and(|info| info.admin) {
         app.state::<crate::elevated::Host>().spawn(&command, size)
@@ -344,17 +373,18 @@ fn spawn(app: &AppHandle, id: &str, command: CommandBuilder, (cols, rows): (u16,
         })
     };
     let mut live = chats.live.lock().unwrap();
-    chats.launching.lock().unwrap().remove(id);
     let (master, reader, writer, mut child, job, remote) = started.map_err(|error| json!({ "error": if fail { crate::i18n::t("error.claude-start-failed", &[("error", &error)]) } else { error } }))?;
     if cancelled.load(Ordering::Relaxed) {
+        drop(live);
         if !job.is_some_and(Job::terminate) {
             let _ = child.kill();
         }
-        return Err(json!({ "error": crate::i18n::t("error.chat-closed-before-start", &[]) }));
+        return Err(closed());
     }
     let activity = Arc::new(Activity { muted: AtomicBool::new(false), last_output: Mutex::new(Instant::now()) });
     let (done, exited) = mpsc::channel();
     live.insert(id.to_owned(), Chat { job, remote, master, writer, killer: child.clone_killer(), info, activity: activity.clone(), exited });
+    drop(slot);
     drop(live);
 
     let (app, id) = (app.clone(), id.to_owned());
@@ -412,15 +442,21 @@ fn chat_plugin_dirs(accounts: &Accounts, account: &Value, states: &Value, picked
 
 // main.js launchChat. The place is the session whose chat sets the group and workspace, the source chat's for a handoff.
 #[allow(clippy::too_many_arguments)]
-fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u16), resume: bool, group: &Value, space: &Value, account: &Value, prompt: Option<&str>, flags: &[&str], bypass: bool, admin: bool, chain_rules: bool, output: Channel<Value>) -> Value {
+fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u16), resume: bool, group: &Value, space: &Value, account: &Value, prompt: Option<&str>, flags: &[&str], bypass: bool, admin: bool, chain_rules: bool, output: Channel<Value>, slot: Option<LaunchSlot<'_>>) -> Value {
+    let chats = app.state::<Chats>();
+    let slot = match slot.map_or_else(|| chats.reserve(id), Ok) {
+        Ok(slot) => slot,
+        Err(error) => return error,
+    };
     let Some(claude) = find_claude() else {
         return json!({ "error": no_claude() });
     };
-    let accounts = app.state::<Mutex<Accounts>>();
+    let state = app.state::<Mutex<Accounts>>();
+    let accounts = state.lock().unwrap().clone();
     let index = app.state::<Index>();
-    let (mut env, mouse) = { let a = accounts.lock().unwrap(); (account_env(&a, account), a.mouse()) };
+    let mut env = account_env(&accounts, account);
     // Claude Code's fullscreen renderer takes mouse clicks; forcing it also overrides the sticky auto-disable that chats killed while starting leave behind.
-    if mouse {
+    if accounts.mouse() {
         env.insert("CLAUDE_CODE_NO_FLICKER".into(), "1".into());
     }
     let dir = Path::new(account["configDir"].as_str().unwrap_or_default());
@@ -433,12 +469,10 @@ fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u
         }
         if let Some(mut file) = file {
             if crate::archive::is_copy(&file.to_string_lossy()) {
-                let home = accounts.lock().unwrap().home.clone();
-                file = crate::archive::restore(&home, &file)?;
+                file = crate::archive::restore(&accounts.home, &file)?;
             }
             accounts::share_transcript(&file, dir)?;
-            let claude_json = accounts.lock().unwrap().claude_json(account);
-            accounts::claim_transcript(&file, &claude_json)?;
+            accounts::claim_transcript(&file, &accounts.claude_json(account))?;
         }
         // A new chat started in a workspace has no session yet to carry it.
         let (chat_topic, saved) = index.chat_place(place);
@@ -446,11 +480,10 @@ fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u
         let topic = group.or(chat_topic.as_deref());
         let workspaces = index.workspaces_of(&space, topic, &folder.to_string_lossy());
         let picked = crate::plugins::auto_picks(app, &folder, topic, workspaces.first().map(String::as_str), prompt, resume);
-        let accounts = accounts.lock().unwrap();
         let settings = accounts.load();
         let (auto_on, auto_delegates): (Vec<_>, Vec<_>) = accounts::array(&settings["mcpAuto"]).iter().filter_map(Value::as_str).filter(|name| !accounts::is_frugal(name)).map(str::to_owned)
             .partition(|name| picked.as_ref().is_some_and(|picked| picked.contains(name)));
-        crate::mcp::share_tokens(&accounts);
+        crate::mcp::share_tokens(&state.lock().unwrap());
         let (mut allowed, mut denied, mut mcp, delegate_only) = accounts.chat_mcp(account["id"].as_str().unwrap_or_default(), &folder, topic, &workspaces, (&auto_on, &auto_delegates))?;
         // The chat's own rules go on top of the scopes', for every session of its handoff chain; a handoff that leaves them behind starts without.
         let diff = if chain_rules { crate::rules::chain_diff(&settings, &crate::rules::chain_root(&index, &settings, place)) } else { json!({}) };
@@ -480,7 +513,7 @@ fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u
     crate::compat::set_env("DECK", "1", |key, value| { env.insert(key, value); });
     // Delegates also get delegate-only Deck configs, while the chat's --mcp-config stays limited to its own servers.
     let mut deck_servers = deck_mcp.as_ref().map_or(json!({}), |config| config["mcpServers"].clone());
-    for (name, config) in accounts.lock().unwrap().deck_servers().as_object().into_iter().flatten() {
+    for (name, config) in accounts.deck_servers().as_object().into_iter().flatten() {
         if delegate_only.contains(&json!(name)) { deck_servers[name] = config.clone(); }
     }
     crate::compat::set_env("DECK_MCP", &json!({ "mcpServers": deck_servers, "allowed": allowed, "denied": denied, "delegateOnly": delegate_only }).to_string(), |key, value| { env.insert(key, value); });
@@ -533,7 +566,7 @@ fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u
     let exit_token = token.clone();
     let exit_id = id.to_owned();
     let claude_version = crate::update::claude_version(&claude, false).ok();
-    if let Err(error) = spawn(app, id, command, size, Some(info), output, true, move |app, _| {
+    if let Err(error) = spawn_reserved(app, slot, command, size, Some(info), output, true, move |app, _| {
         let bridge = app.state::<crate::statusline::StatusBridge>();
         bridge.release(&exit_token);
         bridge.save_edit(&exit_id, None);
@@ -620,7 +653,7 @@ fn start(app: &AppHandle, options: StartOptions, output: Channel<Value>) -> Valu
         let ids = Value::Array(ids);
         index.run(move |db, _| crate::index::save_archived(db, &ids, false));
     }
-    let mut started = launch(app, &options.id, &options.id, folder, (options.cols, options.rows), resume, &options.group, &options.space, &account, prompt, &flags, options.bypass == true, options.admin == true, true, output);
+    let mut started = launch(app, &options.id, &options.id, folder, (options.cols, options.rows), resume, &options.group, &options.space, &account, prompt, &flags, options.bypass == true, options.admin == true, true, output, None);
     if started["ok"] == true {
         started["frugal"] = json!(frugal);
     }
@@ -654,7 +687,7 @@ fn continue_chat(app: &AppHandle, o: ContinueOptions, output: Channel<Value>) ->
         return invalid();
     };
     let prompt = handoff_prompt(text);
-    launch(app, &o.id, &o.from, folder, (o.cols, o.rows), false, &Value::Null, &Value::Null, &account, Some(&prompt), &[], o.bypass == true, o.admin == true, o.rules != Some(false), output)
+    launch(app, &o.id, &o.from, folder, (o.cols, o.rows), false, &Value::Null, &Value::Null, &account, Some(&prompt), &[], o.bypass == true, o.admin == true, o.rules != Some(false), output, None)
 }
 
 // Waits for the old claude.exe to exit, so it runs off the main thread.
@@ -664,7 +697,9 @@ pub async fn chat_switch_account(app: AppHandle, options: SwitchOptions, output:
 }
 
 fn switch_account(app: &AppHandle, o: SwitchOptions, output: Channel<Value>) -> Value {
-    let account = app.state::<Mutex<Accounts>>().lock().unwrap().claude_accounts().into_iter().find(|account| account["id"] == o.account_id);
+    let accounts = app.state::<Mutex<Accounts>>();
+    let config = accounts.lock().unwrap().clone();
+    let account = config.claude_accounts().into_iter().find(|account| account["id"] == o.account_id);
     let session = app.state::<Index>().session(&o.id);
     let chats = app.state::<Chats>();
     let mut live = chats.live.lock().unwrap();
@@ -686,24 +721,33 @@ fn switch_account(app: &AppHandle, o: SwitchOptions, output: Channel<Value>) -> 
         return json!({ "error": crate::i18n::t("error.claude-busy-switch", &[]) });
     }
     // A bypass or administrator toggle restarts on the chat's own account, which is no reason to make it the primary.
-    if moving || (!flags_changed && !o.restart && !o.when_idle) {
-        let accounts = app.state::<Mutex<Accounts>>();
+    if !o.keep_primary && (moving || (!flags_changed && !o.restart && !o.when_idle)) {
+        let activity = chat.activity.clone();
+        drop(live);
         let mut a = accounts.lock().unwrap();
         if let Err(error) = a.set_primary(&account_id).and_then(|()| accounts::publish(app, &mut a)) {
             return json!({ "error": error.to_string() });
         }
         drop(a);
         accounts::read_now(app, &account_id);
+        live = chats.live.lock().unwrap();
+        if !live.get(&o.id).is_some_and(|chat| Arc::ptr_eq(&chat.activity, &activity)) { return invalid(); }
     }
     if !moving && !flags_changed && !o.restart && !o.when_idle {
         return json!({ "ok": true, "account": account_id });
     }
+    let info = live[&o.id].info.as_ref().unwrap();
+    let fresh = info.fresh.as_ref().filter(|_| o.when_idle || (o.restart && !moving));
     let (folder, resume, group, space) = match (session, fresh) {
         (Some(session), _) => (session["cwd"].as_str().map(PathBuf::from).unwrap_or_else(|| info.folder.clone()), true, Value::Null, Value::Null),
         (None, Some((group, space))) => (info.folder.clone(), false, group.clone(), space.clone()),
         // A chat with input and no indexed transcript has nothing safe to resume yet.
         (None, None) if o.restart && !moving && !flags_changed => return json!({ "ok": true, "account": account_id }),
         (None, None) => return json!({ "error": crate::i18n::t("error.switch-needs-first-message", &[]) }),
+    };
+    let slot = match chats.reserve_locked(&o.id) {
+        Ok(slot) => slot,
+        Err(error) => return error,
     };
     let mut chat = live.remove(&o.id).unwrap();
     chat.activity.muted.store(true, Ordering::Relaxed);
@@ -712,7 +756,7 @@ fn switch_account(app: &AppHandle, o: SwitchOptions, output: Channel<Value>) -> 
     let _ = chat.exited.recv();
     drop(chat);
     let _ = app.emit("chat:restarting", [&o.id]);
-    let mut started = launch(app, &o.id, &o.id, folder, (o.cols, o.rows), resume, &group, &space, &account, None, &[], bypass, admin, true, output);
+    let mut started = launch(app, &o.id, &o.id, folder, (o.cols, o.rows), resume, &group, &space, &account, None, &[], bypass, admin, true, output, Some(slot));
     if started["error"].is_string() {
         started["stopped"] = json!(true);
     }
