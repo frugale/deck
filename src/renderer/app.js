@@ -7171,6 +7171,22 @@ function pauseHiddenDraws(term) {
   };
 }
 
+// The Deck's zoom is CSS zoom: pointer positions come in zoomed px, while xterm divides them by unzoomed cells and would pick another row.
+function zoomMouse(term) {
+  const { _mouseService: mouse, _selectionService: selection, screenElement } = term._core;
+  const unzoom = ({ clientX, clientY }, element) => {
+    const zoom = element.currentCSSZoom || 1;
+    const { left, top } = element.getBoundingClientRect();
+    return { clientX: left + (clientX - left) / zoom, clientY: top + (clientY - top) / zoom };
+  };
+  for (const name of ['getCoords', 'getMouseReportCoords']) {
+    const read = mouse[name];
+    mouse[name] = (event, element, ...rest) => read.call(mouse, unzoom(event, element), element, ...rest);
+  }
+  const scroll = selection._getMouseEventScrollAmount;
+  selection._getMouseEventScrollAmount = (event) => scroll.call(selection, unzoom(event, screenElement));
+}
+
 // chain: the sessions this chat went through before, oldest first. It shows them above its terminal, in a scrolling shell the terminal keeps its full height in.
 // linkFrom: a handoff's parent, saved once the new session is indexed.
 // detach: a handoff that leaves the chain's own rules behind, recorded as a rules root once indexed so its rules chain starts fresh; its parent link stays.
@@ -7191,6 +7207,7 @@ async function openChat({ id, cwd, name, resume, group, space, handoff, chain, l
   term.loadAddon(fit);
   term.open(el);
   pauseHiddenDraws(term);
+  zoomMouse(term);
 
   const chat = { id, cwd, name, el, root: shell ?? el, shell, chain: chain?.length ? chain : null, linkFrom, detach, showHistory, handoffPrompt: handoff?.prompt, term, fit, state: 'starting', trustUntil: null, status: null, busy: false, inputAt: 0, pendingSpace: space, group, tab, pinned: tab?.classList.contains('is-pinned') };
   chats.set(id, chat);
@@ -14925,6 +14942,7 @@ async function startMcpLogin() {
   term.loadAddon(fit);
   $('mcp-login-term').replaceChildren();
   term.open($('mcp-login-term'));
+  zoomMouse(term);
   fit.fit();
   const id = crypto.randomUUID();
   mcpLogin = { id, row, term, fit, folder: chatFolder, done };
