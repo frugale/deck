@@ -9111,10 +9111,7 @@ function sessionButton(session, side = false) {
     button.append(age);
   }
   setRowStatus(button, chats.get(session.id)?.status);
-  button.oncontextmenu = (event) => {
-    event.preventDefault();
-    openOrganize(session);
-  };
+  button.oncontextmenu = (event) => sideChatMenu(session, button, event);
   button.onclick = () => resumeSession(session);
   return button;
 }
@@ -9160,10 +9157,7 @@ function earlierSessionButton(session) {
   button.append(node('span', 'session__title navrow__t', session.title));
   const at = new Date(Date.parse(session.lastAt) || Number(session.lastAt));
   if (Number.isFinite(at.getTime())) button.append(node('span', 'navrow__meta', `${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`));
-  button.oncontextmenu = (event) => {
-    event.preventDefault();
-    openOrganize(session);
-  };
+  button.oncontextmenu = (event) => sideChatMenu(session, button, event);
   button.onclick = () => resumeSession(session);
   return button;
 }
@@ -9284,7 +9278,11 @@ const spaceFolder = (name) => currentIndex?.sessions.filter((s) => withinSpace(s
 function folderGroupMenu(key, label) {
   fetchMcp({ folder: key }, 30_000);
   return [
-    { label: t('organize.workspace.move'), icon: 'topic', run: () => openWorkspace(key, label) },
+    { label: t('menu.move-workspace'), icon: 'arrow-right', disabled: !spaceNames.length, sub: () => {
+      const current = currentIndex?.workspaces?.[key];
+      return [...spaceNames.map((name) => ({ label: name, icon: 'workspace', checked: name === current, run: () => placeGroup(key, name) })),
+        ...(current ? [{ separator: true }, { label: t('organize.workspace.placeholder'), icon: 'x', run: () => placeGroup(key, '') }] : [])];
+    } },
     { label: t('mcp.title'), icon: 'plug', run: () => openMcpDialog({ folder: key }) },
   ];
 }
@@ -9911,60 +9909,6 @@ function hideUndoLater() {
   }, ms);
 }
 
-const organize = $('organize');
-const workspaceDialog = $('workspace-dialog');
-let organizing = null;
-let movingGroup = null;
-
-function openOrganize(session) {
-  organizing = session;
-  $('organize-title').textContent = session.title;
-  const chat = chatsById.get(session.chatId) ?? session;
-  $('organize-pinned').checked = chat.pinned;
-  $('organize-space').value = chat.space ?? '';
-  const group = chat.userGroup ?? chat.topic ?? '';
-  setComboValue($('organize-group'), group, groupLabel(group));
-  $('organize-group').dataset.prefill = group;
-  $('organize-tags').value = chat.tags.join(', ');
-  $('organize-unlink').hidden = !session.parentId;
-  organize.showModal();
-}
-
-function openWorkspace(key, label) {
-  movingGroup = key;
-  $('workspace-title').textContent = label;
-  $('workspace-name').value = (key.startsWith('workspace:') ? currentIndex?.workspaceParents?.[label] : currentIndex?.workspaces?.[key]) ?? '';
-  workspaceDialog.showModal();
-}
-
-$('organize-form').onsubmit = () => {
-  const value = {
-    pinned: $('organize-pinned').checked,
-    space: $('organize-space').value,
-    tags: $('organize-tags').value.split(','),
-  };
-  const input = $('organize-group');
-  const group = input.dataset.selectedValue ?? input.value;
-  const groupChanged = group !== input.dataset.prefill;
-  for (const s of currentIndex.sessions) {
-    if (s.chatId === organizing.chatId) {
-      deck.organize(s.id, value);
-      if (groupChanged) deck.setGroup(s.id, group);
-    }
-  }
-};
-$('workspace-form').onsubmit = () => {
-  if (movingGroup) placeGroup(movingGroup, $('workspace-name').value);
-};
-$('workspace-cancel').onclick = () => workspaceDialog.close();
-$('organize-archive').onclick = async () => {
-  organize.close();
-  const ids = currentIndex.sessions.filter((s) => s.chatId === organizing.chatId).map((s) => s.id);
-  await leaveRows([...$('groups').querySelectorAll('[data-session]')].filter((row) => ids.includes(row.dataset.session)));
-  deck.setArchived(ids, true);
-  showUndo(t('organize.archived'), () => deck.setArchived(ids, false));
-};
-
 // Newest first. A session that is not the first of its chat names that chat; opening one brings its chat back.
 async function drawArchived() {
   const all = await deck.getAllSessions();
@@ -10019,36 +9963,81 @@ settingsDialog.addEventListener('close', () => {
 });
 
 // A source inside another popover nests the menu in it, so opening the menu leaves that popover open.
+// One menu row. sub: () => entries opens the v3 submenu beside it; checkbox: a menuitemcheckbox.
+function menuEntry({ label, run, danger, checked, checkbox, icon: glyph, separator, depth, tip, head, off, kbd, disabled, sub }) {
+  if (separator) return Object.assign(node('div', 'menu__separator'), { role: 'separator' });
+  if (head) return node('p', 'menu__head', head);
+  const item = document.createElement('button');
+  item.type = 'button';
+  item.className = 'menu__item';
+  item.role = checkbox !== undefined ? 'menuitemcheckbox' : checked === undefined ? 'menuitem' : 'menuitemradio';
+  if (checked !== undefined || checkbox !== undefined) item.ariaChecked = String(Boolean(checked ?? checkbox));
+  item.toggleAttribute('data-danger', Boolean(danger));
+  item.textContent = label;
+  if (tip) item.dataset.tip = tip;
+  if (glyph) item.prepend(icon(glyph));
+  if (kbd) item.append(node('kbd', 'menu__kbd', kbd));
+  if (disabled) item.disabled = true;
+  if (off || disabled) item.setAttribute('aria-disabled', 'true');
+  if (off) item.dataset.tip = off;
+  if (depth) item.style.setProperty('--menu-depth', depth);
+  if (sub) {
+    const chevron = icon('chevron');
+    chevron.classList.add('icon--sm', 'menu__sub');
+    item.append(chevron);
+    item.setAttribute('aria-haspopup', 'menu');
+    item.ariaExpanded = 'false';
+    item.onclick = item.onpointerenter = () => !disabled && openMenuSub(item, sub());
+    return item;
+  }
+  item.onclick = () => {
+    if (off || disabled) return;
+    closeMenuSub();
+    menu.hidePopover();
+    run();
+  };
+  return item;
+}
+
+const menuSub = $('menu-sub');
+let menuSubFor = null;
+function closeMenuSub() {
+  if (menuSub.matches(':popover-open')) menuSub.hidePopover();
+}
+// Opens beside its row, on the left when the right has no room, as the v3 cm-sub.
+function openMenuSub(parent, items) {
+  if (menuSubFor === parent && menuSub.matches(':popover-open')) return;
+  closeMenuSub();
+  if (menuSub.parentElement !== menu.parentElement) menu.parentElement.append(menuSub);
+  menuSub.replaceChildren(...items.map(menuEntry));
+  menuSubFor = parent;
+  parent.ariaExpanded = 'true';
+  menuSub.showPopover({ source: parent });
+  const z = deckScale();
+  const rect = parent.getBoundingClientRect();
+  const width = menuSub.offsetWidth * z;
+  const fits = rect.right + width <= innerWidth - parseFloat(token('--space-xs')) * z;
+  menuSub.toggleAttribute('data-flip', !fits);
+  placePopup(menuSub, { x: fits ? rect.right : rect.left - width, y: rect.top - parseFloat(token('--space-2xs')) * z, pad: parseFloat(token('--space-xs')) * z });
+}
+menuSub.addEventListener('toggle', (event) => {
+  if (event.newState !== 'closed' || !menuSubFor) return;
+  menuSubFor.ariaExpanded = 'false';
+  menuSubFor = null;
+});
+menu.addEventListener('pointerover', (event) => {
+  const item = event.target.closest('.menu__item');
+  if (item && !item.hasAttribute('aria-haspopup')) closeMenuSub();
+});
+
 function openMenu(x, y, items, source, position = { x, y }) {
   if (menu.matches(':popover-open')) menu.hidePopover();
   menu.toggleAttribute('data-dock', source === dockMore);
   // A menu inside a modal must be its descendant to receive focus and clicks.
   const parent = source?.closest('dialog') ?? document.body;
   if (menu.parentElement !== parent) parent.append(menu);
-  menu.replaceChildren(...items.map(({ label, run, danger, checked, icon: glyph, separator, depth, tip, head, off, kbd, disabled }) => {
-    if (separator) return Object.assign(node('div', 'menu__separator'), { role: 'separator' });
-    if (head) return node('p', 'menu__head', head);
-    const item = document.createElement('button');
-    item.type = 'button';
-    item.className = 'menu__item';
-    item.role = checked === undefined ? 'menuitem' : 'menuitemradio';
-    if (checked !== undefined) item.ariaChecked = String(checked);
-    item.toggleAttribute('data-danger', Boolean(danger));
-    item.textContent = label;
-    if (tip) item.dataset.tip = tip;
-    if (glyph) item.prepend(icon(glyph));
-    if (kbd) item.append(node('kbd', 'menu__kbd', kbd));
-    if (disabled) item.disabled = true;
-    if (off || disabled) item.setAttribute('aria-disabled', 'true');
-    if (off) item.dataset.tip = off;
-    if (depth) item.style.setProperty('--menu-depth', depth);
-    item.onclick = () => {
-      if (off || disabled) return;
-      menu.hidePopover();
-      run();
-    };
-    return item;
-  }));
+  closeMenuSub();
+  menu.replaceChildren(...items.map(menuEntry));
   menu.showPopover({ source });
   menuSource = source;
   if (source?.hasAttribute('aria-expanded')) source.ariaExpanded = 'true';
@@ -10060,7 +10049,22 @@ function openAnchoredMenu(anchor, items, above = false) {
   openMenu(undefined, undefined, items, anchor, { anchor: anchor.getBoundingClientRect(), above });
 }
 
-menu.onkeydown = tabsMoreMenu.onkeydown = (event) => {
+menu.onkeydown = tabsMoreMenu.onkeydown = menuSub.onkeydown = (event) => {
+  const focused = document.activeElement;
+  if (event.key === 'ArrowRight' && focused?.getAttribute('aria-haspopup') === 'menu' && event.currentTarget === menu) {
+    event.preventDefault();
+    focused.click();
+    menuSub.querySelector('.menu__item:not(:disabled)')?.focus();
+    return;
+  }
+  if ((event.key === 'ArrowLeft' || event.key === 'Escape') && event.currentTarget === menuSub) {
+    event.preventDefault();
+    event.stopPropagation();
+    const parent = menuSubFor;
+    closeMenuSub();
+    parent?.focus();
+    return;
+  }
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
   const items = [...event.currentTarget.querySelectorAll('.menu__item:not(:disabled)')];
   if (!items.length) return;
@@ -10186,40 +10190,6 @@ function attachCombo(input, names) {
   });
 }
 
-attachCombo($('organize-space'), () => spaceNames);
-// Each workspace with its groups under it: a workspace places the chat in it outside any group, a group places it in that group.
-function placeTree() {
-  const spaceOf = new Map(Object.entries(currentIndex?.workspaces ?? {}).map(([group, space]) => [group.toLowerCase(), space]));
-  const place = (space, group) => () => {
-    $('organize-space').value = space;
-    setComboValue($('organize-group'), group, groupLabel(group));
-  };
-  return [
-    ...spaceNames.flatMap((space) => {
-      const groups = groupNames.filter((group) => spaceOf.get(group.toLowerCase()) === space);
-      return [{ name: space, pick: place(space, '') }, ...groups.map((group, i) => ({ name: groupLabel(group), branch: i === groups.length - 1 ? 'last' : 'mid', pick: place('', group) }))];
-    }),
-    ...groupNames.filter((group) => !spaceNames.includes(spaceOf.get(group.toLowerCase()))).map((group) => ({ name: groupLabel(group), pick: place('', group) })),
-  ];
-}
-attachCombo($('organize-group'), placeTree);
-attachCombo($('workspace-name'), () => spaceNames);
-attachCombo($('ask-value'), () => askNames);
-$('organize-cancel').onclick = () => organize.close();
-$('organize-link').onclick = () => {
-  organize.close();
-  const session = organizing;
-  const otherChats = async () => groupChats(await deck.getAllSessions()).filter((c) => c.chatId !== session.chatId);
-  showPalette(otherChats, (target) => {
-    deck.link(session.chatId, target.id);
-    showUndo(t('organize.linked', { title: target.title }));
-  }, t('palette.link-prompt'));
-};
-$('organize-unlink').onclick = () => {
-  organize.close();
-  deck.link(organizing.id, null);
-  showUndo(t('organize.unlinked'));
-};
 spaceSelect.onchange = () => {
   spaceFilter = spaceOptions[Number(spaceSelect.value)].value;
   drawnSignature = '';
@@ -10867,61 +10837,156 @@ function batchProjectActions(items, anchor) {
   ];
 }
 
-function nodeMenu(item, anchor, x, y) {
+function nodeMenu(item, anchor, x, y, session) {
   if (item.kind === 'chat' && projectMarked.has(item.id) && projectMarked.size > 1) {
     const items = markedProjectChats();
     openProjectMenu(anchor, [{ head: t('projects.selected', { count: items.length.toLocaleString() }) },
       ...batchProjectActions(items, anchor)], x, y);
     return;
   }
-  const siblings = projectSiblings(item.kind, item.parent);
-  const index = siblings.indexOf(item);
   const workspace = item.kind === 'workspace';
   const pending = item.session?.projectPending;
   const action = (key, icon, run, disabled = false) => ({ label: t(key), icon, run, disabled });
-  const items = [
-    action('account.rename.menu', 'edit', () => renameProjectDialog(item, anchor), pending),
-    action('projects.move-menu', 'folder', () => moveProjectDialog([item], anchor), pending),
-    ...[-1, 1].map((offset) => {
-      const sibling = siblings[index + offset];
-      return action(offset < 0 ? 'projects.move-up' : 'projects.move-down', 'down', () => runProjectAction(async () => {
-        await relocateProjects([item], item.parent, sibling, offset < 0 ? 'before' : 'after');
-        focusProject(item.id, 'more');
-      }), pending || !sibling);
-    }),
-  ];
   const separator = { separator: true };
+  // The sidebar's menus add Open in Projects; inside Projects it is already open.
+  const inProjects = settingsDialog.open ? [] : [action('menu.open-projects', 'projects', () => openInProjects(item))];
+  const rename = action('account.rename.menu', 'edit', () => renameProjectDialog(item, anchor), pending);
+  const look = action('sidebar.icon.change', 'palette', () => openProjectIconPicker(item, anchor));
+  const mcp = action('mcp.title', 'plug', () => {
+    if (!settingsDialog.open) return openSideMcp(item);
+    showSettingsSection('extensions', 'mcp');
+    projectUndo(t('projects.mcp-open', { name: item.name }), null, 4500);
+  });
+  const folder = [
+    action('projects.change-folder-menu', 'folder', () => projectFolderDialog(item, anchor)),
+    action('projects.rename-folder-menu', 'edit', () => renameProjectFolderDialog(item, anchor), !projectIsOwner(item)),
+  ];
+  let items;
   if (item.kind === 'chat') {
-    items.push(action('projects.sessions', 'clock', () => {
-      selectProject(item, {});
-      const sessions = $('detail-sessions');
-      sessions.focus({ preventScroll: true });
-      sessions.scrollIntoView({ block: 'nearest' });
-    }), separator, ...batchProjectActions([item], anchor).slice(1).map((entry) => ({ ...entry, disabled: pending })));
-  } else {
-    items.push(separator,
+    const chat = chatsById.get(item.session.chatId) ?? item.session;
+    const linked = session && session.id !== item.session.id ? session : item.session;
+    items = [
+      rename,
+      action(chat.pinned ? 'menu.unpin' : 'menu.pin', 'pin', () => pinChat(item.session.chatId, !chat.pinned)),
+      separator,
+      { ...moveMenu('menu.move-group', 'folder-input', () => moveGroupEntries([item])), disabled: pending || !moveGroupEntries([item]).length },
+      { ...moveMenu('menu.move-workspace', 'arrow-right', () => moveWorkspaceEntries([item])), disabled: pending || !moveWorkspaceEntries([item]).length },
+      action('projects.sessions', 'clock', () => openInProjects(item, true)),
+      action('organize.link.label', 'link', () => linkSideChat(item.session)),
+      ...(linked.parentId ? [action('organize.unlink.label', 'x', () => unlinkSession(linked))] : []),
+      separator,
+      action('projects.convert-group-menu', 'folder-plus', () => newProjectDialog('group', projectWorkspace(item), anchor, [item]), pending),
+      action('projects.convert-workspace-menu', 'layers', () => newProjectDialog('workspace', null, anchor, [item]), pending),
+      ...(item.parent?.kind === 'group' ? [action('projects.remove-from-group', 'x', () => runProjectAction(() => removeProjectChats([item])), pending)] : []),
+      separator, ...inProjects,
+      action('organize.archive.label', 'archive', () => archiveChat(item.session.chatId)),
+    ];
+  } else if (workspace) {
+    items = [
+      rename, separator,
       action('projects.new-chat-menu', 'chat', () => newProjectChatDialog(item, anchor)),
-      action('projects.new-group-inside', 'plus', () => newProjectDialog('group', item, anchor)),
-      action('sidebar.icon.change', 'sparkle', () => openProjectIconPicker(item, anchor)),
-      action('projects.change-folder-menu', 'folder', () => projectFolderDialog(item, anchor)),
-      action('projects.rename-folder-menu', 'edit', () => renameProjectFolderDialog(item, anchor), !projectIsOwner(item)),
-      action(workspace ? 'projects.convert-group-menu' : 'projects.convert-workspace-menu',
-        workspace ? 'topic' : 'workspace', () => convertProjectDialog(item, anchor)));
-    if (!workspace) {
-      const off = projectNoSuggest().has(item.id);
-      items.push(action(off ? 'projects.nosuggest-menu-on' : 'projects.nosuggest-menu-off', 'eye-off', () => setProjectNoSuggest([item], !off)));
-    }
-    if (!workspace) items.push(action('projects.merge-menu', 'merge', () => removeProjectDialog(item, anchor, true),
-      !projectDestinations([item]).some(([target]) => target.kind === 'group')));
-    items.push(action('mcp.title', 'plug', () => {
-      if (!settingsDialog.open) return openSideMcp(item);
-      showSettingsSection('extensions', 'mcp');
-      projectUndo(t('projects.mcp-open', { name: item.name }), null, 4500);
-    }), separator, { ...action(workspace ? 'projects.remove-workspace-menu' : 'projects.remove-group-menu',
-      'trash', () => removeProjectDialog(item, anchor)), danger: true });
+      action('projects.new-group-inside', 'folder-plus', () => newProjectDialog('group', item, anchor)),
+      look, ...folder,
+      action('projects.convert-group-menu', 'topic', () => convertProjectDialog(item, anchor)),
+      separator, mcp, separator, ...inProjects,
+      { ...action('projects.remove-workspace-menu', 'trash', () => removeProjectDialog(item, anchor)), danger: true },
+    ];
+  } else {
+    const off = projectNoSuggest().has(item.id);
+    items = [
+      rename,
+      { ...moveMenu('menu.move-workspace', 'arrow-right', () => moveWorkspaceEntries([item])), disabled: !moveWorkspaceEntries([item]).length },
+      separator,
+      action('projects.new-chat-menu', 'chat', () => newProjectChatDialog(item, anchor)),
+      look, ...folder,
+      action('projects.convert-workspace-menu', 'layers', () => convertProjectDialog(item, anchor)),
+      action('projects.merge-menu', 'merge', () => removeProjectDialog(item, anchor, true),
+        !projectDestinations([item]).some(([target]) => target.kind === 'group')),
+      separator, mcp,
+      { ...action('projects.nosuggest-menu-off', 'eye-off', () => setProjectNoSuggest([item], !off)), checkbox: off },
+      separator, ...inProjects,
+      { ...action('projects.remove-group-menu', 'trash', () => removeProjectDialog(item, anchor)), danger: true },
+    ];
   }
   openProjectMenu(anchor, items, x, y);
-  menu.querySelectorAll('button')[2]?.querySelector('.icon')?.classList.add('icon-up');
+}
+
+const moveMenu = (key, glyph, sub) => ({ label: t(key), icon: glyph, sub });
+const projectSpaceOf = (item) => {
+  for (let up = item.parent; up; up = up.parent) if (up.kind === 'workspace') return up;
+  return null;
+};
+// v3 Move to group: groups under their workspace's name, the ones in no workspace last; a radio marks the current one.
+function moveGroupEntries(items) {
+  const current = items[0].parent?.id;
+  const groups = projectDestinations(items).map(([target]) => target)
+    .filter((target) => target.kind === 'group' && canPlace(items, target, projectModel.items));
+  const spaces = [...new Set(groups.map(projectSpaceOf))].sort((a, b) => (a === null) - (b === null));
+  return spaces.flatMap((space, i) => [
+    ...(i ? [{ separator: true }] : []),
+    { head: space?.name ?? t('organize.workspace.placeholder') },
+    ...groups.filter((group) => projectSpaceOf(group) === space).map((group) => ({
+      label: group.name, icon: 'topic', checked: group.id === current, run: () => runProjectAction(() => relocateProjects(items, group)),
+    })),
+  ]);
+}
+// v3 Move to workspace: every workspace, then No workspace when it sits in one.
+function moveWorkspaceEntries(items) {
+  const current = projectSpaceOf(items[0])?.id ?? null;
+  const entries = projectDestinations(items).map(([target]) => target)
+    .filter((target) => target.kind === 'workspace' && canPlace(items, target, projectModel.items))
+    .map((space) => ({ label: space.name, icon: 'workspace', checked: space.id === current, run: () => runProjectAction(() => relocateProjects(items, space)) }));
+  if (current) entries.push({ separator: true }, { label: t('organize.workspace.placeholder'), icon: 'x', run: () => runProjectAction(() => relocateProjects(items, null)) });
+  return entries;
+}
+
+function openInProjects(item, sessions = false) {
+  Promise.resolve(settingsDialog.open || openSettings('projects')).then(() => {
+    selectProject(item, {});
+    focusProject(item.id, 'main');
+    if (!sessions) return;
+    const list = $('detail-sessions');
+    list.focus({ preventScroll: true });
+    list.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+function pinChat(chatId, pinned) {
+  for (const s of currentIndex.sessions) {
+    if (s.chatId !== chatId) continue;
+    const chat = chatsById.get(chatId) ?? s;
+    deck.organize(s.id, { pinned, space: chat.space ?? '', tags: chat.tags ?? [] });
+  }
+}
+
+async function archiveChat(chatId) {
+  const ids = currentIndex.sessions.filter((s) => s.chatId === chatId).map((s) => s.id);
+  await leaveRows([...$('groups').querySelectorAll('[data-session]')].filter((row) => ids.includes(row.dataset.session)));
+  deck.setArchived(ids, true);
+  showUndo(t('organize.archived'), () => deck.setArchived(ids, false));
+}
+
+function linkSideChat(session) {
+  const otherChats = async () => groupChats(await deck.getAllSessions()).filter((c) => c.chatId !== session.chatId);
+  showPalette(otherChats, (target) => {
+    deck.link(session.chatId, target.id);
+    showUndo(t('organize.linked', { title: target.title }));
+  }, t('palette.link-prompt'));
+}
+
+function unlinkSession(session) {
+  deck.link(session.id, null);
+  showUndo(t('organize.unlinked'));
+}
+
+// Right-click on a sidebar chat or one of its earlier sessions: the v3 chat menu.
+function sideChatMenu(session, anchor, event) {
+  event.preventDefault();
+  const { clientX, clientY } = event;
+  withSideModel((items) => {
+    const item = items.get('chat:' + (session.chatId ?? session.id));
+    if (item && anchor.isConnected) nodeMenu(item, anchor, clientX || undefined, clientY || undefined, session);
+  });
 }
 
 function projectMore(item, className) {

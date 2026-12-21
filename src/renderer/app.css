@@ -1347,6 +1347,15 @@ option:not(:has(.opt__meta))::checkmark { margin-inline-start: auto; }
 .tools-pop small { display: block; color: var(--color-muted); font-size: var(--text-xs); }
 .tools-pop__foot { display: flex; justify-content: start; }
 .menu__separator { margin: var(--space-2xs) 0; border-block-start: var(--rule-hair) solid var(--color-rule); }
+/* v3 submenu (cm-sub): the open row stays lit, the chevron sits at the end, the list slides in from its side */
+.menu__item[aria-expanded="true"] { background: var(--color-highlight); color: var(--color-ink); }
+.menu__item > .icon.menu__sub { margin-inline-start: auto; }
+.menu--sub { max-height: calc(100vh - 2 * var(--space-xs)); overflow-x: hidden; overflow-y: auto; transform-origin: left top; translate: calc(var(--nudge) * -1) 0; }
+.menu--sub:popover-open { translate: 0 0; }
+@starting-style { .menu--sub:popover-open { opacity: 0; translate: calc(var(--nudge) * -2) 0; scale: 0.98; } }
+.menu--sub[data-flip] { transform-origin: right top; translate: var(--nudge) 0; }
+.menu--sub[data-flip]:popover-open { translate: 0 0; }
+@starting-style { .menu--sub[data-flip]:popover-open { opacity: 0; translate: calc(var(--nudge) * 2) 0; scale: 0.98; } }
 .combo { top: anchor(bottom); left: anchor(left); width: anchor-size(width); min-width: 0; margin-top: var(--space-2xs); }
 /* Account kind options carry their icon; the closed select shows the chosen one through selectedcontent. */
 
