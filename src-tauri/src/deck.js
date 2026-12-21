@@ -4,10 +4,10 @@
 (() => {
   const command = (channel) => channel.replace(/[:-]/g, '_');
   // Debug log (Settings > Debug): with it on, every call but the per-keystroke ones, every event but the meters,
-  // and every chat exit add a line through debug.rs. Off, each costs one boolean check.
+  // and every chat exit add a line through debug.rs. Off, each costs one boolean check, and only an `always` line is written.
   let debugOn = false;
-  const log = (area, text) => {
-    if (debugOn) window.__TAURI__.core.invoke('debug_log', { area, text }).catch(() => {});
+  const log = (area, text, always = false) => {
+    if (debugOn || always) window.__TAURI__.core.invoke('debug_log', { area, text, always }).catch(() => {});
   };
   const brief = (value) => {
     try {

@@ -16755,7 +16755,7 @@ deck.onData((id, data) => {
 });
 deck.onExit((id) => {
   if (listener?.id !== id) return;
-  if (!listener.stopping) deck.debugLog('voice', `listener exited: ${screenRows(listener.term, true).filter(Boolean).slice(-6).join(' | ')}`);
+  if (!listener.stopping) deck.debugLog('voice', `listener exited: ${screenRows(listener.term, true).filter(Boolean).slice(-6).join(' | ')}`, true);
   listener.dead = true;
   clearInterval(listener.hold);
 });
@@ -16769,14 +16769,14 @@ function startListener() {
     const result = await settle(deck.listen(l.id));
     // Without a listener the Rust side falls back to whisper.
     if (result?.error) {
-      deck.debugLog('voice', `listener failed: ${result.error}`);
+      deck.debugLog('voice', `listener failed: ${result.error}`, true);
       l.dead = true;
       return;
     }
     try {
       l.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true } });
     } catch (error) {
-      deck.debugLog('voice', `listener mic failed: ${error}`);
+      deck.debugLog('voice', `listener mic failed: ${error}`, true);
       l.dead = true;
       return;
     }
@@ -16862,10 +16862,10 @@ function stopListener(recordingId) {
     if (l.hold && !l.dead) releaseHold(l);
     else clearInterval(l.hold);
     await l.collecting;
-    deck.debugLog('voice', `listener stopped: ${l.segments.length} phrases, recording ${recordingId ?? 'none'}${l.dead ? ', dead' : ''}`);
+    deck.debugLog('voice', `listener stopped: ${l.segments.length} phrases, recording ${recordingId ?? 'none'}${l.dead ? ', dead' : ''}`, l.dead || !l.segments.length);
     if (recordingId && l.segments.length) {
       const result = await settle(deck.recorderVoice(recordingId, l.segments));
-      if (result?.error) deck.debugLog('voice', `segments failed: ${result.error}`);
+      if (result?.error) deck.debugLog('voice', `segments failed: ${result.error}`, true);
     }
     deck.kill(l.id);
     l.stream?.getTracks().forEach((track) => track.stop());

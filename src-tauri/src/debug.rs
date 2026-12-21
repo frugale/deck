@@ -1,5 +1,6 @@
-// Debug log: off until Settings > Debug turns it on. Each line goes to a ring the Settings console reads,
-// to that console live as debug:line, and to ~/.frugale/deck/debug.log, so a crash or a restart keeps it.
+// Debug log: off until Settings > Debug turns it on; off, only the renderer's `always` failures are written. Each line
+// goes to a ring the Settings console reads, to that console live as debug:line, and to ~/.frugale/deck/debug.log, so a
+// crash or a restart keeps it.
 // Times are UTC, like the timestamps in Claude Code transcripts, so the two line up.
 
 use std::collections::VecDeque;
@@ -84,10 +85,11 @@ pub fn debug_clear() {
     if let Some(file) = file() { let _ = std::fs::remove_file(file); }
 }
 
-// The renderer's own lines: clicks, tab changes, handoff decisions, errors.
+// The renderer's own lines: clicks, tab changes, handoff decisions, errors. `always` is for a failure that cannot be
+// reproduced on demand, such as a lost recording's /voice.
 #[tauri::command]
-pub fn debug_log(area: String, text: String) {
-    if on() { write(&area.chars().take(12).collect::<String>(), &text.chars().take(2000).collect::<String>()); }
+pub fn debug_log(area: String, text: String, always: Option<bool>) {
+    if on() || always == Some(true) { write(&area.chars().take(12).collect::<String>(), &text.chars().take(2000).collect::<String>()); }
 }
 
 // Shows debug.log in Explorer, or its folder before anything was written.
