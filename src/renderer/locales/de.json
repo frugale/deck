@@ -718,7 +718,7 @@
   "mcp.group.account": "Vom Konto {name}",
   "mcp.removed.empty": "Nichts entfernt.",
   "settings.accounts.other-empty": "Codex-, Grok-, Antigravity-, OpenCode- und OpenRouter-Konten übernehmen delegierte Arbeit. Füge eines hinzu, um zu starten.",
-  "settings.accounts.rest": "Andere Konten",
+  "settings.accounts.rest": "Andere Anbieter",
   "settings.accounts.training.off.hint": "Diese Konten bleiben gesperrt",
   "settings.sketch.hint": "Eine Zeichenfläche mit Kästen, Text und Buttons, um Claude die gewünschte Oberfläche zu zeigen.",
   "settings.sketch.label": "Oberflächenskizzen",

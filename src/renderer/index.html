@@ -141,7 +141,6 @@
   <symbol id="i-kind-opencode" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd"><path d="M16 6H8v12h8V6zm4 16H4V2h16v20z"></path></symbol>
   <symbol id="i-dots" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
   <symbol stroke-width="1.5" id="i-sliders" viewBox="0 0 16 16"><path d="M2.5 5h6m3 0h2M2.5 11h2m3 0h6"/><circle cx="10" cy="5" r="1.5"/><circle cx="6" cy="11" r="1.5"/></symbol>
-  <symbol id="i-providers" viewBox="0 0 16 16"><path d="M5.5 3.5V3a1 1 0 0 1 1-1h6.5a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1h-.5"/><rect x="2" y="5" width="9" height="9" rx="1.5"/><path d="M6.5 7.2c.3 1.4.9 2 2.3 2.3-1.4.3-2 .9-2.3 2.3-.3-1.4-.9-2-2.3-2.3 1.4-.3 2-.9 2.3-2.3z"/></symbol>
   <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></symbol>
   <symbol id="i-contrast" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor"/></symbol>
   <symbol id="i-summary" viewBox="0 0 16 16"><path d="M3 4h10M3 8h7M3 12h4"/></symbol>
@@ -155,6 +154,8 @@
   <symbol id="i-pulse" viewBox="0 0 16 16"><path d="M2 8h2.5L6 4l3 8 1.5-4H14"/></symbol>
   <symbol id="i-bubble" viewBox="0 0 16 16"><path d="M4.5 3h7A1.5 1.5 0 0 1 13 4.5v5a1.5 1.5 0 0 1-1.5 1.5h-4L5 13v-2h-.5A1.5 1.5 0 0 1 3 9.5v-5A1.5 1.5 0 0 1 4.5 3z"/></symbol>
   <symbol stroke-width="2.25" id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></symbol>
+  <symbol stroke-width="2.25" id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></symbol>
+  <symbol stroke-width="2.25" id="i-hard-drive" viewBox="0 0 24 24"><line x1="22" x2="2" y1="12" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" x2="6.01" y1="16" y2="16"/><line x1="10" x2="10.01" y1="16" y2="16"/></symbol>
   <symbol id="i-laptop" viewBox="0 0 16 16"><rect x="3" y="3.5" width="10" height="7" rx="1"/><path d="M1.5 12.5h13"/></symbol>
   <symbol id="i-chip" viewBox="0 0 16 16"><rect x="4.5" y="4.5" width="7" height="7" rx="1.5"/><path d="M6.5 2v2.5M9.5 2v2.5M6.5 11.5V14M9.5 11.5V14M2 6.5h2.5M2 9.5h2.5M11.5 6.5H14M11.5 9.5H14"/></symbol>
   <symbol id="i-rec" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2.5" fill="currentColor"/></symbol>
@@ -596,11 +597,11 @@
       </div>
       <div class="nav nav__grp">
         <div class="nav__sep" role="separator"></div>
-        <details class="tree tree--path" data-sec="accounts"><summary class="navrow" data-section="accounts"><svg class="icon" aria-hidden="true"><use href="#i-providers"/></svg><span class="navrow__t" data-i18n="settings.providers.title">Providers</span><svg class="icon icon--sm tree__chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+        <details class="tree tree--path" data-sec="accounts"><summary class="navrow" data-section="accounts"><svg class="icon" aria-hidden="true"><use href="#i-cloud"/></svg><span class="navrow__t" data-i18n="settings.providers.title">Providers</span><svg class="icon icon--sm tree__chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
         <div class="tree__kids">
           <button class="navrow" type="button" data-section="accounts" data-sub="accounts"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg><span class="navrow__t" data-i18n="settings.accounts.title">Accounts</span><span class="navrow__meta n" hidden></span></button>
           <button class="navrow" type="button" data-section="accounts" data-sub="keys"><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg><span class="navrow__t" data-i18n="settings.providers.keys">API keys</span><span class="navrow__meta n" hidden></span></button>
-          <button class="navrow" type="button" data-section="accounts" data-sub="local"><svg class="icon" aria-hidden="true"><use href="#i-laptop"/></svg><span class="navrow__t" data-i18n="settings.local.title">Local models</span><span class="navrow__meta n" hidden></span></button>
+          <button class="navrow" type="button" data-section="accounts" data-sub="local"><svg class="icon" aria-hidden="true"><use href="#i-hard-drive"/></svg><span class="navrow__t" data-i18n="settings.local.title">Local models</span><span class="navrow__meta n" hidden></span></button>
           <button class="navrow" type="button" data-section="accounts" data-sub="use"><svg class="icon" aria-hidden="true"><use href="#i-chart"/></svg><span class="navrow__t" data-i18n="settings.providers.use">Usage</span></button>
         </div></details>
         <details class="tree tree--path" data-sec="extensions"><summary class="navrow" data-section="extensions"><svg class="icon" aria-hidden="true"><use href="#i-plug"/></svg><span class="navrow__t" data-i18n="extensions.title">Extensions</span><svg class="icon icon--sm tree__chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
@@ -832,7 +833,7 @@
 <div class="row__ctl" style="justify-content:start"><button id="shortcuts-reset-all" class="btn" type="button" data-i18n="settings.shortcuts.reset-all">Reset all</button></div>
       </section>
       <section class="section" data-section="accounts" aria-label="Providers" data-i18n-aria-label="settings.providers.title" hidden>
-        <h2><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-providers"/></svg></span><span data-i18n="settings.providers.title">Providers</span></h2>
+        <h2><span class="tile"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-cloud"/></svg></span><span data-i18n="settings.providers.title">Providers</span></h2>
         <p id="accounts-status" class="status" role="status" hidden></p>
         <div class="pv-panel" data-subp="accounts">
         <div id="notices" class="group" hidden><h3 id="notices-title" class="group__title" data-i18n="notices.title">Accounts signed out</h3><div class="group__rows"><div id="notices-list"></div></div><p class="row__hint" data-i18n="notices.sub">Frugale sends them no work until you sign in again.</p><p id="notices-status" class="row__warn" role="status" hidden></p></div>
@@ -843,7 +844,7 @@
             <div id="settings-accounts-claude" class="accts"></div>
           </div>
           <div class="group" data-group="accounts-other">
-            <h3 class="group__title group__title--sec"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg><span data-i18n="settings.accounts.rest">Other accounts</span></h3>
+            <h3 class="group__title group__title--sec"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg><span data-i18n="settings.accounts.rest">Other providers</span></h3>
             <div id="settings-accounts-other" class="accts"></div>
             <p id="settings-accounts-other-empty" class="status" hidden data-i18n="settings.accounts.other-empty">Codex, OpenCode and API-key accounts take delegated work. Add one to start.</p>
           </div>

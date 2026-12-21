@@ -719,7 +719,7 @@
   "mcp.group.account": "Da conta {name}",
   "mcp.removed.empty": "Nada removido.",
   "settings.accounts.other-empty": "As contas Codex, Grok, Antigravity, OpenCode e OpenRouter recebem trabalho delegado. Adicione uma para começar.",
-  "settings.accounts.rest": "Outras contas",
+  "settings.accounts.rest": "Outros fornecedores",
   "settings.accounts.training.off.hint": "Essas contas continuam bloqueadas",
   "settings.sketch.hint": "Uma tela com caixas, texto e botões para mostrar ao Claude a interface que pretende.",
   "settings.sketch.label": "Esboços de interface",

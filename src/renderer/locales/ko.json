@@ -700,7 +700,7 @@
   "mcp.group.account": "{name} 계정에서",
   "mcp.removed.empty": "제거된 항목이 없습니다.",
   "settings.accounts.other-empty": "Codex, Grok, Antigravity, OpenCode, OpenRouter 계정이 위임된 작업을 맡습니다. 계정을 추가해 시작하세요.",
-  "settings.accounts.rest": "다른 계정",
+  "settings.accounts.rest": "기타 제공업체",
   "settings.accounts.training.off.hint": "해당 계정은 차단된 상태로 유지됩니다",
   "settings.sketch.hint": "상자, 텍스트, 버튼으로 원하는 인터페이스를 Claude에게 보여 주는 캔버스입니다.",
   "settings.sketch.label": "인터페이스 스케치",

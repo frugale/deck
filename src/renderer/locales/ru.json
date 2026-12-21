@@ -754,7 +754,7 @@
   "mcp.group.account": "Из аккаунта {name}",
   "mcp.removed.empty": "Ничего не удалено.",
   "settings.accounts.other-empty": "Аккаунты Codex, Grok, Antigravity, OpenCode и OpenRouter берут делегированную работу. Добавьте аккаунт, чтобы начать.",
-  "settings.accounts.rest": "Другие аккаунты",
+  "settings.accounts.rest": "Другие провайдеры",
   "settings.accounts.training.off.hint": "Эти аккаунты остаются заблокированными",
   "settings.sketch.hint": "Холст с блоками, текстом и кнопками, чтобы показать Claude нужный интерфейс.",
   "settings.sketch.label": "Наброски интерфейса",

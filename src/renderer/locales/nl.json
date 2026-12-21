@@ -718,7 +718,7 @@
   "mcp.group.account": "Van account {name}",
   "mcp.removed.empty": "Niets verwijderd.",
   "settings.accounts.other-empty": "Codex-, Grok-, Antigravity-, OpenCode- en OpenRouter-accounts nemen gedelegeerd werk over. Voeg er een toe om te beginnen.",
-  "settings.accounts.rest": "Andere accounts",
+  "settings.accounts.rest": "Andere providers",
   "settings.accounts.training.off.hint": "Die accounts blijven geblokkeerd",
   "settings.sketch.hint": "Een canvas met vakken, tekst en knoppen om Claude de gewenste interface te laten zien.",
   "settings.sketch.label": "Interfaceschetsen",

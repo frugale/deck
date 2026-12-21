@@ -718,7 +718,7 @@
   "mcp.group.account": "{name} hesabından",
   "mcp.removed.empty": "Kaldırılan bir şey yok.",
   "settings.accounts.other-empty": "Codex, Grok, Antigravity, OpenCode ve OpenRouter hesapları devredilen işi alır. Başlamak için bir hesap ekle.",
-  "settings.accounts.rest": "Diğer hesaplar",
+  "settings.accounts.rest": "Diğer sağlayıcılar",
   "settings.accounts.training.off.hint": "Bu hesaplar engelli kalır",
   "settings.sketch.hint": "İstediğiniz arayüzü Claude'a göstermek için kutular, metin ve düğmeler içeren bir tuval.",
   "settings.sketch.label": "Arayüz taslakları",

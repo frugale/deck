@@ -700,7 +700,7 @@
   "mcp.group.account": "アカウント {name} から",
   "mcp.removed.empty": "削除されたものはありません。",
   "settings.accounts.other-empty": "Codex、Grok、Antigravity、OpenCode、OpenRouter のアカウントが委任された作業を受け持ちます。追加して始めましょう。",
-  "settings.accounts.rest": "その他のアカウント",
+  "settings.accounts.rest": "その他のプロバイダー",
   "settings.accounts.training.off.hint": "それらのアカウントはブロックされたままです",
   "settings.sketch.hint": "ボックス、テキスト、ボタンを置けるキャンバスで、欲しい画面を Claude に伝えます。",
   "settings.sketch.label": "インターフェースのスケッチ",
