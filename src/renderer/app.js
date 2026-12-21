@@ -4978,6 +4978,16 @@ $('info-procs-cancel').onclick = () => {
 
 function drawInfoLoadState(id, state, message, chat, retry) {
   const panel = $(id);
+  if (state === 'loading') {
+    // Loading shows the rows to come, as deck.html does, never a spinner and a word.
+    const skels = node('div', 'skels');
+    skels.setAttribute('aria-busy', 'true');
+    skels.setAttribute('aria-label', message);
+    skels.append(...['w2', 'w1', 'w3', 'w4'].map((width) => node('span', `skel skel--${width}`)));
+    panel.replaceChildren(skels);
+    panel.hidden = false;
+    return;
+  }
   const empty = state === 'empty';
   const edit = empty && chat.state === 'running' ? () => chat.term.focus() : null;
   const box = emptyState(message, retry || edit, t(empty ? 'info.activity.write' : 'common.retry'));
@@ -5131,9 +5141,14 @@ function syncInfoPanel() {
     polling = true;
     if (snapshot === undefined || retry) drawInfoLoadState('info-activity-state', 'loading', t('common.loading'), chat);
     try {
-      const [tasks, commands, delegates] = await Promise.all([
-        deck.subagents(chat.id, chat.cwd), deck.commands(chat.id, chat.cwd), deck.allTasks(),
-      ]);
+      // Commands read only the chat's transcript and come back first: they show without waiting for the tasks.
+      const reading = deck.commands(chat.id, chat.cwd);
+      reading.then((commands) => {
+        if (snapshot !== undefined || document.hidden || generation !== infoGeneration || !commands.length) return;
+        activity.hidden = true;
+        drawCommands(commands);
+      }, () => {});
+      const [tasks, commands, delegates] = await Promise.all([deck.subagents(chat.id, chat.cwd), reading, deck.allTasks()]);
       if (!document.hidden && generation === infoGeneration) {
         // The per-chat list has subagents and older jobs. The global list adds the recent delegates' live data.
         const byKey = new Map(delegates

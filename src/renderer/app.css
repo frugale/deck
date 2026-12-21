@@ -303,6 +303,8 @@ select.select { height: var(--size-control-sm); min-width: 9rem; padding-inline:
 .state .btn { margin-block-start: var(--space-2xs); }
 .skel, .sk { position: relative; overflow: hidden; display: block; height: var(--space-sm); border-radius: var(--radius-xs); background: var(--color-control-2); }
 :is(.skel, .sk)::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--color-control), transparent); translate: -100% 0; animation: shimmer var(--dur-loop) var(--ease-linear) infinite; will-change: translate; }
+.skels { display: grid; gap: var(--space-sm); padding: var(--space-xs); }
+.skel--w1 { width: 80%; } .skel--w2 { width: 60%; } .skel--w3 { width: 90%; } .skel--w4 { width: 45%; }
 .spinner { width: var(--icon); height: var(--icon); border: 2px solid var(--color-control); border-block-start-color: var(--color-ink-2); border-radius: 50%; animation: spin var(--dur-spin) var(--ease-linear) infinite; }
 /* code and logs */
 pre.code, .code { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; margin: 0; padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-card); background: var(--color-paper-3); box-shadow: var(--shadow-inset); color: var(--color-ink-2); font-size: var(--text-meta); line-height: 1.6; overflow-y: auto; }
