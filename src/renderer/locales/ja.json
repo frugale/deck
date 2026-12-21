@@ -811,6 +811,8 @@
   "mcp.status.signed-in": "サインイン済み",
   "mcp.title": "MCP サーバー",
   "menu.label": "オプション",
+  "sidebar.sort-chats": "チャットを整理…",
+  "sidebar.archived.empty-text": "メニューからチャットをアーカイブすると、ここに表示されます。",
   "tools.section": "{name} · {count} 件オン",
   "tools.rec.menu": "画面を録画…",
   "tools.snap.menu": "画面をキャプチャ…",

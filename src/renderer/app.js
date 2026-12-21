@@ -9912,47 +9912,46 @@ function hideUndoLater() {
 }
 
 // Newest first. A session that is not the first of its chat names that chat; opening one brings its chat back.
+// v3: the Archived button turns the sidebar list into the archived chats, newest first; a row opens its chat, its action unarchives it.
 async function drawArchived() {
   const all = await deck.getAllSessions();
   const byId = new Map(all.map((s) => [s.id, s]));
   const archived = all.filter((s) => s.archived).sort((a, b) => b.archivedAt.localeCompare(a.archivedAt));
-  $('archived-empty').hidden = archived.length > 0;
-  $('archived-list').replaceChildren(...archived.map((session) => {
-    const item = document.createElement('li');
-    item.className = 'archived__item';
-    const open = document.createElement('button');
-    open.type = 'button';
-    open.className = 'session';
-    open.dataset.tip = session.cwd;
-    const title = document.createElement('span');
-    title.className = 'session__title';
-    title.textContent = session.title;
-    const from = document.createElement('span');
-    from.className = 'session__folder';
+  const list = $('archived-list');
+  const syncEmpty = () => { $('archived-empty').hidden = list.childElementCount > 0; };
+  list.replaceChildren(...archived.map((session) => {
+    const row = node('div', 'navrow');
+    row.role = 'button';
+    row.tabIndex = 0;
     const chat = byId.get(session.chatId);
-    from.textContent = session.chatId !== session.id && chat ? t('organize.archived-from', { title: chat.title }) : folderName(session.cwd);
-    open.append(title, from);
-    open.onclick = () => {
-      $('archived-dialog').close();
-      resumeSession(session);
-    };
-    const restore = document.createElement('button');
-    restore.type = 'button';
-    restore.className = 'btn';
-    restore.textContent = t('organize.unarchive');
-    restore.dataset.tip = t('organize.unarchive-tip');
-    restore.onclick = () => {
+    row.dataset.tip = session.chatId !== session.id && chat ? t('organize.archived-from', { title: chat.title }) : session.cwd;
+    const mark = icon('archive');
+    mark.classList.add('icon--sm');
+    const acts = node('span', 'navrow__acts');
+    acts.append(sideButton('undo', t('organize.unarchive'), () => {
       deck.setArchived([session.id], false);
-      item.remove();
-      $('archived-empty').hidden = $('archived-list').childElementCount > 0;
+      row.remove();
+      syncEmpty();
+      showUndo(t('organize.unarchive-tip'), () => deck.setArchived([session.id], true).then(drawArchived));
+    }));
+    row.append(mark, node('span', 'navrow__t', session.title), acts, node('span', 'navrow__meta', ageText(Date.parse(session.archivedAt))));
+    row.onclick = () => resumeSession(session);
+    row.onkeydown = (event) => {
+      if (event.target === row && (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault();
+        resumeSession(session);
+      }
     };
-    item.append(open, restore);
-    return item;
+    return row;
   }));
+  syncEmpty();
 }
 $('archived').onclick = async () => {
-  await drawArchived();
-  $('archived-dialog').showModal();
+  const on = $('archived').ariaPressed !== 'true';
+  $('archived').ariaPressed = String(on);
+  if (on) await drawArchived();
+  $('groups').hidden = $('space-filter').hidden = on;
+  $('archived-view').hidden = !on;
 };
 
 const menu = $('menu');
@@ -16875,11 +16874,17 @@ async function linkTo(target) {
   deck.link(activeSession.chatId, target.id);
   showUndo(t('organize.linked', { title: target.title }));
 }
-$('sort').onclick = () => {
-  if (!$('sort-groups').hidden) drawSortGroups();
-  sortDialog.showModal();
-  drawSortEstimate();
-};
+// v3 Organize menu: how the list groups, then the sorting tool.
+$('sort').onclick = () => openAnchoredMenu($('sort'), [
+  { head: t('sort.view.label') },
+  ...['folders', 'topics'].map((view) => ({ label: t(`sort.view.${view}.label`), tip: t(`sort.view.${view}.tip`), checked: sessionView === view, run: () => setSessionView(view) })),
+  { separator: true },
+  { label: t('sidebar.sort-chats'), icon: 'sparkle', run: () => {
+    if (!$('sort-groups').hidden) drawSortGroups();
+    sortDialog.showModal();
+    drawSortEstimate();
+  } },
+]);
 $('sort-notes').value = localStorage.getItem('sortNotes') ?? '';
 $('sort-notes').oninput = (event) => localStorage.setItem('sortNotes', event.target.value);
 $('sort-rename').onchange = drawSortEstimate;

@@ -811,6 +811,8 @@
   "mcp.status.signed-in": "로그인됨",
   "mcp.title": "MCP 서버",
   "menu.label": "옵션",
+  "sidebar.sort-chats": "채팅 정리…",
+  "sidebar.archived.empty-text": "메뉴에서 채팅을 보관하면 여기에 표시됩니다.",
   "tools.section": "{name} · {count}개 켜짐",
   "tools.rec.menu": "화면 녹화…",
   "tools.snap.menu": "화면 캡처…",

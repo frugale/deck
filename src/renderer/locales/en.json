@@ -831,6 +831,8 @@
   "mcp.status.signed-in": "Signed in",
   "mcp.title": "MCP servers",
   "menu.label": "Options",
+  "sidebar.sort-chats": "Sort chats…",
+  "sidebar.archived.empty-text": "Archive a chat from its menu and it shows up here.",
   "tools.section": "{name} · {count} on",
   "tools.rec.menu": "Record the screen…",
   "tools.snap.menu": "Capture the screen…",

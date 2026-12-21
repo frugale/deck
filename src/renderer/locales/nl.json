@@ -831,6 +831,8 @@
   "mcp.status.signed-in": "Ingelogd",
   "mcp.title": "MCP-servers",
   "menu.label": "Opties",
+  "sidebar.sort-chats": "Chats sorteren…",
+  "sidebar.archived.empty-text": "Archiveer een chat via het menu en hij verschijnt hier.",
   "tools.section": "{name} · {count} aan",
   "tools.rec.menu": "Scherm opnemen…",
   "tools.snap.menu": "Scherm vastleggen…",

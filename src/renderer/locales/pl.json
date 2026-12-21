@@ -871,6 +871,8 @@
   "mcp.status.signed-in": "Zalogowano",
   "mcp.title": "Serwery MCP",
   "menu.label": "Opcje",
+  "sidebar.sort-chats": "Uporządkuj czaty…",
+  "sidebar.archived.empty-text": "Zarchiwizuj czat z jego menu, a pojawi się tutaj.",
   "tools.section": "{name} · włączone: {count}",
   "tools.rec.menu": "Nagraj ekran…",
   "tools.snap.menu": "Przechwyć ekran…",

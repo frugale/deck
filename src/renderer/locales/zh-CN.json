@@ -811,6 +811,8 @@
   "mcp.status.signed-in": "已登录",
   "mcp.title": "MCP 服务器",
   "menu.label": "选项",
+  "sidebar.sort-chats": "整理聊天…",
+  "sidebar.archived.empty-text": "从聊天菜单中归档后，它会显示在这里。",
   "tools.section": "{name} · {count} 个已开启",
   "tools.rec.menu": "录制屏幕…",
   "tools.snap.menu": "截取屏幕…",

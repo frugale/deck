@@ -196,12 +196,13 @@
   <div class="side__top">
     <label class="field" data-tip="Find a chat by title, folder or message" data-i18n-tip="sidebar.search.tip" data-kbd="palette"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Search chats" aria-label="Search chats" autocomplete="off" spellcheck="false" data-i18n-placeholder="palette.label" data-i18n-aria-label="palette.label"></label>
     <button id="sort" class="btn btn--icon btn--ghost" type="button" aria-label="Organize" data-tip="Group your chats by folder or topic" data-i18n-aria-label="sidebar.organize.label" data-i18n-tip="sidebar.organize.tip"><svg class="icon" aria-hidden="true"><use href="#i-sort"/></svg></button>
-    <button id="archived" class="btn btn--icon btn--ghost" type="button" aria-label="Archived" data-tip="Archived chats and the chat each came from" data-i18n-aria-label="sidebar.archived.label" data-i18n-tip="sidebar.archived.tip"><svg class="icon" aria-hidden="true"><use href="#i-archive"/></svg></button>
+    <button id="archived" class="btn btn--icon btn--ghost" type="button" aria-pressed="false" aria-label="Archived" data-tip="Archived chats and the chat each came from" data-i18n-aria-label="sidebar.archived.label" data-i18n-tip="sidebar.archived.tip"><svg class="icon" aria-hidden="true"><use href="#i-archive"/></svg></button>
   </div>
   <p id="index-status" class="sidebar__status" role="status" hidden></p>
   <progress id="index-progress" class="index__progress" hidden></progress>
   <select class="select" id="space-filter" aria-label="Filter by workspace" data-i18n-aria-label="sidebar.space-filter.label"><button><selectedcontent></selectedcontent></button></select>
   <div id="groups" class="ws-list"></div>
+  <div id="archived-view" class="ws-list" hidden><div id="archived-list" class="nav"></div><div id="archived-empty" class="state" hidden><span class="state__icon"><svg class="icon" aria-hidden="true"><use href="#i-archive"/></svg></span><p class="state__title" data-i18n="dialog.archived.empty">No archived chats.</p><p class="state__text" data-i18n="sidebar.archived.empty-text">Archive a chat from its menu and it shows up here.</p></div></div>
 </aside>
 <div id="sidebar-resize" class="sidebar__resize" role="separator" aria-orientation="vertical" aria-label="Resize the sidebar" tabindex="0" data-tip="Drag to resize. Double-click to reset" data-i18n-aria-label="sidebar.resize.label" data-i18n-tip="common.resize.tip"></div>
 <main id="stage" class="stage">
@@ -354,11 +355,6 @@
   <p class="row__hint" id="nosuggest-none" data-i18n="projects.nosuggest-none" hidden>Every group is already excluded.</p>
   <div class="mdl__foot"><span class="meta nosuggest__aside" id="nosuggest-aside"></span><button class="btn btn--ghost" type="button" id="nosuggest-cancel" data-i18n="common.cancel">Cancel</button><button class="btn btn--accent" type="button" id="nosuggest-go" disabled></button></div>
   </form>
-</dialog>
-<dialog id="archived-dialog" class="mdl" closedby="any" aria-labelledby="archived-title">
-  <div class="mdl__head"><div><h2 id="archived-title" class="dialog__title" data-i18n="dialog.archived.title">Archived</h2></div><button class="btn btn--icon btn--ghost mdl__close" type="button" aria-label="Close" data-tip="Close" data-i18n-aria-label="common.close" data-i18n-tip="common.close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
-  <p id="archived-empty" class="empty" data-i18n="dialog.archived.empty">No archived chats.</p>
-  <ul id="archived-list" class="archived"></ul>
 </dialog>
 <div id="sidebar-icon-picker" class="menu sidebar-icon-picker" popover="auto" role="dialog" aria-labelledby="sidebar-icon-heading">
   <div class="mdl__head">
@@ -515,11 +511,7 @@
   <form method="dialog">
     <div class="mdl__head sort__head">
       <div><h2 id="sort-title" class="dialog__title" data-i18n="sort.title">Organize chats</h2></div>
-      <div class="seg" role="radiogroup" aria-label="Group by" data-i18n-aria-label="sort.view.label">
-        <label data-tip="Group chats by project folder" data-i18n-tip="sort.view.folders.tip" data-i18n="sort.view.folders.label"><input type="radio" name="session-view" value="folders">Folders</label>
-        <label data-tip="Group chats by subject" data-i18n-tip="sort.view.topics.tip" data-i18n="sort.view.topics.label"><input type="radio" name="session-view" value="topics">Topics</label>
-      </div>
-      <button class="btn btn--icon btn--ghost mdl__close" type="button" aria-label="Close" data-tip="Close" data-i18n-aria-label="common.close" data-i18n-tip="common.close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+            <button class="btn btn--icon btn--ghost mdl__close" type="button" aria-label="Close" data-tip="Close" data-i18n-aria-label="common.close" data-i18n-tip="common.close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <label class="organize__field" data-i18n="sort.scope.label">Sort<select id="sort-scope">
       <option value="new" selected data-i18n="sort.scope.new">Chats without a topic</option>

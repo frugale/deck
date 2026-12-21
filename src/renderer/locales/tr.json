@@ -831,6 +831,8 @@
   "mcp.status.signed-in": "Oturum açık",
   "mcp.title": "MCP sunucuları",
   "menu.label": "Seçenekler",
+  "sidebar.sort-chats": "Sohbetleri düzenle…",
+  "sidebar.archived.empty-text": "Bir sohbeti menüsünden arşivleyin, burada görünür.",
   "tools.section": "{name} · {count} açık",
   "tools.rec.menu": "Ekranı kaydet…",
   "tools.snap.menu": "Ekranı yakala…",

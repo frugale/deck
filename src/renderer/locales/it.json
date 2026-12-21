@@ -832,6 +832,8 @@
   "mcp.status.signed-in": "Accesso effettuato",
   "mcp.title": "Server MCP",
   "menu.label": "Apri opzioni",
+  "sidebar.sort-chats": "Ordina le chat…",
+  "sidebar.archived.empty-text": "Archivia una chat dal suo menu e comparirà qui.",
   "tools.section": "{name} · {count} attivi",
   "tools.rec.menu": "Registra lo schermo…",
   "tools.snap.menu": "Cattura lo schermo…",

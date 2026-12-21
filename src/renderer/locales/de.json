@@ -831,6 +831,8 @@
   "mcp.status.signed-in": "Angemeldet",
   "mcp.title": "MCP-Server",
   "menu.label": "Optionen",
+  "sidebar.sort-chats": "Chats sortieren…",
+  "sidebar.archived.empty-text": "Archiviere einen Chat über sein Menü, dann erscheint er hier.",
   "tools.section": "{name} · {count} an",
   "tools.rec.menu": "Bildschirm aufnehmen…",
   "tools.snap.menu": "Bildschirm erfassen…",

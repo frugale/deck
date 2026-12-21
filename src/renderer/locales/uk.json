@@ -871,6 +871,8 @@
   "mcp.status.signed-in": "Вхід виконано",
   "mcp.title": "Сервери MCP",
   "menu.label": "Параметри",
+  "sidebar.sort-chats": "Упорядкувати чати…",
+  "sidebar.archived.empty-text": "Архівуйте чат через його меню, і він з’явиться тут.",
   "tools.section": "{name} · увімкнено: {count}",
   "tools.rec.menu": "Записати екран…",
   "tools.snap.menu": "Знімок екрана…",
