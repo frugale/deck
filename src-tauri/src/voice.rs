@@ -37,6 +37,7 @@ fn cli(dir: &Path) -> PathBuf { dir.join("bin").join("Release").join("whisper-cl
 fn model_file(dir: &Path, name: &str) -> PathBuf { dir.join(format!("ggml-{name}.bin")) }
 fn model_url(name: &str) -> String { format!("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{name}.bin") }
 fn directory(app: &AppHandle) -> Result<PathBuf> { app.path().data_dir().map(|p| voice_dir(&p)).map_err(|e| e.to_string()) }
+pub(crate) fn model_downloaded(app: &AppHandle, model: &str) -> bool { directory(app).is_ok_and(|dir| model_file(&dir, model).exists()) }
 
 fn status(dir: &Path, model: &str) -> Result<Value> {
     let (size, _) = model_info(model)?;

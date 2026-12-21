@@ -1782,7 +1782,7 @@ fn read_pcm(wav: &Path, from: u64, max: usize) -> Result<Vec<i16>> {
 fn track_ms(wav: &Path) -> u64 { fs::metadata(wav).map_or(0, |m| m.len().saturating_sub(44) / 32) }
 
 // Transcribes a track from where `live` stopped, a span at a time, saving after each. Progress is the audio time done.
-// Without `last` it waits for 30 s of new audio; with it the tail goes too. True when it transcribed anything.
+// Without `last` it does one span, once there are 30 s of new audio; with it the tail goes too. True when it transcribed anything.
 fn catch_up(app: &AppHandle, folder: &Path, track: &str, model: &str, language: &str, live: &mut Live, last: bool, background: bool, progress: &mut dyn FnMut(u64)) -> Result<bool> {
     let mut worked = false;
     loop {
@@ -1798,13 +1798,19 @@ fn catch_up(app: &AppHandle, folder: &Path, track: &str, model: &str, language: 
         save_live(folder, track, live)?;
         progress(live.upto_ms);
         worked = true;
+        if !last { return Ok(true); }
     }
 }
 
-// Transcribes the tracks while recording, and the tails once it stops. Any error only ends it: for_chat picks up from the saved progress.
+// Whether transcribing falls behind the recording: `spent` working on `audio_ms` of audio, summed over `tracks` recorded at once.
+fn falls_behind(spent: Duration, audio_ms: u64, tracks: usize) -> bool { audio_ms > 0 && spent.as_millis() * tracks as u128 > u128::from(audio_ms) }
+
+// Transcribes the tracks while recording, and the tails once it stops. A model too slow to keep up gives way to the small one, if downloaded.
+// A failed span is tried again; the third failure in a row ends it: for_chat picks up from the saved progress.
 fn live_transcribe(shared: &Shared, model: &str, language: &str, tracks: &[&str]) {
     let result = (|| -> Result<()> {
         let mut states: Vec<Live> = tracks.iter().map(|_| Live::default()).collect();
+        let (mut model, mut failures) = (model, 0);
         loop {
             let last = shared.stop.load(Ordering::Relaxed);
             if last {
@@ -1812,10 +1818,27 @@ fn live_transcribe(shared: &Shared, model: &str, language: &str, tracks: &[&str]
                 while !shared.audio_done.load(Ordering::Relaxed) && waited.elapsed() < Duration::from_secs(30) { thread::sleep(Duration::from_millis(50)); }
             }
             let mut worked = false;
+            let mut failed = false;
+            let (started, before) = (Instant::now(), states.iter().map(|l| l.upto_ms).sum::<u64>());
             for (track, live) in tracks.iter().zip(&mut states) {
-                worked |= catch_up(&shared.app, &shared.folder, track, model, language, live, last, true, &mut |_| {})?;
+                match catch_up(&shared.app, &shared.folder, track, model, language, live, last, true, &mut |_| {}) {
+                    Ok(done) => worked |= done,
+                    Err(error) => {
+                        failures += 1;
+                        if failures == 3 { return Err(error); }
+                        crate::debug_log!("recorder", "Live transcription failed, trying again: {error}");
+                        failed = true;
+                    }
+                }
             }
+            if failed { thread::sleep(Duration::from_millis(500)); continue; }
+            failures = 0;
             if last { return Ok(()); }
+            let audio = states.iter().map(|l| l.upto_ms).sum::<u64>() - before;
+            if model != "small" && falls_behind(started.elapsed(), audio, tracks.len()) && crate::voice::model_downloaded(&shared.app, "small") {
+                crate::debug_log!("recorder", "Live transcription falls behind with {model}: small from here on");
+                model = "small";
+            }
             if !worked { thread::sleep(Duration::from_millis(500)); }
         }
     })();
@@ -2628,6 +2651,16 @@ mod tests {
         let cut = next_span(&samples, true).unwrap();
         assert!((25 * 16000..=30 * 16000).contains(&cut));
         assert_eq!(next_span(&samples[..31 * 16000], false), Some(cut));
+    }
+
+    #[test]
+    fn live_model_falls_behind() {
+        let seconds = Duration::from_secs;
+        assert!(!falls_behind(seconds(24), 30_000, 1));
+        assert!(falls_behind(seconds(31), 30_000, 1));
+        assert!(!falls_behind(seconds(12), 60_000, 2));
+        assert!(falls_behind(seconds(48), 60_000, 2));
+        assert!(!falls_behind(seconds(1), 0, 1));
     }
 
     #[test]
