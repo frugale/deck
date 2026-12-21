@@ -2464,10 +2464,9 @@ pub fn changed(app: &AppHandle) {
         loop {
             thread::sleep(Duration::from_millis(100));
             *index.sidebar_update.lock().unwrap() = SidebarUpdate::Sending;
-            let snapshot = sidebar_of(&app);
-            if snapshot["cached"] == true || !snapshot["error"].is_null() {
-                let _ = app.emit("sessions:changed", [snapshot]);
-            }
+            // Only the news: the list itself is megabytes, and as an event it would hold up the terminals' output on the main thread.
+            let ready = { let state = index.state.lock().unwrap(); state["cached"] == true || !state["error"].is_null() };
+            if ready { let _ = app.emit("sessions:changed", [(); 0]); }
             if index.sidebar_update.lock().unwrap().finish() { break; }
         }
     });
@@ -2736,19 +2735,22 @@ pub async fn record_folder_move(index: State<'_, Index>, from: PathBuf, to: Path
 }
 
 #[tauri::command]
-pub fn sessions_get(app: AppHandle, days: u64) -> Value {
+pub async fn sessions_get(app: AppHandle, days: u64) -> std::result::Result<Value, String> {
     let days = if matches!(days, 0 | 7 | 30 | 90) { days } else { 0 };
     app.state::<Index>().sidebar_days.store(days, Ordering::Relaxed);
-    sidebar_of(&app)
+    tauri::async_runtime::spawn_blocking(move || sidebar_of(&app)).await.map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-pub fn sessions_all(index: State<Index>, ids: Option<HashSet<String>>) -> Value {
-    let state = index.state.lock().unwrap();
-    match ids {
-        None => state["sessions"].clone(),
-        Some(ids) => sessions_matching(&state, &ids),
-    }
+pub async fn sessions_all(app: AppHandle, ids: Option<HashSet<String>>) -> std::result::Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let index = app.state::<Index>();
+        let state = index.state.lock().unwrap();
+        match ids {
+            None => state["sessions"].clone(),
+            Some(ids) => sessions_matching(&state, &ids),
+        }
+    }).await.map_err(|error| error.to_string())
 }
 
 fn sessions_matching(index: &Value, ids: &HashSet<String>) -> Value {

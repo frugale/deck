@@ -17438,14 +17438,15 @@ function queueSidebar(index) {
     if (next.update === sidebarUpdates && next.index.days === Number(sidebarDays())) renderSessions(next.index);
   });
 }
-function loadSidebar() {
+const loadSidebar = coalesce(async () => {
   const update = ++sidebarUpdates;
-  deck.getSessions(Number(sidebarDays())).then((index) => {
+  try {
+    const index = await deck.getSessions(Number(sidebarDays()));
     if (update === sidebarUpdates) queueSidebar(index);
-  }).catch((error) => {
+  } catch (error) {
     if (update === sidebarUpdates) drawIndexStatus({ sessions: [], error: String(error) });
-  });
-}
+  }
+});
 deck.onSessionProgress((progress) => {
   if (pendingSidebar?.index.indexing) pendingSidebar.index.progress = progress;
   if (!currentIndex?.indexing) return;
@@ -17454,11 +17455,7 @@ deck.onSessionProgress((progress) => {
   if (projectsVisible()) paintProjectIndexState();
 });
 if (reopensChats()) restoreChats();
-deck.onSessions((index) => {
-  if (index.days !== Number(sidebarDays())) return;
-  sidebarUpdates++;
-  queueSidebar(index);
-}).then(loadSidebar, loadSidebar);
+deck.onSessions(loadSidebar).then(loadSidebar, loadSidebar);
 
 // One shared popover for every tip; a shortcut's action name shows the combo set in Settings.
 const aimTooltip = initTooltips($('tooltip'), (kbd) => (Object.hasOwn(SHORTCUTS, kbd) ? shortcutOf(kbd) : kbd));
