@@ -537,6 +537,17 @@ function syncSummaryNotice() {
   notifications.syncProgress(summaries.progress(), t('notify.summary.title'), t('notify.summary.body', { tokens: TOKENS_PER_TEXT.toLocaleString(currentLanguage()) }));
 }
 
+// Kind 1 too: chats moving to another account or restarting, one notice until the last one is back.
+function chatsProgress(total, title) {
+  let done = 0;
+  const draw = () => notifications.show({ key: 'chats-progress', kind: 'progress', title, progress: { done, total } });
+  if (total) draw();
+  return {
+    step() { done += 1; draw(); },
+    end() { notifications.closeKey('chats-progress'); },
+  };
+}
+
 // Kind 2: where the chime plays. Looking at the chat, or the window coming back to it, closes the notice.
 function noticeChat(chat, status) {
   notify({
@@ -2108,7 +2119,9 @@ async function useAccount(account) {
   }
   const primary = await deck.setPrimary(account.id).catch((error) => ({ error: String(error) }));
   if (primary.error) return report(primary);
-  const results = await Promise.allSettled(moving.map((chat) => switchChat(chat, account, busy.includes(chat), false, true)));
+  const progress = chatsProgress(moving.length, t('notify.chats.switch', { name: account.email || account.id }));
+  const results = await Promise.allSettled(moving.map((chat) => switchChat(chat, account, busy.includes(chat), false, true).finally(progress.step)))
+    .finally(progress.end);
   for (const result of results) {
     if (result.status === 'rejected') deck.debugLog('chat', `Could not switch account: ${result.reason}`);
   }
@@ -17460,13 +17473,18 @@ async function restartChats(button, claude = false) {
     }
     let restarted = 0;
     let failure;
-    for (const chat of restarting) {
-      if (claude && (chats.get(chat.id) !== chat || chat.state !== 'running')) continue;
-      const result = await switchChat(chat, { id: chat.account }, true);
-      if (!claude) continue;
-      if (result.error) failure ??= result.error;
-      else if (Object.hasOwn(result, 'claudeVersion')) restarted += 1;
-      else if (newerClaude(claudeVersion, chat.claudeVersion)) failure ??= t('update.claude.restart-unready');
+    const progress = chatsProgress(restarting.length, t('notify.chats.restart'));
+    try {
+      for (const chat of restarting) {
+        if (claude && (chats.get(chat.id) !== chat || chat.state !== 'running')) { progress.step(); continue; }
+        const result = await switchChat(chat, { id: chat.account }, true).finally(progress.step);
+        if (!claude) continue;
+        if (result.error) failure ??= result.error;
+        else if (Object.hasOwn(result, 'claudeVersion')) restarted += 1;
+        else if (newerClaude(claudeVersion, chat.claudeVersion)) failure ??= t('update.claude.restart-unready');
+      }
+    } finally {
+      progress.end();
     }
     if (claude) {
       claudeUpdateStatus(failure || tp('update.restart.done', restarted));

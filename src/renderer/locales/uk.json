@@ -2567,6 +2567,8 @@
   "notify.fewer": "Показати менше",
   "notify.summary.title": "Скорочення заголовків і збоїв",
   "notify.summary.body": "Близько {tokens} токенів на текст",
+  "notify.chats.switch": "Перенесення чатів до {name}…",
+  "notify.chats.restart": "Перезапуск чатів…",
   "notify.chat.done": "Чат «{name}» завершено",
   "notify.chat.waiting": "Чат «{name}» чекає вашої відповіді",
   "notify.chat.open": "Відкрити чат",

@@ -2435,6 +2435,8 @@
   "notify.fewer": "Daha az göster",
   "notify.summary.title": "Başlıklar ve hatalar özetleniyor",
   "notify.summary.body": "Metin başına yaklaşık {tokens} belirteç",
+  "notify.chats.switch": "Sohbetler {name} hesabına taşınıyor…",
+  "notify.chats.restart": "Sohbetler yeniden başlatılıyor…",
   "notify.chat.done": "“{name}” sohbeti bitti",
   "notify.chat.waiting": "“{name}” sohbeti yanıtınızı bekliyor",
   "notify.chat.open": "Sohbeti aç",

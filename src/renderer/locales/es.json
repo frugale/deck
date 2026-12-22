@@ -2437,6 +2437,8 @@
   "notify.fewer": "Mostrar menos",
   "notify.summary.title": "Resumiendo títulos y fallos",
   "notify.summary.body": "Unos {tokens} tokens por texto",
+  "notify.chats.switch": "Moviendo chats a {name}…",
+  "notify.chats.restart": "Reiniciando chats…",
   "notify.chat.done": "El chat «{name}» terminó",
   "notify.chat.waiting": "El chat «{name}» espera tu respuesta",
   "notify.chat.open": "Abrir chat",

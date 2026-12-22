@@ -2369,6 +2369,8 @@
   "notify.fewer": "表示を減らす",
   "notify.summary.title": "タイトルと失敗を要約中",
   "notify.summary.body": "1 テキストあたり約 {tokens} トークン",
+  "notify.chats.switch": "チャットを{name}に移動中…",
+  "notify.chats.restart": "チャットを再起動中…",
   "notify.chat.done": "チャット「{name}」が完了しました",
   "notify.chat.waiting": "チャット「{name}」が返信を待っています",
   "notify.chat.open": "チャットを開く",

@@ -2369,6 +2369,8 @@
   "notify.fewer": "显示更少",
   "notify.summary.title": "正在总结标题和失败原因",
   "notify.summary.body": "每段文本约 {tokens} 个令牌",
+  "notify.chats.switch": "正在将聊天移到 {name}…",
+  "notify.chats.restart": "正在重启聊天…",
   "notify.chat.done": "聊天“{name}”已结束",
   "notify.chat.waiting": "聊天“{name}”在等你回复",
   "notify.chat.open": "打开聊天",

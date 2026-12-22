@@ -2435,6 +2435,8 @@
   "notify.fewer": "Minder tonen",
   "notify.summary.title": "Titels en fouten samenvatten",
   "notify.summary.body": "Ongeveer {tokens} tokens per tekst",
+  "notify.chats.switch": "Chats verplaatsen naar {name}…",
+  "notify.chats.restart": "Chats opnieuw starten…",
   "notify.chat.done": "Chat “{name}” is klaar",
   "notify.chat.waiting": "Chat “{name}” wacht op je antwoord",
   "notify.chat.open": "Chat openen",

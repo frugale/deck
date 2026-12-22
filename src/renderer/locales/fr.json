@@ -2437,6 +2437,8 @@
   "notify.fewer": "Afficher moins",
   "notify.summary.title": "Résumé en cours des titres et des échecs",
   "notify.summary.body": "Environ {tokens} jetons par texte",
+  "notify.chats.switch": "Déplacement des chats vers {name}…",
+  "notify.chats.restart": "Redémarrage des chats…",
   "notify.chat.done": "Le chat « {name} » est terminé",
   "notify.chat.waiting": "Le chat « {name} » attend votre réponse",
   "notify.chat.open": "Ouvrir le chat",

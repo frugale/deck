@@ -2369,6 +2369,8 @@
   "notify.fewer": "적게 보기",
   "notify.summary.title": "제목과 실패 요약 중",
   "notify.summary.body": "텍스트당 약 {tokens} 토큰",
+  "notify.chats.switch": "채팅을 {name}(으)로 이동하는 중…",
+  "notify.chats.restart": "채팅을 다시 시작하는 중…",
   "notify.chat.done": "채팅 “{name}” 완료",
   "notify.chat.waiting": "채팅 “{name}”이(가) 답변을 기다립니다",
   "notify.chat.open": "채팅 열기",
