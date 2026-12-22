@@ -13,6 +13,8 @@ mod consolidation;
 mod config_archive;
 mod debug;
 mod elevated;
+#[allow(dead_code)]
+mod folder_move;
 mod handoff;
 mod i18n;
 mod index;
