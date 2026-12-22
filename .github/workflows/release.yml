@@ -29,6 +29,9 @@ jobs:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v5
       - run: npm ci
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
       - name: Run renderer checks
         shell: bash
         run: for f in test/*.check.mjs; do node "$f"; done
@@ -41,6 +44,10 @@ jobs:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v5
       - run: npm ci
+      # Keeps compiled dependencies and the installed tauri-cli between runs.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
       - run: cargo install tauri-cli --version 2.12.4 --locked
       - name: Build the NSIS installer
         working-directory: src-tauri
