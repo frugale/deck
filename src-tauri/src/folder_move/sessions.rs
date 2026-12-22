@@ -10,13 +10,15 @@ use std::io::{Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-struct PathRewrite {
+#[derive(Clone)]
+pub(super) struct PathRewrite {
+    pub(super) ignore_case: bool,
     source: String,
     target: String,
     home: String,
 }
 
-fn prefix_end(path: &str, prefix: &str) -> Option<usize> {
+fn prefix_end(path: &str, prefix: &str, ignore_case: bool) -> Option<usize> {
     let mut chars = path.char_indices();
     for expected in prefix.chars() {
         let (_, actual) = chars.next()?;
@@ -26,7 +28,9 @@ fn prefix_end(path: &str, prefix: &str) -> Option<usize> {
             {
                 return None;
             }
-        } else if expected != actual {
+        } else if expected != actual
+            && (!ignore_case || expected.to_lowercase().ne(actual.to_lowercase()))
+        {
             return None;
         }
     }
@@ -42,6 +46,15 @@ fn separator(c: char) -> bool {
 }
 
 impl PathRewrite {
+    pub(super) fn new(source: &Path, target: &Path, home: &Path) -> Self {
+        Self {
+            source: spelling(source),
+            target: spelling(target),
+            home: spelling(home),
+            ignore_case: false,
+        }
+    }
+
     fn raw(&self, value: &str) -> String {
         let (extended, mut path) =
             if cfg!(windows) && (value.starts_with("\\\\?\\") || value.starts_with("//?/")) {
@@ -68,11 +81,11 @@ impl PathRewrite {
             expanded = format!("{}{}", self.home, &path[prefix.len()..]);
             path = &expanded;
         }
-        let Some(end) = prefix_end(path, &self.source) else {
+        let Some(end) = prefix_end(path, &self.source, self.ignore_case) else {
             return value.to_owned();
         };
         let slash = original.chars().find(|c| separator(*c)).unwrap_or('/');
-        let target = match home_macro.zip(prefix_end(&self.target, &self.home)) {
+        let target = match home_macro.zip(prefix_end(&self.target, &self.home, false)) {
             Some((prefix, boundary)) => format!("{prefix}{}", &self.target[boundary..]),
             None => self.target.clone(),
         };
@@ -91,7 +104,7 @@ impl PathRewrite {
         }
     }
 
-    fn rewrite(&self, value: &str) -> String {
+    pub(super) fn rewrite(&self, value: &str) -> String {
         if value
             .get(..8)
             .is_some_and(|p| p.eq_ignore_ascii_case("file:///"))
@@ -153,7 +166,7 @@ fn unquote(value: &str) -> String {
     String::from_utf8_lossy(&output).into_owned()
 }
 
-fn quote(value: &str, colon: bool) -> String {
+pub(super) fn quote(value: &str, colon: bool) -> String {
     let mut result = String::new();
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() || b"-._~/".contains(&byte) || colon && byte == b':' {
@@ -172,15 +185,11 @@ pub(crate) fn rewrite_cwds(
     target: &Path,
     home: &Path,
 ) -> (Vec<u8>, usize) {
-    let rewrite = PathRewrite {
-        source: source.to_string_lossy().into_owned(),
-        target: target.to_string_lossy().into_owned(),
-        home: home.to_string_lossy().into_owned(),
-    };
+    let rewrite = PathRewrite::new(source, target, home);
     translate_jsonl(raw, &rewrite, |_| {})
 }
 
-fn ascii_json(value: &str) -> String {
+pub(super) fn ascii_json(value: &str) -> String {
     let json = serde_json::to_string(value).unwrap();
     let mut result = String::with_capacity(json.len());
     for c in json.chars() {
@@ -213,7 +222,7 @@ fn json_strings(line: &[u8]) -> impl Iterator<Item = std::ops::Range<usize>> + '
     })
 }
 
-fn translate_jsonl(
+pub(super) fn translate_jsonl(
     raw: &[u8],
     rewrite: &PathRewrite,
     mut observe: impl FnMut(&str),
@@ -361,7 +370,7 @@ pub(crate) fn claude_session(path: &Path, home: &Path) -> Result<bool> {
         && claude_entry(path, home)?)
 }
 
-fn sorted_children(path: &Path) -> Result<Vec<PathBuf>> {
+pub(super) fn sorted_children(path: &Path) -> Result<Vec<PathBuf>> {
     let mut children = fs::read_dir(path)?
         .map(|r| r.map(|e| e.path()))
         .collect::<std::io::Result<Vec<_>>>()?;
@@ -369,7 +378,7 @@ fn sorted_children(path: &Path) -> Result<Vec<PathBuf>> {
     Ok(children)
 }
 
-fn descendants(path: &Path) -> Result<Vec<(PathBuf, Metadata)>> {
+pub(super) fn descendants(path: &Path) -> Result<Vec<(PathBuf, Metadata)>> {
     let mut result = Vec::new();
     for child in sorted_children(path)? {
         let info = fs::symlink_metadata(&child)?;
@@ -489,11 +498,7 @@ pub(crate) fn plan_sessions(
     locations: &Locations,
 ) -> Result<SessionPlan> {
     let home = &locations.home;
-    let rewrite = PathRewrite {
-        source: spelling(source),
-        target: spelling(target),
-        home: spelling(home),
-    };
+    let rewrite = PathRewrite::new(source, target, home);
     let mut plan = SessionPlan::default();
     let mut configs = vec![home.join(".claude")];
     if home.is_dir() {

@@ -1,0 +1,522 @@
+use super::config::{json_input, repr, SavedPaths};
+use super::filesystem::{signature, Signature};
+use super::sessions::{descendants, sorted_children, translate_jsonl, PathRewrite, SessionPlan};
+use super::sql::{Kind, SqlEdit};
+use super::{config, git, lexists, missing, plain, restart, xml, Locations};
+use crate::compat::under;
+use anyhow::{ensure, Result};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+pub(crate) enum Content {
+    Text {
+        expected: Option<Signature>,
+        bytes: Vec<u8>,
+        safe: Option<String>,
+    },
+    Sql(SqlEdit),
+}
+
+pub(crate) struct Edit {
+    pub path: PathBuf,
+    pub owner: String,
+    pub content: Content,
+    pub count: usize,
+    pub generic: bool,
+}
+
+pub(crate) struct AppPlan {
+    pub source: PathBuf,
+    pub target: PathBuf,
+    pub(super) saved: SavedPaths,
+    rewrite: PathRewrite,
+    pub edits: Vec<Edit>,
+    pub owners: BTreeSet<String>,
+    pub skipped: Vec<String>,
+    pub manual: Vec<Value>,
+    pub updates: Vec<Value>,
+    pub(super) locked: usize,
+}
+
+pub(crate) fn move_item(
+    items: &mut Vec<Value>,
+    app: &str,
+    item: impl ToString,
+    status: &str,
+    extra: Value,
+) {
+    let mut entry = json!({"app": app, "item": item.to_string(), "status": status});
+    if let Value::Object(extra) = extra {
+        entry.as_object_mut().unwrap().extend(extra);
+    }
+    items.push(entry);
+}
+
+pub(crate) fn category(app: &str) -> &'static str {
+    match app {
+        "Claude transcripts" => "claude_transcripts",
+        "Claude config" => "claude_config",
+        "Frugale Deck" | "Deck settings" => "deck",
+        "JetBrains" => "jetbrains",
+        "Antigravity" | "Code" | "Cursor" => "vscode",
+        "Codex" => "codex",
+        "Git" => "git",
+        _ => "other",
+    }
+}
+
+pub(super) fn children(path: &Path) -> Result<Vec<PathBuf>> {
+    match sorted_children(path) {
+        Err(error) if error.downcast_ref::<std::io::Error>().is_some_and(missing) => Ok(Vec::new()),
+        other => other,
+    }
+}
+
+impl AppPlan {
+    pub(crate) fn plan(
+        source: &Path,
+        target: &Path,
+        locations: &Locations,
+        processes: &BTreeMap<u32, String>,
+    ) -> Result<Self> {
+        let mut plan = Self::new(source, target, &locations.home);
+        plan.inspect(locations, processes)?;
+        Ok(plan)
+    }
+
+    pub(crate) fn new(source: &Path, target: &Path, home: &Path) -> Self {
+        Self {
+            source: source.to_owned(),
+            target: target.to_owned(),
+            saved: SavedPaths::new(source, target, false),
+            rewrite: PathRewrite::new(source, target, home),
+            edits: Vec::new(),
+            owners: BTreeSet::new(),
+            skipped: Vec::new(),
+            manual: Vec::new(),
+            updates: Vec::new(),
+            locked: 0,
+        }
+    }
+
+    pub(crate) fn inspect(
+        &mut self,
+        locations: &Locations,
+        processes: &BTreeMap<u32, String>,
+    ) -> Result<()> {
+        let home = &locations.home;
+        let [roaming, local] = locations.app_config_roots()?;
+        let mut claude = vec![
+            home.join(".claude.json"),
+            under(home, ".claude/.claude.json"),
+        ];
+        claude.extend(
+            children(home)?
+                .into_iter()
+                .filter(|path| filename(path).to_lowercase().starts_with(".claude-"))
+                .map(|path| path.join(".claude.json")),
+        );
+        for path in claude {
+            if plain(&path, home, false)? {
+                self.json(&path, "Claude config", &["projects"])?;
+            }
+        }
+        let deck = locations.deck();
+        let db = deck.join("deck.db");
+        if plain(&db, home, false)? {
+            self.sqlite(&db, "Frugale Deck", Kind::Deck, None, false)?;
+        }
+        let settings = deck.join("settings.json");
+        if plain(&settings, home, false)? {
+            self.json(
+                &settings,
+                "Deck settings",
+                &["mcpOn", "mcpOff", "autoPicks"],
+            )?;
+        }
+        let mut xml_files = Vec::new();
+        let jetbrains = roaming.join("JetBrains");
+        if plain(&jetbrains, &roaming, true)? {
+            for product in children(&jetbrains)? {
+                for name in [
+                    "recentProjects.xml",
+                    "trusted-paths.xml",
+                    "recentSolutions.xml",
+                ] {
+                    xml_files.push((product.join("options").join(name), roaming.as_path()));
+                }
+            }
+        }
+        let idea = self.source.join(".idea");
+        let source = self.source.clone();
+        if plain(&idea, &source, true)? {
+            xml_files.extend(
+                children(&idea)?
+                    .into_iter()
+                    .filter(|path| suffix(path) == "xml")
+                    .map(|path| (path, source.as_path())),
+            );
+        }
+        xml_files.sort();
+        for (path, base) in xml_files {
+            if plain(&path, base, false)? {
+                self.text(&path, "JetBrains", |raw, rewrite| {
+                    xml::rewrite_jetbrains(raw, |s| rewrite.rewrite(s))
+                })?;
+            }
+        }
+        for app in ["Antigravity", "Code", "Cursor"] {
+            let user = roaming.join(app).join("User");
+            let storage = user.join("globalStorage");
+            let mut files = vec![storage.join("storage.json")];
+            let workspaces = user.join("workspaceStorage");
+            if plain(&workspaces, &roaming, true)? {
+                files.extend(
+                    children(&workspaces)?
+                        .into_iter()
+                        .map(|path| path.join("workspace.json")),
+                );
+            }
+            for path in files {
+                if plain(&path, &roaming, false)? {
+                    self.json(&path, app, &[])?;
+                }
+            }
+            let db = storage.join("state.vscdb");
+            if plain(&db, &roaming, false)? {
+                self.sqlite(&db, app, Kind::Vscode, None, false)?;
+            }
+        }
+        let codex = home.join(".codex");
+        let global = codex.join(".codex-global-state.json");
+        if plain(&global, home, false)? {
+            self.json(&global, "Codex", &[])?;
+        }
+        if plain(&codex, home, true)? {
+            for path in children(&codex)? {
+                if filename(&path).to_lowercase().starts_with("state_")
+                    && suffix(&path) == "sqlite"
+                    && plain(&path, home, false)?
+                {
+                    self.sqlite(&path, "Codex", Kind::Codex, None, false)?;
+                }
+            }
+        }
+        let sessions = codex.join("sessions");
+        if plain(&sessions, home, true)? {
+            for (path, _) in descendants(&sessions)? {
+                if suffix(&path) == "jsonl" && plain(&path, home, false)? {
+                    self.text(&path, "Codex", |raw, rewrite| {
+                        Ok(translate_jsonl(raw, rewrite, |_| {}))
+                    })?;
+                }
+            }
+        }
+        let gitconfig = home.join(".gitconfig");
+        let add_safe = git::is_repo(&self.source);
+        let existing = plain(&gitconfig, home, false)?;
+        if existing || add_safe && !lexists(&gitconfig) {
+            let (expected, raw) = if existing {
+                (Some(signature(&gitconfig)?), fs::read(&gitconfig)?)
+            } else {
+                (None, Vec::new())
+            };
+            let (bytes, count, safe) = git::move_config(
+                &gitconfig,
+                &raw,
+                |s| self.rewrite.rewrite(s),
+                &self.target,
+                add_safe,
+            )?;
+            self.save_edit(
+                gitconfig,
+                "Git",
+                Content::Text {
+                    expected,
+                    bytes,
+                    safe,
+                },
+                count,
+                false,
+            );
+        }
+        let modrinth = under(&roaming, "ModrinthApp/app.db");
+        if plain(&modrinth, &roaming, false)? {
+            self.sqlite(&modrinth, "ModrinthApp", Kind::Modrinth, None, false)?;
+        }
+        let studio = under(&local, "Microsoft/VisualStudio");
+        if plain(&studio, &local, true)? {
+            for version in children(&studio)? {
+                let path = version.join("ApplicationPrivateSettings.xml");
+                if filename(&version).starts_with("16.0_") && plain(&path, &local, false)? {
+                    self.text(&path, "VS 2019", |raw, rewrite| {
+                        xml::rewrite_vs(raw, |s| rewrite.rewrite(s))
+                    })?;
+                }
+            }
+        }
+        self.inspect_manual(&roaming, &local)?;
+        self.generic(&roaming, &local, home, processes)?;
+        Ok(())
+    }
+
+    pub(crate) fn update(
+        &mut self,
+        owner: &str,
+        how: &str,
+        path: &Path,
+        needs_click: bool,
+        note: &str,
+    ) {
+        let index = self.updates.iter().position(|entry| entry["app"] == owner && entry["how"] == how)
+            .unwrap_or_else(|| {
+                self.updates.push(json!({"app": owner, "how": how, "files": [], "needs_click": needs_click, "note": note}));
+                self.updates.len() - 1
+            });
+        let files = self.updates[index]["files"].as_array_mut().unwrap();
+        let path = json!(path);
+        if !files.contains(&path) {
+            files.push(path);
+        }
+    }
+
+    pub(crate) fn manual_update(&mut self, owner: &str, path: &Path, note: &str, steps: &str) {
+        self.update(owner, "manual", path, true, note);
+        self.manual_entry(owner, note, steps);
+    }
+
+    pub(super) fn manual_entry(&mut self, owner: &str, note: &str, steps: &str) {
+        if !self.manual.iter().any(|item| item["app"] == owner) {
+            self.manual
+                .push(json!({"app": owner, "why": note, "steps": steps}));
+        }
+    }
+
+    pub(super) fn save_edit(
+        &mut self,
+        path: PathBuf,
+        owner: &str,
+        content: Content,
+        count: usize,
+        generic: bool,
+    ) {
+        if count == 0 {
+            return;
+        }
+        let sql = matches!(content, Content::Sql(_));
+        if sql || restart::known_owner(owner) {
+            self.owners.insert(owner.to_owned());
+        }
+        self.update(
+            owner,
+            if sql { "sqlite" } else { "rewrite" },
+            &path,
+            false,
+            "",
+        );
+        self.edits.push(Edit {
+            path,
+            owner: owner.to_owned(),
+            content,
+            count,
+            generic,
+        });
+    }
+
+    fn text(
+        &mut self,
+        path: &Path,
+        owner: &str,
+        transform: impl FnOnce(&[u8], &PathRewrite) -> Result<(Vec<u8>, usize)>,
+    ) -> Result<()> {
+        let expected = Some(signature(path)?);
+        let (bytes, count) = transform(&fs::read(path)?, &self.rewrite)?;
+        self.save_edit(
+            path.to_owned(),
+            owner,
+            Content::Text {
+                expected,
+                bytes,
+                safe: None,
+            },
+            count,
+            false,
+        );
+        Ok(())
+    }
+
+    fn json(&mut self, path: &Path, owner: &str, maps: &[&str]) -> Result<()> {
+        let mut skipped = Vec::new();
+        self.text(path, owner, |raw, rewrite| {
+            let mut data = json_input(raw)?;
+            let count = if maps.is_empty() {
+                config::translate_json(&mut data, &|value| rewrite.rewrite(value))?
+            } else {
+                ensure!(
+                    data.is_object(),
+                    "expected a JSON object: {}",
+                    path.display()
+                );
+                let mut count = 0;
+                for &field in maps {
+                    let Some(entries) = data.get_mut(field).and_then(Value::as_object_mut) else {
+                        continue;
+                    };
+                    let keys: Vec<_> = entries.keys().cloned().collect();
+                    for key in keys {
+                        let (folder, group) = if field == "autoPicks" {
+                            key.split_once('|')
+                                .map_or((key.as_str(), None), |(folder, group)| {
+                                    (folder, Some(group))
+                                })
+                        } else {
+                            (key.as_str(), None)
+                        };
+                        let changed = if field == "autoPicks" && !cfg!(windows) {
+                            // autoPicks keys are case-insensitive even on Unix.
+                            let mut insensitive = rewrite.clone();
+                            insensitive.ignore_case = true;
+                            insensitive.rewrite(folder)
+                        } else {
+                            rewrite.rewrite(folder)
+                        };
+                        if changed == folder {
+                            continue;
+                        }
+                        let changed = if owner == "Deck settings"
+                            && (field == "autoPicks" || cfg!(windows))
+                        {
+                            changed.to_lowercase()
+                        } else {
+                            changed
+                        };
+                        let new_key = group
+                            .map_or_else(|| changed.clone(), |group| format!("{changed}|{group}"));
+                        if new_key == key {
+                            continue;
+                        }
+                        if entries.contains_key(&new_key) && entries[&key] != entries[&new_key] {
+                            skipped.push(format!(
+                                "{}: kept conflicting {field} key {}; destination key exists",
+                                path.display(),
+                                repr(&key)
+                            ));
+                            continue;
+                        }
+                        let value = entries.shift_remove(&key).unwrap();
+                        entries.insert(new_key, value);
+                        count += 1;
+                    }
+                }
+                count
+            };
+            Ok((
+                if count == 0 {
+                    raw.to_vec()
+                } else {
+                    serde_json::to_vec_pretty(&data)?
+                },
+                count,
+            ))
+        })?;
+        self.skipped.extend(skipped);
+        Ok(())
+    }
+
+    pub(super) fn sqlite(
+        &mut self,
+        path: &Path,
+        owner: &str,
+        kind: Kind,
+        deadline: Option<Instant>,
+        running: bool,
+    ) -> Result<()> {
+        let (edit, count, manual) =
+            SqlEdit::plan(path, kind, &self.rewrite, &self.saved, deadline, running)?;
+        if !manual.is_empty() {
+            self.manual_update(
+                owner,
+                path,
+                &format!("paths in {}", manual.join(", ")),
+                "Update the project path in ModrinthApp.",
+            );
+        }
+        if count > 0 && running {
+            self.owners.insert(owner.to_owned());
+            self.update(
+                owner,
+                "sqlite",
+                path,
+                false,
+                "Close the app before moving the project.",
+            );
+        } else {
+            self.save_edit(
+                path.to_owned(),
+                owner,
+                Content::Sql(edit),
+                count,
+                kind == Kind::Generic,
+            );
+        }
+        Ok(())
+    }
+
+    pub(crate) fn report_skips(&mut self) -> &[String] {
+        if self.locked != 0
+            && !self
+                .skipped
+                .iter()
+                .any(|s| s.starts_with("Skipped ") && s.contains("locked or permission"))
+        {
+            self.skipped.push(format!(
+                "Skipped {} locked or permission-denied files while checking saved paths.",
+                self.locked
+            ));
+        }
+        &self.skipped
+    }
+
+    pub(crate) fn finish_updates(&self, items: &mut Vec<Value>) {
+        for entry in &self.updates {
+            let app = entry["app"].as_str().unwrap();
+            match entry["how"].as_str() {
+                Some("manual") => move_item(
+                    items,
+                    app,
+                    entry["files"][0].as_str().unwrap(),
+                    "skipped",
+                    json!({"error": entry["note"], "needs_click": true}),
+                ),
+                Some("re-add") => {
+                    let (status, extra) = restart::readd_github(&self.target);
+                    move_item(items, app, self.target.display(), status, extra);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub(crate) fn include_sessions(&mut self, sessions: &SessionPlan) {
+        for edit in &sessions.edits {
+            self.update("Claude transcripts", "rewrite", &edit.path, false, "");
+        }
+        self.skipped.extend(sessions.skipped.iter().cloned());
+    }
+}
+
+pub(super) fn filename(path: &Path) -> &str {
+    path.file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+}
+
+pub(super) fn suffix(path: &Path) -> String {
+    path.extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}

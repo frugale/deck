@@ -239,6 +239,454 @@ fn existing_target_refusal_is_exact() {
     );
 }
 
+
+#[cfg(windows)]
+#[test]
+fn app_configs_match_python_and_undo() {
+    use super::apps::AppPlan;
+    use super::git::Worktrees;
+    use crate::compat::under;
+    use base64::Engine;
+    use rusqlite::{params, Connection};
+    use std::collections::BTreeMap;
+
+    let mut f = Fixture::new();
+    let source = f.root.join("old & café");
+    let target = f.root.join("new & café");
+    let roaming = f.root.join("roaming");
+    let local = f.root.join("local");
+    f.locations.appdata = Some(roaming.clone());
+    f.locations.local_appdata = Some(local.clone());
+    let home = &f.locations.home;
+    let old = source.to_str().unwrap();
+    let new = target.to_str().unwrap();
+    let pretty = |value: Value| serde_json::to_vec_pretty(&value).unwrap();
+    let mut text = Vec::new();
+    let mut add = |path: PathBuf, before: Vec<u8>, after: Vec<u8>| {
+        f.create(&path, &before);
+        text.push((path, before, after));
+    };
+
+    for config in [
+        home.join(".claude.json"),
+        under(home, ".claude-team/.claude.json"),
+    ] {
+        add(
+            config,
+            pretty(json!({"projects":{(old):{"cwd":old}},"other":old})),
+            pretty(json!({"projects":{(new):{"cwd":old}},"other":old})),
+        );
+    }
+    add(
+        f.locations.deck().join("settings.json"),
+        pretty(
+            json!({"mcpOn":{(old):["a"]},"mcpOff":{(old):["b"]},"autoPicks":{(format!("{}|team", old.to_lowercase())):["c"]},"other":old}),
+        ),
+        pretty(
+            json!({"mcpOn":{(new.to_lowercase()):["a"]},"mcpOff":{(new.to_lowercase()):["b"]},
+            "autoPicks":{(format!("{}|team", new.to_lowercase())):["c"]},"other":old}),
+        ),
+    );
+    let old_xml = old.replace('&', "&amp;");
+    let new_xml = new.replace('&', "&amp;");
+    for path in [
+        under(&roaming, "JetBrains/Idea/options/recentProjects.xml"),
+        under(&roaming, "JetBrains/Idea/options/trusted-paths.xml"),
+        under(&roaming, "JetBrains/Rider/options/recentSolutions.xml"),
+        under(&source, ".idea/project.xml"),
+    ] {
+        add(path,
+            format!(r#"<?xml version="1.0" encoding="utf-8"?><application><!--keep--><?pi keep?><option path="{old_xml}"/><entry><![CDATA[{old}]]></entry></application>"#).into_bytes(),
+            format!("<?xml version='1.0' encoding='utf-8'?>\n<application><!--keep--><?pi keep?><option path=\"{new_xml}\" /><entry>{new_xml}</entry></application>").into_bytes());
+    }
+    for name in ["Antigravity", "Code", "Cursor"] {
+        for path in [
+            "globalStorage/storage.json",
+            "workspaceStorage/123/workspace.json",
+        ] {
+            add(
+                under(&roaming.join(name).join("User"), path),
+                pretty(json!({"folder":old})),
+                pretty(json!({"folder":new})),
+            );
+        }
+    }
+    add(
+        under(home, ".codex/.codex-global-state.json"),
+        pretty(json!({"projects":[old], (old): true})),
+        pretty(json!({"projects":[new], (new): true})),
+    );
+    add(
+        under(home, ".codex/sessions/2026/example.jsonl"),
+        format!("{}\r\n", json!({"cwd":old,"message":old})).into_bytes(),
+        format!(
+            "{{\"cwd\":{},\"message\":{}}}\r\n",
+            super::sessions::ascii_json(new),
+            json!(old)
+        )
+        .into_bytes(),
+    );
+    let encode = |s: &str| {
+        b"\xff\xfe"
+            .iter()
+            .copied()
+            .chain(s.encode_utf16().flat_map(u16::to_le_bytes))
+            .collect()
+    };
+    let studio = |path: &str| {
+        format!(
+        "<?xml version=\"1.0\" encoding=\"utf-16\"?>\n<root><setting name=\"CodeContainers.Offline\"><value>{}</value></setting><other>{old_xml}</other></root>",
+        serde_json::to_string(path).unwrap().replace('&', "&amp;")
+    )
+    };
+    add(
+        under(
+            &local,
+            "Microsoft/VisualStudio/16.0_test/ApplicationPrivateSettings.xml",
+        ),
+        encode(&studio(old)),
+        encode(&studio(new)),
+    );
+    let git_config = |path: &str| {
+        format!(
+            "[safe]\n\tdirectory = {} # keep\n",
+            serde_json::to_string(path).unwrap()
+        )
+    };
+    add(
+        home.join(".gitconfig"),
+        git_config(old).into_bytes(),
+        git_config(new).into_bytes(),
+    );
+    add(
+        under(&roaming, "OtherTool/prefs.ini"),
+        format!("folder=\"{old}\"\n").into_bytes(),
+        format!("folder=\"{new}\"\n").into_bytes(),
+    );
+    add(
+        under(&roaming, "OtherTool/paths.json"),
+        serde_json::to_vec(&json!({"path":old})).unwrap(),
+        serde_json::to_vec(&json!({"path":new})).unwrap(),
+    );
+
+    let mut databases = Vec::new();
+    let mut database = |path: PathBuf, schema: &str, rows: Vec<(&str, &str, bool, bool)>| {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(schema).unwrap();
+        for (insert, value, blob, _) in &rows {
+            if *blob {
+                db.execute(insert, params![value.as_bytes()]).unwrap();
+            } else {
+                db.execute(insert, params![value]).unwrap();
+            }
+        }
+        databases.push(path);
+    };
+    database(
+        f.locations.deck().join("deck.db"),
+        "CREATE TABLE sessions(cwd TEXT, other TEXT);",
+        vec![("INSERT INTO sessions VALUES (?1,?1)", old, false, true)],
+    );
+    for name in ["Antigravity", "Code", "Cursor"] {
+        database(
+            under(&roaming.join(name), "User/globalStorage/state.vscdb"),
+            "CREATE TABLE ItemTable(key TEXT,value BLOB);",
+            vec![("INSERT INTO ItemTable VALUES('folder',?1)", old, true, true)],
+        );
+    }
+    database(
+        under(home, ".codex/state_5.sqlite"),
+        "CREATE TABLE threads(cwd TEXT, other BLOB);",
+        vec![("INSERT INTO threads VALUES (?1,?1)", old, false, true)],
+    );
+    database(
+        under(&roaming, "ModrinthApp/app.db"),
+        "CREATE TABLE instances(path TEXT, details TEXT);",
+        vec![("INSERT INTO instances VALUES (?1,?1)", old, false, true)],
+    );
+    database(
+        under(&roaming, "OtherTool/settings.db"),
+        "CREATE TABLE saved(path TEXT);",
+        vec![("INSERT INTO saved VALUES (?1)", old, false, true)],
+    );
+
+    let registry = under(
+        &local,
+        "Microsoft/VisualStudio/16.0_test/privateregistry.bin",
+    );
+    f.create(&registry, encode(&format!("\0{old}\0")));
+    let github = under(
+        &roaming,
+        "GitHub Desktop/IndexedDB/repositories.leveldb/000001.log",
+    );
+    f.create(&github, format!("\0{old}\0"));
+
+    let oracle_script = r#"
+import base64, importlib.util, json, os, pathlib, sys
+file, source, target = sys.argv[1:]
+spec = importlib.util.spec_from_file_location('projects', file)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+plan = module.Migration(pathlib.Path(source), pathlib.Path(target))
+plan.plan({})
+text, sql = {}, {}
+for file, (sig, content, sqlite) in plan.files.items():
+    if sqlite:
+        detail = []
+        for statement, parameters, rows in content:
+            detail.append([parameters[-1].decode() if isinstance(parameters[-1], bytes) else parameters[-1],
+                           parameters[-2].decode() if isinstance(parameters[-2], bytes) else parameters[-2],
+                           rows, isinstance(parameters[-1], bytes)])
+        sql[str(file)] = detail
+    else:
+        text[str(file)] = base64.b64encode(content).decode()
+print(json.dumps(dict(text=text, sql=sql, updates=list(plan.updates.values()), skipped=plan.skipped,
+                      manual=plan.manual)))
+"#;
+    let plugin = Path::new("C:/Users/Guts/Documents/Playground/frugal/plugin/hooks/projects.py");
+    let oracle = match Command::new("python")
+        .args(["-B", "-c", oracle_script])
+        .arg(plugin)
+        .arg(&source)
+        .arg(&target)
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("APPDATA", &roaming)
+        .env("LOCALAPPDATA", &local)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+    {
+        Ok(result) if plugin.is_file() => {
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            Some(serde_json::from_slice::<Value>(&result.stdout).unwrap())
+        }
+        Ok(_) => None,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => panic!("{error}"),
+    };
+
+    let mut plan = AppPlan::plan(&source, &target, &f.locations, &BTreeMap::new()).unwrap();
+    assert_eq!(plan.edits.len(), text.len() + databases.len());
+    assert!(plan
+        .manual
+        .iter()
+        .any(|entry| entry["why"] == "paths in instances.details"));
+    if let Some(oracle) = &oracle {
+        assert_eq!(json!(plan.manual), oracle["manual"]);
+        assert_eq!(json!(plan.report_skips()), oracle["skipped"]);
+        let indexed = |entries: &[Value]| {
+            entries
+                .iter()
+                .map(|entry| {
+                    let mut entry = entry.clone();
+                    entry["files"]
+                        .as_array_mut()
+                        .unwrap()
+                        .sort_by_key(Value::to_string);
+                    (format!("{}/{}", entry["app"], entry["how"]), entry)
+                })
+                .collect::<BTreeMap<_, _>>()
+        };
+        assert_eq!(
+            indexed(&plan.updates),
+            indexed(oracle["updates"].as_array().unwrap())
+        );
+    }
+
+    let state = read_state(&f.locations).unwrap();
+    let mut backup = Backup::create(&f.locations, &source, &target, &state).unwrap();
+    let worktrees = Worktrees::discover(&source, home, &mut Vec::new()).unwrap();
+    backup
+        .snapshot_apps(&plan, &worktrees, &f.locations)
+        .unwrap();
+    filesystem::rename(&source, &target).unwrap();
+    backup.set_folder_state(FolderState::Done(true)).unwrap();
+    let mut items = Vec::new();
+    backup
+        .apply_apps(&mut plan, &f.locations, &mut items)
+        .unwrap();
+    assert_eq!(items.len(), plan.edits.len());
+    for (path, _, expected) in &text {
+        let actual = fs::read(relocated(path, &source, &target)).unwrap();
+        assert_eq!(&actual, expected, "{}", path.display());
+        if let Some(oracle) = &oracle {
+            let original = oracle["text"][path.to_str().unwrap()].as_str().unwrap();
+            assert_eq!(
+                actual,
+                base64::engine::general_purpose::STANDARD
+                    .decode(original)
+                    .unwrap(),
+                "{}",
+                path.display()
+            );
+        }
+    }
+    let read = |path: &Path| {
+        let table = match path.file_name().unwrap().to_str().unwrap() {
+            "deck.db" => "sessions",
+            "state.vscdb" => "ItemTable",
+            "state_5.sqlite" => "threads",
+            "app.db" => "instances",
+            _ => "saved",
+        };
+        let column = match table {
+            "ItemTable" => "value",
+            "instances" | "saved" => "path",
+            _ => "cwd",
+        };
+        let db = Connection::open(path).unwrap();
+        let (value, storage): (String, String) = db
+            .query_row(
+                &format!("SELECT CAST({column} AS TEXT),typeof({column}) FROM {table}"),
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        if matches!(table, "threads" | "sessions" | "instances") {
+            let other = if table == "instances" {
+                "details"
+            } else {
+                "other"
+            };
+            let remaining: String = db
+                .query_row(&format!("SELECT {other} FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(remaining, old);
+        }
+        (value, storage == "blob")
+    };
+    for path in &databases {
+        let (actual, blob) = read(path);
+        assert_eq!(actual, new);
+        if let Some(oracle) = &oracle {
+            let detail = &oracle["sql"][path.to_str().unwrap()][0];
+            assert_eq!(detail, &json!([old, actual, 1, blob]));
+        }
+    }
+    let stamp = backup.path.file_name().unwrap().to_str().unwrap();
+    // Use the normal undo path with a deterministic process list.
+    undo(&f.locations, stamp, &f.root, &mut ConfigUndo).unwrap();
+    assert!(source.is_dir());
+    assert!(!target.exists());
+    for (path, original, _) in &text {
+        assert_eq!(&fs::read(path).unwrap(), original, "{}", path.display());
+    }
+    for path in &databases {
+        assert_eq!(read(path).0, old);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn app_git_repairs_external_worktree_and_undoes_new_safe_directory() {
+    use super::apps::AppPlan;
+    use super::git::Worktrees;
+    let f = Fixture::new();
+    let source = f.root.join("old");
+    let target = f.root.join("new");
+    let linked = f.root.join("linked");
+    fs::create_dir(&source).unwrap();
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(&source)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", f.root.join("empty-gitconfig"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    git(&["init", "-q"]);
+    git(&[
+        "-c",
+        "user.email=test@example.com",
+        "-c",
+        "user.name=Test",
+        "commit",
+        "-qm",
+        "initial",
+        "--allow-empty",
+    ]);
+    git(&["worktree", "add", "-qb", "linked", linked.to_str().unwrap()]);
+    let home = &f.locations.home;
+    let mut blockers = Vec::new();
+    let worktrees = Worktrees::discover(&source, home, &mut blockers).unwrap();
+    assert!(blockers.is_empty());
+    assert_eq!(worktrees.paths, vec![linked.clone()]);
+    let mut plan = AppPlan::plan(&source, &target, &f.locations, &Default::default()).unwrap();
+    let mut backup = Backup::create(
+        &f.locations,
+        &source,
+        &target,
+        &read_state(&f.locations).unwrap(),
+    )
+    .unwrap();
+    let refs = backup
+        .snapshot_apps(&plan, &worktrees, &f.locations)
+        .unwrap();
+    assert_eq!(refs.len(), 2);
+    let original = fs::read_to_string(linked.join(".git")).unwrap();
+    filesystem::rename(&source, &target).unwrap();
+    backup.set_folder_state(FolderState::Done(true)).unwrap();
+    let mut items = Vec::new();
+    backup
+        .apply_apps(&mut plan, &f.locations, &mut items)
+        .unwrap();
+    let fixed = backup
+        .repair_apps_worktrees(&worktrees, &refs, &mut items)
+        .unwrap();
+    assert_eq!(fixed, vec![linked.clone()]);
+    assert!(fs::read_to_string(linked.join(".git"))
+        .unwrap()
+        .contains(&target.to_string_lossy().replace('\\', "/")));
+    let safe = fs::read_to_string(home.join(".gitconfig")).unwrap();
+    assert!(safe.contains(&target.to_string_lossy().replace('\\', "/")));
+    let stamp = backup.path.file_name().unwrap().to_str().unwrap();
+    let report = undo(
+        &f.locations,
+        stamp,
+        &f.root,
+        &mut super::restart::NativeUndoHooks { home },
+    )
+    .unwrap();
+    assert_eq!(report.repaired_worktrees, vec![linked.clone()]);
+    assert_eq!(fs::read_to_string(linked.join(".git")).unwrap(), original);
+    assert!(!home.join(".gitconfig").exists());
+}
+
+#[cfg(windows)]
+struct ConfigUndo;
+
+#[cfg(windows)]
+impl UndoHooks for ConfigUndo {
+    fn check_apps(&mut self, _: &[String]) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+    fn discover_worktrees(&mut self, _: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
+        unreachable!()
+    }
+    fn repair_worktrees(&mut self, repo: &Path, worktrees: &[PathBuf]) -> Result<()> {
+        super::git::repair_worktrees(repo, worktrees)
+    }
+}
+
+#[test]
+fn app_restart_metadata_and_rewritten_arguments() {
+    super::restart::test_rewrite();
+}
+
 struct Hooks;
 
 impl UndoHooks for Hooks {

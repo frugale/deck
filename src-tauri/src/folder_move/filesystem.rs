@@ -36,6 +36,10 @@ pub(crate) struct Signature {
 }
 
 impl Signature {
+    pub(super) fn is_regular_file(&self) -> bool {
+        self.kind == Kind::File
+    }
+
     pub fn same_content_metadata(&self, other: &Self) -> bool {
         (self.kind, self.mode, self.size, self.modified)
             == (other.kind, other.mode, other.size, other.modified)

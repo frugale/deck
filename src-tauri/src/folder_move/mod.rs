@@ -1,9 +1,16 @@
 //! Native project-folder move primitives shared by validation, planning and undo.
 
+pub(crate) mod apps;
 pub(crate) mod backup;
+mod config;
 pub(crate) mod filesystem;
+pub(crate) mod git;
 pub(crate) mod registry;
+pub(crate) mod restart;
+mod scan;
 pub(crate) mod sessions;
+mod sql;
+mod xml;
 
 #[cfg(test)]
 mod tests;

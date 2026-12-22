@@ -1,3 +1,5 @@
+use super::apps::{move_item, AppPlan, Content};
+use super::git::Worktrees;
 use super::filesystem::{
     atomic_write, check_windows_locks, cleanup_source, copy_file, link_targets, linked,
     move_folder, recreated_links, rename, retarget_link, set_stat, signature, tree, RecreatedLink,
@@ -13,7 +15,7 @@ use super::{
 use anyhow::{anyhow, bail, ensure, Result};
 use rusqlite::{backup::Backup as SqlBackup, Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -164,12 +166,12 @@ impl Backup {
     }
 
     pub(crate) fn snapshot_sessions(&mut self, plan: &SessionPlan) -> Result<()> {
-        for (item, edit) in plan.edits.iter().enumerate() {
-            self.snapshot(&edit.path, Some(&edit.expected), item)?;
+        for edit in &plan.edits {
+            self.snapshot(&edit.path, Some(&edit.expected), self.next_snapshot())?;
         }
         for path in &plan.snapshots {
             if !self.manifest.files.contains_key(path) {
-                self.snapshot(path, None, self.manifest.files.len() + plan.edits.len())?;
+                self.snapshot(path, None, self.next_snapshot())?;
             }
         }
         self.write_manifest()
@@ -270,6 +272,250 @@ impl Backup {
         Ok(())
     }
 
+    pub(crate) fn snapshot_apps(
+        &mut self,
+        plan: &AppPlan,
+        worktrees: &Worktrees,
+        locations: &Locations,
+    ) -> Result<BTreeMap<PathBuf, Signature>> {
+        self.manifest.owners.extend(plan.owners.iter().cloned());
+        self.manifest.owners.sort();
+        self.manifest.owners.dedup();
+        self.manifest.worktrees = Some(
+            std::iter::once(worktrees.repo.clone())
+                .chain(worktrees.paths.iter().cloned())
+                .collect(),
+        );
+        for edit in &plan.edits {
+            let file = &edit.path;
+            ensure!(
+                !self.manifest.files.contains_key(file),
+                "duplicate snapshot: {}",
+                file.display()
+            );
+            let item = self.next_snapshot();
+            match &edit.content {
+                Content::Text {
+                    expected,
+                    bytes,
+                    safe,
+                } => {
+                    if let Some(expected) = expected {
+                        self.snapshot(file, Some(expected), item)?;
+                    } else {
+                        ensure!(
+                            !lexists(file),
+                            "file changed while planning: {}",
+                            file.display()
+                        );
+                        self.manifest.files.insert(
+                            file.clone(),
+                            SavedFile {
+                                backup: None,
+                                sqlite: false,
+                                inode: None,
+                                generic: edit.generic,
+                                safe: None,
+                                written: None,
+                            },
+                        );
+                    }
+                    let entry = self.manifest.files.get_mut(file).unwrap();
+                    entry.generic = edit.generic;
+                    if let Some(value) = safe {
+                        entry.safe = Some(value.clone());
+                        entry.written = Some(format!("{:x}", Sha256::digest(bytes)));
+                    }
+                }
+                Content::Sql(sql) => {
+                    ensure!(
+                        db_signature(file)? == sql.expected,
+                        "file changed while planning: {}",
+                        file.display()
+                    );
+                    let name = format!("file-{item}");
+                    backup_file(file, &self.path.join(&name), true)?;
+                    ensure!(
+                        db_signature(file)? == sql.expected,
+                        "file changed while backing up: {}",
+                        file.display()
+                    );
+                    self.manifest.files.insert(
+                        file.clone(),
+                        SavedFile {
+                            backup: Some(name),
+                            sqlite: true,
+                            inode: None,
+                            generic: edit.generic,
+                            safe: None,
+                            written: None,
+                        },
+                    );
+                }
+            }
+        }
+        let mut refs = BTreeMap::new();
+        for path in worktrees.refs(&locations.home)? {
+            let expected = signature(&path)?;
+            if !self.manifest.files.contains_key(&path) {
+                self.snapshot(&path, Some(&expected), self.next_snapshot())?;
+            }
+            refs.insert(path, expected);
+        }
+        self.write_manifest()?;
+        Ok(refs)
+    }
+
+    pub(crate) fn apply_apps(
+        &mut self,
+        plan: &mut AppPlan,
+        locations: &Locations,
+        items: &mut Vec<Value>,
+    ) -> Result<()> {
+        let mut groups = BTreeMap::new();
+        for i in 0..plan.edits.len() {
+            let edit = &plan.edits[i];
+            let file = &edit.path;
+            let actual = relocated(file, &plan.source, &plan.target);
+            let base = restore_base(&actual, &plan.target, locations, edit.generic)?;
+            ensure!(
+                self.manifest.files.contains_key(file),
+                "missing snapshot: {}",
+                file.display()
+            );
+            match &edit.content {
+                Content::Text {
+                    expected, bytes, ..
+                } => {
+                    if let Some(expected) = expected {
+                        ensure!(
+                            plain(&actual, &base, false)?,
+                            "cannot restore missing or linked file: {}",
+                            actual.display()
+                        );
+                        let live = signature(&actual)?;
+                        let stable = if actual != *file {
+                            live.same_content_metadata(expected)
+                        } else if groups.contains_key(&expected.inode) {
+                            live.same_content_metadata(expected) && live.inode == expected.inode
+                        } else {
+                            live == *expected
+                        };
+                        ensure!(
+                            stable,
+                            "file changed before rewriting: {}",
+                            actual.display()
+                        );
+                    } else {
+                        ensure!(
+                            plain(&base, &base, true)? && !lexists(&actual),
+                            "file changed before rewriting: {}",
+                            actual.display()
+                        );
+                    }
+                    self.app_step(&edit.owner, file, &actual)?;
+                    replace_file(
+                        &actual,
+                        bytes,
+                        None,
+                        &mut groups,
+                        expected.as_ref().map(|sig| sig.inode),
+                    )?;
+                }
+                Content::Sql(sql) => {
+                    ensure!(
+                        plain(&actual, &base, false)?,
+                        "cannot restore missing or linked file: {}",
+                        actual.display()
+                    );
+                    if !sql.write(&actual, || self.app_step(&edit.owner, file, &actual))? {
+                        let note = "the app has the database open";
+                        let owner = edit.owner.clone();
+                        plan.manual_update(
+                            &owner,
+                            &actual,
+                            note,
+                            "Close the app and update the saved path.",
+                        );
+                        move_item(
+                            items,
+                            &owner,
+                            actual.display(),
+                            "skipped",
+                            json!({"error": note, "needs_click": true}),
+                        );
+                        continue;
+                    }
+                }
+            }
+            move_item(items, &edit.owner, actual.display(), "updated", Value::Null);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn repair_apps_worktrees(
+        &mut self,
+        worktrees: &Worktrees,
+        refs: &BTreeMap<PathBuf, Signature>,
+        items: &mut Vec<Value>,
+    ) -> Result<Vec<PathBuf>> {
+        let (source, target) = (&self.manifest.from, &self.manifest.to);
+        let moved = worktrees.relocated(source, target);
+        let mut actual_refs = Vec::new();
+        for (file, expected) in refs {
+            ensure!(
+                self.manifest.files.contains_key(file),
+                "missing snapshot: {}",
+                file.display()
+            );
+            let actual = relocated(file, source, target);
+            let parent = actual.parent().unwrap();
+            ensure!(
+                plain(&actual, parent, false)?,
+                "cannot restore missing or linked file: {}",
+                actual.display()
+            );
+            let live = signature(&actual)?;
+            ensure!(
+                if actual == *file {
+                    live == *expected
+                } else {
+                    live.same_content_metadata(expected)
+                },
+                "file changed before rewriting: {}",
+                actual.display()
+            );
+            self.manifest.journal.push(JournalEntry {
+                app: "Git".into(),
+                item: actual.clone(),
+            });
+            actual_refs.push(actual);
+        }
+        self.write_manifest()?;
+        moved.repair()?;
+        for file in actual_refs {
+            move_item(items, "Git", file.display(), "updated", Value::Null);
+        }
+        Ok(moved.paths)
+    }
+
+    fn app_step(&mut self, owner: &str, file: &Path, actual: &Path) -> Result<()> {
+        self.manifest.applied.push(file.to_owned());
+        self.manifest.journal.push(JournalEntry {
+            app: owner.to_owned(),
+            item: actual.to_owned(),
+        });
+        self.write_manifest()
+    }
+
+    fn next_snapshot(&self) -> usize {
+        let mut item = 0;
+        while lexists(&self.path.join(format!("file-{item}"))) {
+            item += 1;
+        }
+        item
+    }
+
     fn session_step(&mut self, path: &Path) -> Result<()> {
         self.manifest.journal.push(JournalEntry {
             app: "Claude transcripts".into(),
@@ -279,13 +525,13 @@ impl Backup {
     }
 }
 
-fn sidecar(path: &Path, suffix: &str) -> PathBuf {
+pub(super) fn sidecar(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(suffix);
     PathBuf::from(name)
 }
 
-fn db_signature(path: &Path) -> Result<[Option<Signature>; 2]> {
+pub(super) fn db_signature(path: &Path) -> Result<[Option<Signature>; 2]> {
     fn inspect(path: &Path) -> Result<Option<Signature>> {
         match fs::symlink_metadata(path) {
             Ok(info) => {
@@ -320,12 +566,11 @@ fn copy_database(source: &Connection, target: &mut Connection) -> Result<()> {
     }
 }
 
-fn backup_file(path: &Path, target: &Path, sqlite: bool) -> Result<()> {
-    if !sqlite {
-        copy_file(path, target)?;
-        return Ok(());
-    }
-    let expected = db_signature(path)?;
+pub(super) fn with_database_snapshot<T>(
+    path: &Path,
+    expected: &[Option<Signature>; 2],
+    use_snapshot: impl FnOnce(Connection) -> Result<T>,
+) -> Result<T> {
     let temp = Scratch::new(&std::env::temp_dir(), "frugale-db-")?;
     let copy = temp.0.join(path.file_name().unwrap());
     copy_file(path, &copy)?;
@@ -333,15 +578,22 @@ fn backup_file(path: &Path, target: &Path, sqlite: bool) -> Result<()> {
         copy_file(&sidecar(path, "-wal"), &sidecar(&copy, "-wal"))?;
     }
     ensure!(
-        db_signature(path)? == expected,
+        db_signature(path)? == *expected,
         "database changed while reading: {}",
         path.display()
     );
-    {
-        let source = Connection::open(copy)?;
-        let mut destination = Connection::open(target)?;
-        copy_database(&source, &mut destination)?;
+    use_snapshot(Connection::open(copy)?)
+}
+
+fn backup_file(path: &Path, target: &Path, sqlite: bool) -> Result<()> {
+    if !sqlite {
+        copy_file(path, target)?;
+        return Ok(());
     }
+    with_database_snapshot(path, &db_signature(path)?, |source| {
+        let mut destination = Connection::open(target)?;
+        copy_database(&source, &mut destination)
+    })?;
     set_stat(path, target)?;
     Ok(())
 }
@@ -445,7 +697,7 @@ fn restore_saved(
     Ok(())
 }
 
-fn generic_root(name: &str, home: bool) -> bool {
+pub(super) fn generic_root(name: &str, home: bool) -> bool {
     let lower = name.to_lowercase();
     !matches!(
         lower.as_str(),
@@ -464,64 +716,6 @@ fn generic_root(name: &str, home: bool) -> bool {
             && ![".claude", ".frugal", ".codex", ".git"]
                 .iter()
                 .any(|s| lower.starts_with(s)))
-}
-
-fn generic_format(relative: &Path, raw: &[u8]) -> bool {
-    let name = relative
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_lowercase();
-    let suffix = relative
-        .extension()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_lowercase();
-    if matches!(name.as_str(), "history" | "places.sqlite")
-        || matches!(suffix.as_str(), "ldb" | "sst" | "dmp" | "mdmp" | "log")
-        || ["-wal", "-shm", "-journal"]
-            .iter()
-            .any(|s| name.ends_with(s))
-        || relative.components().any(|part| {
-            matches!(
-                part.as_os_str().to_string_lossy().to_lowercase().as_str(),
-                "leveldb"
-                    | "indexeddb"
-                    | "cache"
-                    | "caches"
-                    | "code cache"
-                    | "gpucache"
-                    | "shadercache"
-                    | "dawncache"
-                    | "crashpad"
-                    | "crashes"
-                    | "crashdumps"
-                    | "logs"
-                    | "log"
-                    | "sessions"
-                    | "session storage"
-                    | "browser history"
-                    | "history"
-                    | "temp"
-                    | "tmp"
-                    | "ebwebview"
-                    | "grshadercache"
-                    | "graphitedawncache"
-                    | "dawnwebgpucache"
-                    | "dawngraphitecache"
-                    | "service worker"
-                    | "blob_storage"
-            )
-        })
-    {
-        return false;
-    }
-    raw.starts_with(b"SQLite format 3\0")
-        || !raw.starts_with(b"bplist00")
-            && matches!(
-                suffix.as_str(),
-                "json" | "xml" | "ini" | "toml" | "yaml" | "yml" | "cfg" | "txt" | "plist"
-            )
 }
 
 fn restore_base(
@@ -608,7 +802,7 @@ fn restore_base(
                 {
                     let mut header = Vec::new();
                     fs::File::open(path)?.take(16).read_to_end(&mut header)?;
-                    if generic_format(components.as_path(), &header) {
+                    if matches!(super::scan::format(components.as_path(), &header), "sqlite" | "text") {
                         return Ok(base.clone());
                     }
                 }
