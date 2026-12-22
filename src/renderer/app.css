@@ -729,7 +729,7 @@ details[open] > summary > .disclosure { transform: rotate(90deg); }
   gap: var(--space-xs);
   width: 100%;
   min-height: var(--size-row);
-  padding: var(--space-2xs) var(--space-xs) var(--space-2xs) var(--space-xl);
+  padding: var(--space-2xs) var(--space-xs);
   border: 0;
   border-radius: var(--radius-pill);
   background: transparent;
