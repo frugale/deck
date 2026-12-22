@@ -1,6 +1,7 @@
+use super::backup::db_signature;
 use super::config::{json_input, repr, SavedPaths};
-use super::filesystem::{signature, Signature};
-use super::job::{Job, Stage};
+use super::filesystem::{linked, signature, Signature};
+use super::job::{lock, Job, Planned, Stage};
 use super::logs::{self, Mention};
 use super::sessions::{descendants, sorted_children, PathRewrite, SessionPlan};
 use super::sql::{Kind, SqlEdit};
@@ -13,7 +14,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
 
 pub(crate) enum Content {
     Text {
@@ -136,10 +136,8 @@ impl AppPlan {
             }
         }
         let deck = locations.deck();
-        let db = deck.join("deck.db");
-        if plain(&db, home, false)? {
-            self.sqlite(&db, "Frugale Deck", Kind::Deck, None, false)?;
-        }
+        let databases = databases(locations, &roaming)?;
+        self.sqlite_of(&databases, "Frugale Deck")?;
         let settings = deck.join("settings.json");
         if plain(&settings, home, false)? {
             self.json(
@@ -196,29 +194,17 @@ impl AppPlan {
                     self.json(&path, app, &[])?;
                 }
             }
-            let db = storage.join("state.vscdb");
-            if plain(&db, &roaming, false)? {
-                self.sqlite(&db, app, Kind::Vscode, None, false)?;
-            }
+            self.sqlite_of(&databases, app)?;
         }
         let codex = home.join(".codex");
         let global = codex.join(".codex-global-state.json");
         if plain(&global, home, false)? {
             self.json(&global, "Codex", &[])?;
         }
-        if plain(&codex, home, true)? {
-            for path in children(&codex)? {
-                if filename(&path).to_lowercase().starts_with("state_")
-                    && suffix(&path) == "sqlite"
-                    && plain(&path, home, false)?
-                {
-                    self.sqlite(&path, "Codex", Kind::Codex, None, false)?;
-                }
-            }
-        }
+        self.sqlite_of(&databases, "Codex")?;
         let sessions = codex.join("sessions");
         if plain(&sessions, home, true)? {
-            for (path, log) in self.codex_logs(&sessions, home)? {
+            for (path, log) in self.codex_logs(&sessions)? {
                 let count = log.facts.map_or(0, |facts| facts.count(&self.rewrite));
                 self.save_edit(
                     path,
@@ -261,10 +247,7 @@ impl AppPlan {
                 false,
             );
         }
-        let modrinth = under(&roaming, "ModrinthApp/app.db");
-        if plain(&modrinth, &roaming, false)? {
-            self.sqlite(&modrinth, "ModrinthApp", Kind::Modrinth, None, false)?;
-        }
+        self.sqlite_of(&databases, "ModrinthApp")?;
         let studio = under(&local, "Microsoft/VisualStudio");
         if plain(&studio, &local, true)? {
             for version in children(&studio)? {
@@ -281,27 +264,28 @@ impl AppPlan {
         Ok(())
     }
 
-    fn codex_logs(&self, sessions: &Path, home: &Path) -> Result<Vec<(PathBuf, logs::Log)>> {
+    fn codex_logs(&self, sessions: &Path) -> Result<Vec<(PathBuf, logs::Log)>> {
         let mut files = Vec::new();
         for (path, info) in descendants(sessions)? {
-            if suffix(&path) == "jsonl" && plain(&path, home, false)? {
-                files.push((path, info.len()));
+            if suffix(&path) == "jsonl" && info.is_file() && !linked(&info) {
+                files.push((path, info));
             }
         }
-        let bytes: u64 = files.iter().map(|(_, size)| size).sum();
+        let bytes: u64 = files.iter().map(|(_, info)| info.len()).sum();
         let mention = Mention::new(&self.source);
         let (read, done) = (AtomicU64::new(0), AtomicUsize::new(0));
         let threads = (self.job.threads() / 2).max(2);
-        let found = self.job.map(threads, &files, |(path, size)| {
+        let found = self.job.map(threads, &files, |(path, info)| {
             let log = logs::scan(
                 &self.job,
                 path,
+                Some(info),
                 false,
                 &self.rewrite,
                 Some(&mention),
                 !self.lean,
             );
-            let read = read.fetch_add(*size, Ordering::Relaxed) + size;
+            let read = read.fetch_add(info.len(), Ordering::Relaxed) + info.len();
             let done = done.fetch_add(1, Ordering::Relaxed) + 1;
             let fraction = read as f64 / bytes.max(1) as f64;
             self.job
@@ -321,9 +305,14 @@ impl AppPlan {
         let home = &locations.home;
         let sessions = home.join(".codex").join("sessions");
         if plain(&sessions, home, true).is_ok_and(|found| found) {
-            let _ = self.job.timed("codex", || self.codex_logs(&sessions, home));
+            let _ = self.job.timed("codex", || self.codex_logs(&sessions));
         }
         if let Ok([roaming, local]) = locations.app_config_roots() {
+            if let Ok(databases) = databases(locations, &roaming) {
+                let _ = self.job.map(4, &databases, |(path, _, kind)| {
+                    let _ = self.planned(path, *kind);
+                });
+            }
             let _ = self.generic_scan(&roaming, &local, home, processes);
         }
     }
@@ -491,25 +480,48 @@ impl AppPlan {
         Ok(())
     }
 
-    pub(super) fn sqlite(
-        &mut self,
-        path: &Path,
-        owner: &str,
-        kind: Kind,
-        deadline: Option<Instant>,
-        running: bool,
-    ) -> Result<()> {
+    fn sqlite_of(&mut self, databases: &[Database], owner: &str) -> Result<()> {
+        for (path, _, kind) in databases.iter().filter(|(_, app, _)| *app == owner) {
+            let found = self.planned(path, *kind)?;
+            self.database(path, owner, *kind, false, found);
+        }
+        Ok(())
+    }
+
+    /// What the move changes in one database. A check reuses an earlier answer for the same target
+    /// while the database is the same.
+    fn planned(&self, path: &Path, kind: Kind) -> Result<(SqlEdit, usize, Vec<String>)> {
+        if self.lean {
+            let cached = lock(&self.job.cache).databases.get(path).cloned();
+            if let Some(cached) = cached {
+                if cached.target == self.target
+                    && cached.groups == self.group_folders
+                    && cached.found.0.expected == db_signature(path)?
+                {
+                    return Ok(cached.found.clone());
+                }
+            }
+        }
         let found = SqlEdit::plan(
             path,
             kind,
             &self.rewrite,
             &self.saved,
             &self.group_folders,
-            deadline,
-            running,
+            None,
+            false,
         )?;
-        self.database(path, owner, kind, running, found);
-        Ok(())
+        if self.lean {
+            let planned = Planned {
+                target: self.target.clone(),
+                groups: self.group_folders.clone(),
+                found: found.clone(),
+            };
+            lock(&self.job.cache)
+                .databases
+                .insert(path.to_owned(), Arc::new(planned));
+        }
+        Ok(found)
     }
 
     pub(super) fn database(
@@ -595,6 +607,41 @@ pub(super) fn filename(path: &Path) -> &str {
     path.file_name()
         .and_then(|value| value.to_str())
         .unwrap_or_default()
+}
+
+type Database = (PathBuf, &'static str, Kind);
+
+// The app databases with known tables, with their app.
+fn databases(locations: &Locations, roaming: &Path) -> Result<Vec<Database>> {
+    let home = &locations.home;
+    let mut found = Vec::new();
+    let mut add = |path: PathBuf, base: &Path, app, kind| -> Result<()> {
+        if plain(&path, base, false)? {
+            found.push((path, app, kind));
+        }
+        Ok(())
+    };
+    add(
+        locations.deck().join("deck.db"),
+        home,
+        "Frugale Deck",
+        Kind::Deck,
+    )?;
+    for app in ["Antigravity", "Code", "Cursor"] {
+        let db = under(&roaming.join(app), "User/globalStorage/state.vscdb");
+        add(db, roaming, app, Kind::Vscode)?;
+    }
+    let codex = home.join(".codex");
+    if plain(&codex, home, true)? {
+        for path in children(&codex)? {
+            if filename(&path).to_lowercase().starts_with("state_") && suffix(&path) == "sqlite" {
+                add(path, home, "Codex", Kind::Codex)?;
+            }
+        }
+    }
+    let modrinth = under(roaming, "ModrinthApp/app.db");
+    add(modrinth, roaming, "ModrinthApp", Kind::Modrinth)?;
+    Ok(found)
 }
 
 pub(super) fn suffix(path: &Path) -> String {

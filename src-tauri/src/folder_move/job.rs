@@ -4,6 +4,7 @@
 use super::filesystem::{self, Signature, Tree};
 use super::logs::Facts;
 use super::scan::GenericScan;
+use super::sql::SqlEdit;
 use anyhow::Result;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
@@ -64,12 +65,20 @@ struct Meter {
     sink: Option<Sink>,
 }
 
+/// What one database holds for a target and its groups, valid while its signature is the same.
+pub(super) struct Planned {
+    pub target: PathBuf,
+    pub groups: BTreeMap<String, PathBuf>,
+    pub found: (SqlEdit, usize, Vec<String>),
+}
+
 #[derive(Default)]
 pub(super) struct Cache {
     pub tree: Option<Arc<(Tree, Vec<String>)>>,
     // Per transcript: what was read at that signature; `None` when it never mentions the source.
     pub logs: HashMap<PathBuf, (Signature, Option<Arc<Facts>>)>,
     pub generic: Option<Arc<GenericScan>>,
+    pub databases: HashMap<PathBuf, Arc<Planned>>,
 }
 
 pub(crate) struct Job {

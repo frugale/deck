@@ -404,10 +404,18 @@ pub(super) fn sorted_children(path: &Path) -> Result<Vec<PathBuf>> {
     Ok(children)
 }
 
+// The listing carries the metadata on Windows, so no file is opened.
+fn listing(path: &Path) -> Result<Vec<(PathBuf, Metadata)>> {
+    let mut children = fs::read_dir(path)?
+        .map(|entry| entry.and_then(|entry| Ok((entry.path(), entry.metadata()?))))
+        .collect::<std::io::Result<Vec<_>>>()?;
+    children.sort_by_cached_key(|(path, _)| path_key(path));
+    Ok(children)
+}
+
 pub(super) fn descendants(path: &Path) -> Result<Vec<(PathBuf, Metadata)>> {
     let mut result = Vec::new();
-    for child in sorted_children(path)? {
-        let info = fs::symlink_metadata(&child)?;
+    for (child, info) in listing(path)? {
         let children = if info.is_dir() && !linked(&info) {
             descendants(&child)?
         } else {
@@ -607,21 +615,23 @@ pub(super) fn plan_sessions_with(
         if !plain(&root, home, true)? {
             continue;
         }
-        for folder in sorted_children(&root)? {
-            let info = fs::symlink_metadata(&folder)?;
-            if linked(&info) {
-                match fs::canonicalize(&folder) {
-                    Ok(_) => aliases.push((
-                        folder.clone(),
-                        resolve(&folder)?,
-                        !info.file_type().is_symlink() || super::filesystem::is_junction(&folder)?,
-                    )),
-                    Err(error) if missing(&error) => continue,
-                    Err(error) => return Err(error.into()),
-                }
-            } else if info.is_dir() {
-                real.push((folder, info));
+        let (links, folders): (Vec<_>, Vec<_>) = listing(&root)?
+            .into_iter()
+            .partition(|(_, info)| linked(info));
+        real.extend(folders.into_iter().filter(|(_, info)| info.is_dir()));
+        let found = job.map(job.threads(), &links, |(folder, info)| -> Result<_> {
+            match fs::canonicalize(folder) {
+                Ok(_) => Ok(Some((
+                    folder.clone(),
+                    resolve(folder)?,
+                    !info.file_type().is_symlink() || super::filesystem::is_junction(folder)?,
+                ))),
+                Err(error) if missing(&error) => Ok(None),
+                Err(error) => Err(error.into()),
             }
+        })?;
+        for alias in found {
+            aliases.extend(alias?);
         }
     }
 
@@ -638,18 +648,25 @@ pub(super) fn plan_sessions_with(
         Ok(descendants(folder)?
             .into_iter()
             .filter(|(file, info)| is_transcript(file) && info.is_file() && !linked(info))
-            .map(|(file, info)| (file, info.len()))
             .collect())
     })?;
     let listed = listed.into_iter().collect::<Result<Vec<_>>>()?;
     let counts: Vec<_> = listed.iter().map(Vec::len).collect();
     let files: Vec<_> = listed.into_iter().flatten().collect();
-    let bytes: u64 = files.iter().map(|(_, size)| size).sum();
+    let bytes: u64 = files.iter().map(|(_, info)| info.len()).sum();
     let mention = Mention::new(source);
     let (read, done) = (AtomicU64::new(0), AtomicUsize::new(0));
-    let scans = job.map(job.threads(), &files, |(file, size)| {
-        let log = logs::scan(job, file, compressed(file), &rewrite, Some(&mention), keep);
-        let read = read.fetch_add(*size, Ordering::Relaxed) + size;
+    let scans = job.map(job.threads(), &files, |(file, info)| {
+        let log = logs::scan(
+            job,
+            file,
+            Some(info),
+            compressed(file),
+            &rewrite,
+            Some(&mention),
+            keep,
+        );
+        let read = read.fetch_add(info.len(), Ordering::Relaxed) + info.len();
         let done = done.fetch_add(1, Ordering::Relaxed) + 1;
         job.step(
             Stage::Chats,
@@ -730,7 +747,7 @@ pub(super) fn plan_sessions_with(
         // A file that never mentions the source can still say the folder also belongs elsewhere.
         if new_cwds.len() == 1 && old_cwds.is_empty() {
             let logs = job.map(job.threads(), &unread, |file| {
-                logs::scan(job, file, compressed(file), &rewrite, None, false)
+                logs::scan(job, file, None, compressed(file), &rewrite, None, false)
             })?;
             for log in logs {
                 for cwd in log?.facts.iter().flat_map(|facts| &facts.cwds) {

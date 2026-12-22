@@ -19,6 +19,7 @@ pub(super) enum Kind {
     Generic,
 }
 
+#[derive(Clone)]
 pub(super) struct SqlEdit {
     pub expected: [Option<Signature>; 2],
     updates: Vec<(String, Vec<Value>, usize)>,

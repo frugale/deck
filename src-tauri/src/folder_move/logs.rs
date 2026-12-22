@@ -7,7 +7,7 @@ use super::sessions::{cwd_fields, gunzip, gzip, translate_jsonl, PathRewrite, GZ
 use anyhow::{ensure, Result};
 use flate2::read::MultiGzDecoder;
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, File};
+use std::fs::{self, File, Metadata};
 use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
@@ -210,28 +210,38 @@ pub(super) struct Log {
 }
 
 /// Reads one log. Without `mention` its facts are read whatever it mentions. A check (`keep` false)
-/// reuses what an earlier one read at the same signature.
+/// reuses what an earlier one read at the same signature, or, when the folder listing gives `info`,
+/// at the same size and date without opening the file.
 pub(super) fn scan(
     job: &Job,
     path: &Path,
+    info: Option<&Metadata>,
     compressed: bool,
     rewrite: &PathRewrite,
     mention: Option<&Mention>,
     keep: bool,
 ) -> Result<Log> {
     job.check()?;
-    let signature = signature(path)?;
     let empty = |signature, facts| Log {
         signature,
         facts,
         content: Vec::new(),
     };
-    if !keep {
-        let cached = lock(&job.cache).logs.get(path).cloned();
-        if let Some((old, facts)) = cached {
-            if old == signature && (facts.is_some() || mention.is_some()) {
-                return Ok(empty(signature, facts));
-            }
+    let cached = if keep {
+        None
+    } else {
+        lock(&job.cache).logs.get(path).cloned()
+    };
+    let cached = cached.filter(|(_, facts)| facts.is_some() || mention.is_some());
+    if let (Some((old, facts)), Some(info)) = (&cached, info) {
+        if old.size == info.len() && info.modified().is_ok_and(|time| time == old.modified) {
+            return Ok(empty(old.clone(), facts.clone()));
+        }
+    }
+    let signature = signature(path)?;
+    if let Some((old, facts)) = cached {
+        if old == signature {
+            return Ok(empty(signature, facts));
         }
     }
     if let Some(mention) = mention {
