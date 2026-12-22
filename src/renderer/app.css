@@ -568,7 +568,8 @@ body { container: deck / inline-size; zoom: var(--ui-zoom); height: calc(100dvh 
 .sec__sum b { color: var(--color-ink-2); font-weight: 500; }
 @media (prefers-reduced-motion: no-preference) {
   .info__scroll > .sec { interpolate-size: allow-keywords; }
-  .info__scroll > .sec::details-content { block-size: 0; overflow: clip; opacity: 0; transition: block-size var(--dur-short) var(--ease-out), opacity var(--dur-short) var(--ease-out), content-visibility var(--dur-short) allow-discrete; }
+  /* Clip only the height: row highlights reach past the section's sides. */
+  .info__scroll > .sec::details-content { block-size: 0; overflow: visible clip; opacity: 0; transition: block-size var(--dur-short) var(--ease-out), opacity var(--dur-short) var(--ease-out), content-visibility var(--dur-short) allow-discrete; }
   .info__scroll > .sec[open]::details-content { block-size: auto; opacity: 1; }
   .info__scroll :is(.acts, .procs) > li { animation: info-row-in var(--dur-short) var(--ease-out); }
   @keyframes info-row-in { from { opacity: 0; translate: 0 var(--nudge); } }
