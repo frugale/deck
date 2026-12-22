@@ -74,7 +74,7 @@ function inlineIcon(name) {
   return svg;
 }
 
-const STATUS_LABEL = { working: t('chat.status.working'), waiting: t('chat.status.waiting'), replied: t('chat.status.replied') };
+const STATUS_LABEL = { working: t('chat.status.working'), waiting: t('chat.status.waiting'), replied: t('chat.status.replied'), compacted: t('chat.status.compacted') };
 // Chats in the middle of a turn, highlighted in the tabs while the switch dialog asks about them.
 let switchBusy = new Set();
 
@@ -100,7 +100,7 @@ function workingIcon() {
 
 function statusIcon(status) {
   if (!status) return icon('terminal');
-  const mark = status === 'working' ? workingIcon() : inlineIcon(status);
+  const mark = status === 'working' ? workingIcon() : inlineIcon(status === 'compacted' ? 'compact' : status);
   mark.classList.add('icon', 'status', `status--${status}`);
   mark.setAttribute('role', 'img');
   mark.setAttribute('aria-label', STATUS_LABEL[status]);
@@ -2997,7 +2997,7 @@ function activate(id) {
   if (!chat) return syncTerminalButton();
   setAttention(chat, false);
   closeChatNotices(chat.id);
-  if (chat.status === 'replied') setStatus(chat, null);
+  if (chat.status === 'replied' || chat.status === 'compacted') setStatus(chat, null);
   if (chat.shell && !wasShown) chat.shell.scrollTop = chat.shell.scrollHeight - chat.shell.clientHeight - (chat.fromBottom ?? 0);
   syncTerminalButton();
   syncSize(chat);
@@ -3211,7 +3211,7 @@ function drawInfo(chat) {
   const effort = chat.effort?.toLowerCase();
   const effortLabel = chatEffort(chat);
   const model = chat.model?.toLowerCase().match(/\b(haiku|sonnet|opus|fable)\b/)?.[0];
-  const stateMark = chat.status === 'working' ? tabStatusIcon('working')
+  const stateMark = chat.status === 'working' || chat.status === 'compacted' ? tabStatusIcon(chat.status)
     : chat.state === 'running' ? icon(chat.status === 'waiting' ? 'chat' : 'moon') : null;
   const rows = [
     ['topic', t('info.task'), chat.name, 'info-title', [], infoTitleTip(chat)],
@@ -8029,7 +8029,7 @@ const isBusyTitle = (title) => {
   const mark = /^(\S) /.exec(title)?.[1];
   return Boolean(mark) && mark !== '\u2733' && !/[\p{L}\p{N}]/u.test(mark);
 };
-// The end_turn record reaches the index a moment after the spinner stops.
+// The end_turn or compact_boundary record can reach the index after the spinner stops.
 const SETTLE_MS = 1500;
 // Esc ends a turn without end_turn; a stop this soon after a key is taken as that.
 const INTERRUPT_MS = 1000;
@@ -8108,12 +8108,14 @@ function onTitle(chat, title) {
   clearTimeout(chat.settle);
   if (busy) {
     chat.turnEnded = false;
+    chat.compacted = false;
     setStatus(chat, 'working');
     return;
   }
   const interrupted = Date.now() - chat.inputAt < INTERRUPT_MS;
   chat.settle = setTimeout(() => {
-    if (chat.turnEnded) setStatus(chat, seen(chat) ? null : 'replied');
+    if (chat.compacted) setStatus(chat, seen(chat) ? null : 'compacted');
+    else if (chat.turnEnded) setStatus(chat, seen(chat) ? null : 'replied');
     else setStatus(chat, interrupted ? null : 'waiting');
   }, SETTLE_MS);
 }
@@ -8125,21 +8127,34 @@ deck.onTurnEnd((id) => {
   // Every turn end comes before its own handoff block, so a turn after the block clears it and the block itself sets it again.
   savePendingHandoff(id, null);
   chat.turnEnded = true;
+  chat.compacted = false;
   if (!chat.busy && chat.status === 'waiting') setStatus(chat, seen(chat) ? null : 'replied');
   if (chat.live) drawLive(chat);
+});
+
+deck.onCompacted((id) => {
+  const chat = chats.get(id);
+  if (!chat) return;
+  chat.compacted = true;
+  setAttention(chat, false);
+  if (!chat.busy && chat.status === 'waiting') {
+    closeChatNotices(id);
+    setStatus(chat, seen(chat) ? null : 'compacted');
+  }
 });
 
 window.addEventListener('focus', () => {
   const chat = chats.get(activeId);
   if (chat) setAttention(chat, false);
   if (chat) closeChatNotices(chat.id);
-  if (chat?.status === 'replied') setStatus(chat, null);
+  if (chat?.status === 'replied' || chat?.status === 'compacted') setStatus(chat, null);
 });
 
 function resetStatus(chat) {
   clearTimeout(chat.settle);
   clearTimeout(chat.trustTimer);
   chat.busy = false;
+  chat.compacted = false;
   chat.editPanel?.remove();
   chat.editPanel = null;
   releaseOutput(chat);

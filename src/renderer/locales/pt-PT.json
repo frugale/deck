@@ -312,6 +312,7 @@
   "chat.state.failed": "Falha ao iniciar",
   "chat.state.running": "Em execução",
   "chat.state.starting": "A iniciar",
+  "chat.status.compacted": "Compactado",
   "chat.status.replied": "Respondeu",
   "chat.status.waiting": "À espera de resposta",
   "chat.status.working": "A trabalhar",

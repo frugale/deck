@@ -306,6 +306,7 @@
   "chat.state.failed": "시작 실패",
   "chat.state.running": "실행 중",
   "chat.state.starting": "시작 중",
+  "chat.status.compacted": "압축됨",
   "chat.status.replied": "응답 완료",
   "chat.status.waiting": "답변 대기 중",
   "chat.status.working": "작업 중",

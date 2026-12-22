@@ -16,7 +16,7 @@ pub fn offer_handoffs(app: &AppHandle, handoffs: Vec<Value>) {
     for handoff in handoffs {
         let Some(id) = handoff["id"].as_str() else { continue };
         if !chats.is_live(id) {
-            crate::debug_log!("handoff", "{id}: turn end skipped, chat not open here (handoff block: {})", handoff["prompt"].is_string());
+            crate::debug_log!("handoff", "{id}: transcript event skipped, chat not open here (handoff block: {}, compacted: {})", handoff["prompt"].is_string(), handoff["compacted"] == true);
             continue;
         }
         match handoff["prompt"].as_str().filter(|prompt| !prompt.is_empty()) {
@@ -25,7 +25,8 @@ pub fn offer_handoffs(app: &AppHandle, handoffs: Vec<Value>) {
                 let _ = app.emit("chat:handoff", [json!(id), json!({ "prompt": prompt, "tokens": handoff["tokens"].clone() })]);
             }
             None => {
-                let _ = app.emit("chat:turn-end", [json!(id)]);
+                let event = if handoff["compacted"] == true { "chat:compacted" } else { "chat:turn-end" };
+                let _ = app.emit(event, [json!(id)]);
             }
         }
     }

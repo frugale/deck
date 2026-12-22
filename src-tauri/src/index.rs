@@ -424,6 +424,11 @@ fn apply_record(row: &mut Value, record: &Value, emissions: &mut Vec<Value>, han
     if kind == "custom-title" { row["custom_title"] = text(&record["customTitle"]); }
     if kind == "ai-title" { row["ai_title"] = text(&record["aiTitle"]); }
     if kind == "summary" { if let Some(summary) = record["summary"].as_str().and_then(crate::suggest::summary_title) { row["summary"] = json!(summary); } }
+    if kind == "system" && record["subtype"] == "compact_boundary" {
+        if let Some(events) = handoffs {
+            events.push(json!({"id": row["id"], "compacted": true}));
+        }
+    }
     if kind == "relocated" && record["relocatedCwd"].is_string() { row["cwd"] = record["relocatedCwd"].clone(); }
     if row["cwd"].is_null() { row["cwd"] = text(&record["cwd"]); }
     if row["entrypoint"].is_null() { row["entrypoint"] = text(&record["entrypoint"]); }
@@ -4219,6 +4224,35 @@ mod tests {
         sync_file(&f.db, file, Some(&mut live)).unwrap();
         let id = "00000000-0000-4000-8000-0000000000aa";
         assert_eq!(live, vec![json!({"id": id, "prompt": null}), json!({"id": id, "prompt": null}), json!({"id": id, "prompt": block, "tokens": 160005})]);
+    }
+
+    #[test]
+    fn live_compact_boundary_reports_one_event_per_compaction() {
+        let f = Fixture::new();
+        let boundary = |trigger, is_sidechain| line(json!({
+            "type": "system", "subtype": "compact_boundary", "content": "Conversation compacted",
+            "isSidechain": is_sidechain, "compactMetadata": {"trigger": trigger, "preTokens": 160005}
+        }));
+        let summary = line(json!({
+            "type": "user", "isCompactSummary": true, "isVisibleInTranscriptOnly": true,
+            "message": {"role": "user", "content": "Previous context"}
+        }));
+        f.write(1, &(f.user("go", "2026-05-01T00:00:00Z") + &boundary("manual", false) + &summary));
+        f.sync(1);
+
+        let file = f.file(1);
+        let mut live = Vec::new();
+        assert!(!sync_file(&f.db, &file, Some(&mut live)).unwrap());
+        assert!(live.is_empty());
+
+        f.append(1, &(boundary("auto", false) + &summary + &boundary("auto", true)));
+        assert!(sync_file(&f.db, &file, Some(&mut live)).unwrap());
+        assert_eq!(live, vec![json!({"id": id(1), "compacted": true})]);
+
+        live.clear();
+        f.append(1, &(boundary("manual", false) + &summary));
+        assert!(sync_file(&f.db, &file, Some(&mut live)).unwrap());
+        assert_eq!(live, vec![json!({"id": id(1), "compacted": true})]);
     }
 
     const PLAIN: &str = "Goal: Ship the deck\nDone: indexed sessions\nPending: link chats to roots";

@@ -321,6 +321,7 @@
   "chat.state.failed": "Nie udało się uruchomić czatu",
   "chat.state.running": "Działa",
   "chat.state.starting": "Uruchamianie",
+  "chat.status.compacted": "Skompaktowano",
   "chat.status.replied": "Odpowiedziano",
   "chat.status.waiting": "Oczekuje na twoją odpowiedź",
   "chat.status.working": "Pracuje",

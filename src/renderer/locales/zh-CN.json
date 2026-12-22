@@ -306,6 +306,7 @@
   "chat.state.failed": "启动失败",
   "chat.state.running": "运行中",
   "chat.state.starting": "启动中",
+  "chat.status.compacted": "已压缩",
   "chat.status.replied": "已回复",
   "chat.status.waiting": "等待你的回答",
   "chat.status.working": "工作中",

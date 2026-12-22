@@ -171,6 +171,7 @@
     onMeters: (callback) => on('chat:meters', callback),
     onRestarting: (callback) => on('chat:restarting', callback),
     onTurnEnd: (callback) => on('chat:turn-end', callback),
+    onCompacted: (callback) => on('chat:compacted', callback),
     onHandoff: (callback) => on('chat:handoff', callback),
     setDebug: (on) => {
       debugOn = on;

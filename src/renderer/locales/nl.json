@@ -311,6 +311,7 @@
   "chat.state.failed": "Starten mislukt",
   "chat.state.running": "Actief",
   "chat.state.starting": "Starten",
+  "chat.status.compacted": "Gecomprimeerd",
   "chat.status.replied": "Beantwoord",
   "chat.status.waiting": "Wacht op je antwoord",
   "chat.status.working": "Bezig",

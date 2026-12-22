@@ -321,6 +321,7 @@
   "chat.state.failed": "Не удалось запустить",
   "chat.state.running": "Запущен",
   "chat.state.starting": "Запускается",
+  "chat.status.compacted": "Сжато",
   "chat.status.replied": "Получен ответ",
   "chat.status.waiting": "Ожидает вашего ответа",
   "chat.status.working": "Работает",

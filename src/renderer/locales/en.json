@@ -311,6 +311,7 @@
   "chat.state.failed": "Failed to start",
   "chat.state.running": "Running",
   "chat.state.starting": "Starting",
+  "chat.status.compacted": "Compacted",
   "chat.status.replied": "Replied",
   "chat.status.waiting": "Waiting for your answer",
   "chat.status.working": "Working",

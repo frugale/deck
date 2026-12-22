@@ -311,6 +311,7 @@
   "chat.state.failed": "Başlatılamadı",
   "chat.state.running": "Çalışıyor",
   "chat.state.starting": "Başlatılıyor",
+  "chat.status.compacted": "Sıkıştırıldı",
   "chat.status.replied": "Yanıtlandı",
   "chat.status.waiting": "Yanıtınızı bekliyor",
   "chat.status.working": "Çalışıyor",

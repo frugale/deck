@@ -492,6 +492,7 @@ body { container: deck / inline-size; zoom: var(--ui-zoom); height: calc(100dvh 
 .status--working { color: var(--color-ink-2); }
 .status--waiting { color: var(--color-warn); }
 .status--replied { color: var(--color-ok); }
+.status--compacted { color: var(--color-ink-2); }
 .pulse { position: relative; display: inline-block; }
 .pulse > span { position: absolute; inset: 0; }
 .pulse > span > svg { display: block; width: 100%; height: 100%; }
@@ -559,6 +560,7 @@ body { container: deck / inline-size; zoom: var(--ui-zoom); height: calc(100dvh 
 .side .session .status--working { color: var(--color-ink-2) !important; }
 .side .session .status--waiting { color: var(--color-warn) !important; }
 .side .session .status--replied { color: var(--color-ok) !important; }
+.side .session .status--compacted { color: var(--color-ink-2) !important; }
 .side .session .status--failed { color: var(--color-bad) !important; }
 /* The line beside an open group or workspace folds it; pointing at it lights the line. */
 .tree-rail { position: absolute; top: var(--size-row); bottom: 0; inset-inline-start: calc(var(--icon-sm) / 2); width: var(--space-md); cursor: pointer; }
@@ -2273,6 +2275,7 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 #settings-dialog .tree .session .status--working { color: var(--color-ink-2); }
 #settings-dialog .tree .session .status--waiting { color: var(--color-warn); }
 #settings-dialog .tree .session .status--replied { color: var(--color-ok); }
+#settings-dialog .tree .session .status--compacted { color: var(--color-ink-2); }
 #settings-dialog .tree .session .status--failed { color: var(--color-bad); }
 #settings-dialog .tree .chatline__more { padding: 0; min-height: var(--size-control-xs); width: var(--size-control-xs); }
 #settings-dialog .tree .chatline:has([aria-expanded="true"]) .chatline__more { opacity: 1; }
