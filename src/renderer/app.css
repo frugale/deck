@@ -148,6 +148,7 @@ select.select { height: var(--size-control-sm); min-width: 9rem; padding-inline:
 .navrow[aria-current="page"]::before, .navrow[aria-current="true"]::before, .navrow[aria-selected="true"]::before { background: var(--color-select); opacity: 1; scale: 1; }
 .navrow:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
 .navrow:disabled::before { opacity: 0; }
+#palette-list .navrow { content-visibility: auto; } /* thousands of chats: only visible rows are laid out */
 .navrow > .icon { color: var(--color-muted); transition: color var(--dur-short) var(--ease-out), rotate var(--dur-short) var(--ease-out); }
 .navrow[aria-current] > .icon, .navrow[aria-selected="true"] > .icon { color: var(--color-select-ink); }
 .navrow__t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
