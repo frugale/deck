@@ -426,6 +426,7 @@ pub(crate) struct GroupFolders {
     pub move_files: bool,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct MoveRequest<'a> {
     pub locations: &'a Locations,
     pub path: &'a Path,

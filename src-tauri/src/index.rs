@@ -1384,17 +1384,40 @@ fn ingest_folder_moves(db: &Connection, roots: &[PathBuf], journal: &Path) -> Re
     Ok(changed)
 }
 
-// A stuck journal must not make every Deck move fail: log it and record the requested move.
-fn move_and_ingest(db: &Connection, roots: &[PathBuf], journal: &Path, from: PathBuf, to: PathBuf) -> Result<bool> {
-    let ingested = ingest_folder_moves(db, roots, journal).unwrap_or_else(|error| {
+// A stuck external journal must not make every Deck move fail.
+fn ingest_pending_moves(db: &Connection, roots: &[PathBuf], journal: &Path) -> bool {
+    ingest_folder_moves(db, roots, journal).unwrap_or_else(|error| {
         crate::debug_log!("index", "Folder move journal not ingested: {error}");
         false
-    });
-    let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
-    let at = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |r| r.get(0))?;
-    let recorded = apply_folder_move(&tx, roots, FolderMove { from, to, at }.validate()?)?;
-    tx.commit()?;
-    Ok(ingested || recorded)
+    })
+}
+
+fn save_moved_folders(
+    db: &Connection, indexing: bool, roots: &[PathBuf], from: PathBuf, to: PathBuf,
+    owners: &[crate::projects_move::OwnerMove], undoing: bool,
+) -> Result<(Value, bool)> {
+    let mut recorded = false;
+    let next = update_project_layout(db, indexing, |db| {
+        for owner in owners {
+            let folder = if undoing { &owner.previous } else { &owner.folder };
+            if !undoing && (folder.is_none() || folder == &owner.previous) { continue; }
+            let name = trim(&owner.name);
+            if name.is_empty() || !matches!(owner.kind.as_str(), "workspace" | "group")
+                || owner.id != format!("{}:{}", owner.kind, name.to_lowercase())
+                || !project_exists(db, &owner.kind, name)? {
+                continue;
+            }
+            let (description, position) = db.query_row(
+                "SELECT description, position FROM project_meta WHERE kind = ? AND name = ?",
+                params![owner.kind, name], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<i64>>(1)?)),
+            ).optional()?.unwrap_or_default();
+            save_project_meta(db, &owner.kind, name, &description, folder.as_deref(), position)?;
+        }
+        let at = db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| row.get(0))?;
+        recorded = apply_folder_move(db, roots, FolderMove { from, to, at }.validate()?)?;
+        Ok(())
+    })?;
+    Ok((next, recorded))
 }
 
 pub fn list_index(db: &Connection) -> Result<Value> {
@@ -2365,7 +2388,6 @@ type Job = Box<dyn FnOnce(&Connection, &mut Option<LastLink>) -> Result<bool> + 
 
 enum Msg {
     Job(Job),
-    Move(PathBuf, PathBuf, tauri::async_runtime::Sender<std::result::Result<(), String>>),
     RefreshMoves(mpsc::Sender<std::result::Result<(), String>>),
     Changed(PathBuf),
     Stop,
@@ -2654,16 +2676,24 @@ pub fn start(app: AppHandle) {
     });
 }
 
+fn claude_roots(home: &Path) -> Vec<PathBuf> {
+    crate::accounts::Accounts::new(home.to_owned(), home.join(".codex")).claude_accounts()
+        .iter().map(|a| Path::new(a["configDir"].as_str().unwrap()).join("projects")).collect()
+}
+
+fn all_session_roots(home: &Path, roots: &[PathBuf]) -> Vec<PathBuf> {
+    // Archive copies come after the live roots, so a transcript still on disk wins.
+    roots.iter().cloned().chain(roots.iter().filter_map(|root| archive::mirror(home, root))).collect()
+}
+
 fn index_loop(app: &AppHandle, jobs: mpsc::Sender<Msg>, inbox: mpsc::Receiver<Msg>) -> Result<()> {
     let home = PathBuf::from(std::env::var_os("USERPROFILE").ok_or_else(|| crate::i18n::t("error.no-user-folder", &[]))?);
-    let roots: Vec<PathBuf> = crate::accounts::Accounts::new(home.clone(), home.join(".codex")).claude_accounts()
-        .iter().map(|a| Path::new(a["configDir"].as_str().unwrap()).join("projects")).collect();
+    let roots = claude_roots(&home);
     let data = home.join(".frugale").join("deck");
     fs::create_dir_all(&data)?;
     let file = data.join("deck.db").to_string_lossy().into_owned();
     let journal = data.join("moves.jsonl");
-    // Archive copies come after the live roots, so a transcript still on disk wins.
-    let all_roots: Vec<PathBuf> = roots.iter().cloned().chain(roots.iter().filter_map(|root| archive::mirror(&home, root))).collect();
+    let all_roots = all_session_roots(&home, &roots);
     let scanning = ScanRoots::new(all_roots.iter().cloned());
     let watched_journal = journal.clone();
     let watched_data = data.clone();
@@ -2761,15 +2791,6 @@ fn index_loop(app: &AppHandle, jobs: mpsc::Sender<Msg>, inbox: mpsc::Receiver<Ms
                 Ok(false) => {}
                 Err(error) => report(app, Err(error)),
             },
-            Ok(Msg::Move(from, to, reply)) => {
-                let refreshed = (|| -> Result<Value> {
-                    if move_and_ingest(&db, &all_roots, &journal, from, to)? { rescan(&mut held, &mut last_link)?; }
-                    listed(&db, false)
-                })();
-                let result = refreshed.as_ref().map(|_| ()).map_err(|error| error.to_string());
-                report(app, refreshed);
-                let _ = reply.try_send(result);
-            }
             Ok(Msg::RefreshMoves(reply)) => {
                 let result = refresh_moves(&mut held, &mut last_link);
                 let ready = result.as_ref().map(|_| ()).map_err(|error| error.to_string());
@@ -2873,13 +2894,6 @@ fn until_free<T>(mut attempt: impl FnMut() -> Result<T>, mut busy: impl FnMut(&d
 fn is_busy(error: &(dyn std::error::Error + 'static)) -> bool {
     use rusqlite::ErrorCode::{DatabaseBusy, DatabaseLocked};
     matches!(error.downcast_ref::<rusqlite::Error>().and_then(|e| e.sqlite_error_code()), Some(DatabaseBusy | DatabaseLocked))
-}
-
-#[tauri::command]
-pub async fn record_folder_move(index: State<'_, Index>, from: PathBuf, to: PathBuf) -> std::result::Result<(), String> {
-    let (reply, mut result) = tauri::async_runtime::channel(1);
-    index.send(Msg::Move(from, to, reply))?;
-    result.recv().await.ok_or_else(|| "Session index is unavailable".to_owned())?
 }
 
 #[tauri::command]
@@ -3059,6 +3073,37 @@ async fn wait_project_job<T: Send + 'static>(
         }
     });
     tauri::async_runtime::spawn_blocking(move || wait(timeout)).await.map_err(|error| error.to_string())?
+}
+
+pub(crate) async fn save_folder_move(
+    app: &AppHandle, from: PathBuf, to: PathBuf,
+    owners: Vec<crate::projects_move::OwnerMove>, undoing: bool,
+) -> std::result::Result<(), String> {
+    let publish_to = app.clone();
+    // The folder has already moved: wait behind the scan it caused instead of giving up.
+    wait_project_job(app, false, None, move |db| {
+        let home = PathBuf::from(std::env::var_os("USERPROFILE").ok_or_else(|| crate::i18n::t("error.no-user-folder", &[]))?);
+        let roots = all_session_roots(&home, &claude_roots(&home));
+        let journal = home.join(".frugale").join("deck").join("moves.jsonl");
+        let ingested = ingest_pending_moves(db, &roots, &journal);
+        let indexing = publish_to.state::<Index>().get("indexing") == true;
+        let (next, recorded) = save_moved_folders(db, indexing, &roots, from, to, &owners, undoing)?;
+        // Refresh the moved transcripts before the renderer reopens its chats.
+        let refreshed = if recorded || ingested {
+            scan_roots(db, &ScanRoots::new(roots), |_, _| {}, None)
+                .and_then(|changed| if changed { listed(db, indexing).map(Some) } else { Ok(None) })
+        } else {
+            Ok(None)
+        };
+        match refreshed {
+            Ok(updated) => publish(&publish_to, updated.unwrap_or(next)),
+            Err(error) => {
+                publish(&publish_to, next);
+                return Err(error);
+            }
+        }
+        Ok(())
+    }).await
 }
 
 #[tauri::command]
@@ -3373,8 +3418,78 @@ mod tests {
         let journal = f.dir.0.join("moves.jsonl");
         fs::create_dir(&journal).unwrap();
         assert!(ingest_folder_moves(&f.db, &[], &journal).is_err());
-        assert!(move_and_ingest(&f.db, &[], &journal, f.dir.0.join("a"), f.dir.0.join("b")).unwrap());
+        assert!(!ingest_pending_moves(&f.db, &[], &journal));
+        let (_, recorded) = save_moved_folders(&f.db, false, &[], f.dir.0.join("a"), f.dir.0.join("b"), &[], false).unwrap();
+        assert!(recorded);
         assert_eq!(FolderMoves::load(&f.db).unwrap().resolve(&f.dir.0.join("a")), Some(f.dir.0.join("b")));
+    }
+
+    fn folder_move_owners(f: &Fixture, from: &Path, to: &Path) -> Vec<crate::projects_move::OwnerMove> {
+        save_project_meta(&f.db, "workspace", "App", "Workspace notes", None, Some(3)).unwrap();
+        save_project_meta(&f.db, "group", "Team", "Group notes", from.to_str(), Some(7)).unwrap();
+        serde_json::from_value(json!([
+            {"id": "workspace:app", "kind": "workspace", "name": "App", "previous": null, "folder": to, "path": to, "how": "default"},
+            {"id": "group:team", "kind": "group", "name": "Team", "previous": from, "folder": to, "path": to, "how": "same"},
+            {"id": "group:deleted", "kind": "group", "name": "Deleted", "previous": from, "folder": to, "path": to, "how": "same"},
+            {"id": "group:mismatch", "kind": "group", "name": "Team", "previous": null, "folder": "C:/wrong", "path": to, "how": "same"}
+        ])).unwrap()
+    }
+
+    #[test]
+    fn folder_move_saves_the_record_and_all_owners_in_one_publication_and_restores_previous() {
+        let f = Fixture::new();
+        let from = f.dir.0.join("old");
+        let to = f.dir.0.join("new");
+        let owners = folder_move_owners(&f, &from, &to);
+        let index = Index::default();
+        let (jobs, inbox) = mpsc::channel();
+        *index.jobs.lock().unwrap() = Some(jobs);
+        let (publish, snapshots) = mpsc::channel();
+        let (source, target, moved) = (from.clone(), to.clone(), owners.clone());
+        let wait = queue_job(&index, move |db| {
+            let (next, recorded) = save_moved_folders(db, false, &[], source, target, &moved, false)?;
+            assert!(recorded);
+            publish.send(next).unwrap();
+            Ok(())
+        });
+        serve_jobs(&f.db, &inbox, &mut VecDeque::new(), &mut None, |_| panic!("Unexpected second publication"));
+        wait(JOB_START).unwrap();
+        let meta = &snapshots.try_recv().unwrap()["projectMeta"];
+        assert_eq!(snapshots.try_iter().count(), 0);
+        assert_eq!(meta["workspace"]["App"], json!({"description": "Workspace notes", "folder": to, "position": 3}));
+        assert_eq!(meta["group"]["Team"], json!({"description": "Group notes", "folder": to, "position": 7}));
+        assert!(meta["group"]["Deleted"].is_null());
+        assert_eq!(FolderMoves::load(&f.db).unwrap().resolve(&from), Some(to.clone()));
+
+        // Editing metadata between the move and undo must survive restoring just the folder.
+        f.db.execute("UPDATE project_meta SET description = 'Updated notes' WHERE name = 'App'", []).unwrap();
+        let (next, recorded) = save_moved_folders(&f.db, false, &[], to.clone(), from.clone(), &owners, true).unwrap();
+        assert!(recorded);
+        assert_eq!(next["projectMeta"]["workspace"]["App"], json!({"description": "Updated notes", "folder": null, "position": 3}));
+        assert_eq!(next["projectMeta"]["group"]["Team"], json!({"description": "Group notes", "folder": from, "position": 7}));
+        assert!(next["projectMeta"]["group"]["Deleted"].is_null());
+        assert_eq!(FolderMoves::load(&f.db).unwrap().resolve(&to), Some(from));
+    }
+
+    #[test]
+    fn folder_move_save_rolls_back_if_an_owner_or_the_record_fails() {
+        let f = Fixture::new();
+        let from = f.dir.0.join("old");
+        let to = f.dir.0.join("new");
+        let owners = folder_move_owners(&f, &from, &to);
+        let before = snapshot_projects(&f.db).unwrap();
+        for trigger in [
+            "BEFORE UPDATE ON project_meta WHEN NEW.name = 'Team'",
+            "BEFORE INSERT ON folder_moves",
+        ] {
+            f.db.execute_batch(&format!("CREATE TEMP TRIGGER fail_folder_move {trigger}
+                BEGIN SELECT RAISE(ABORT, 'save failed'); END;")).unwrap();
+            let error = save_moved_folders(&f.db, false, &[], from.clone(), to.clone(), &owners, false).unwrap_err();
+            assert_eq!(error.to_string(), "save failed");
+            assert_eq!(snapshot_projects(&f.db).unwrap(), before);
+            assert!(FolderMoves::load(&f.db).unwrap().0.is_empty());
+            f.db.execute("DROP TRIGGER fail_folder_move", []).unwrap();
+        }
     }
 
     #[test]

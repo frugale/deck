@@ -17,25 +17,6 @@ export function rebase(path, from, to) {
   return cleanPath(to).replace(/\/$/, '') + rest;
 }
 
-// Every workspace and group whose folder is the moved one or inside it. Groups without a folder of their own
-// follow their parent; owners with a stored folder, and workspaces on their default one, get the new path saved.
-export function ownerMoves(items, from, to, home) {
-  const moves = [];
-  for (const item of items) {
-    if (item.kind === 'chat' || !item.path) continue;
-    const path = expandHome(item.path, home);
-    if (!under(path, expandHome(from, home))) continue;
-    const next = rebase(path, expandHome(from, home), expandHome(to, home));
-    const same = key(path) === key(expandHome(from, home));
-    moves.push({
-      id: item.id, kind: item.kind, name: item.name, previous: item.folder ?? null,
-      folder: item.folder || item.kind === 'workspace' ? next : null, path: next,
-      how: item.folder ? (same ? 'same' : 'subfolder') : item.kind === 'workspace' ? 'default' : 'inherited',
-    });
-  }
-  return moves;
-}
-
 // Only groups inheriting the moved workspace folder can be assigned a new folder by the backend.
 export function moveGroupTree(item, from, target, home, selected, planned = {}) {
   const eligible = [];
@@ -79,17 +60,6 @@ export function deckAccount(accounts, value) {
   }
   return list.find((account) => String(account.id ?? '').toLowerCase() === wanted)
     ?? list.find((account) => basename(account.configDir) === wanted) ?? null;
-}
-
-// The pids to close now, from a fresh dry run; `unapproved` are apps the user has not agreed to close.
-export function closePlan(blockers, approved) {
-  const pids = [];
-  const unapproved = [];
-  for (const blocker of blockers) {
-    if (Number.isInteger(blocker.pid) && blocker.pid > 0 && approved.has(blocker.app)) pids.push(blocker.pid);
-    else unapproved.push(blocker.app);
-  }
-  return { pids, unapproved: [...new Set(unapproved)] };
 }
 
 // Messages that differ only by the file path they name share a row: quoted paths, "<path>: " and a path at the end are ignored.

@@ -2,20 +2,19 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { cleanPath } from '../src/renderer/projects.mjs';
-import { closePlan, deckAccount, expandHome, groupMessages, moveGroupOptions, moveGroupTree, ownerMoves, rebase, under } from '../src/renderer/move-folder.mjs';
+import { deckAccount, expandHome, groupMessages, moveGroupOptions, moveGroupTree, rebase, under } from '../src/renderer/move-folder.mjs';
 
 // The fields Rust adds to each answer (folder_move/view.rs, tested there).
 const reviewed = (dry) => ({ ...dry, review: {
   from: dry.from ?? '', to: dry.to ?? '', backup: '', destination: dry.destination ?? null, groupFolders: dry.group_folders ?? {},
   rewrites: [], chats: [], blockers: dry.blockers ?? [], notes: [],
 } });
-const finished = (result) => ({ ...result, outcome: {
-  ok: result.ok === true, rolledBack: result.rolled_back === true, app: '', error: '', restored: [], skipped: [], notes: [], backup: '',
-} });
-
-const blockers = [{ app: 'Editor', pid: 71, exe: 'C:\\Editor.exe', restartable: true }];
-assert.deepEqual(closePlan(blockers, new Set(['Editor'])), { pids: [71], unapproved: [] });
-assert.deepEqual(closePlan(blockers, new Set()), { pids: [], unapproved: ['Editor'] });
+const finished = (result, review, owners) => ({
+  status: 'finished', from: result.from ?? review.from, to: result.to ?? review.to, review, owners, saveError: result.saveError ?? null,
+  outcome: {
+    ok: result.ok === true, rolledBack: result.rolled_back === true, app: '', error: '', restored: [], skipped: [], notes: [], backup: '',
+  },
+});
 
 assert.equal(deckAccount([{ id: 'main', configDir: 'C:\\Users\\a\\.claude' }, { id: '5x', configDir: 'C:\\Users\\a\\.claude-claude-5x' }], '.claude-claude-5x').id, '5x');
 assert.equal(deckAccount([], '.claude'), null);
@@ -33,19 +32,6 @@ assert.equal(under('', 'C:/Work'), false);
 assert.equal(rebase('C:\\Work\\App\\src', 'c:/work/app', 'D:/New'), 'D:/New/src');
 assert.equal(rebase('C:/Other', 'C:/Work', 'D:/New'), 'C:/Other');
 assert.equal(expandHome('~/Code', 'C:/Users/a'), 'C:/Users/a/Code');
-
-const owners = [
-  { id: 'workspace:app', kind: 'workspace', name: 'App', folder: null, path: '~/Projects/App' },
-  { id: 'group:infra', kind: 'group', name: 'Infra', folder: null, path: '~/Projects/App' },
-  { id: 'group:deploys', kind: 'group', name: 'Deploys', folder: 'C:/Users/a/Projects/App/Deploys', path: 'C:/Users/a/Projects/App/Deploys' },
-  { id: 'group:far', kind: 'group', name: 'Far', folder: 'D:/Far', path: 'D:/Far' },
-  { id: 'chat:1', kind: 'chat', name: 'Chat' },
-];
-assert.deepEqual(ownerMoves(owners, '~/Projects/App', 'D:/Work/App', 'C:/Users/a').map(({ id, how, folder, path }) => [id, how, folder, path]), [
-  ['workspace:app', 'default', 'D:/Work/App', 'D:/Work/App'],
-  ['group:infra', 'inherited', null, 'D:/Work/App'],
-  ['group:deploys', 'subfolder', 'D:/Work/App/Deploys', 'D:/Work/App/Deploys'],
-]);
 
 const locked = (name) => `Frugal: C:\\Deck data\\EBWebView\\${name}: could not check saved paths: [Errno 13] Permission denied: 'C:\\\\Deck data\\\\EBWebView\\\\${name}'`;
 assert.deepEqual(groupMessages([locked('lockfile'), 'Rider: Locked.', locked('Cookies'), '/home/a/x: busy', '/home/a/y: busy']), [
@@ -65,31 +51,48 @@ const view = (start, end) => app.slice(app.indexOf(start), app.indexOf(end));
 const optionsSource = view('const moveConflictModes', 'async function checkFolderMove');
 const checkSource = view('async function checkFolderMove', 'function moveTarget');
 const flow = optionsSource + view('const movePause =', "moveDialog.addEventListener('cancel'");
-function undoHarness({ blockers = [], result = { ok: true, items: [] }, preview = (from, to) => ({ from, to, blockers }) } = {}) {
-  const calls = { moves: [], options: [], saved: [], recorded: [], steps: [], offers: [] };
-  const item = (id, kind, name) => [id, { id, kind, name, description: '' }];
+const stepSource = view("window.__TAURI__.event.listen('projects:move-step'", 'function moveChats');
+function moveHarness({ reply, result = { ok: true }, owners = [] } = {}) {
+  const calls = { moves: [], steps: [], offers: [] };
+  const item = (id, kind, name) => [id, { id, kind, name, description: 'Keep this local', path: 'C:/Work/App', folder: null }];
+  let emitStep;
   const context = vm.createContext({
-    cleanPath, closePlan, expandHome, moveGroupOptions, ownerMoves, setTimeout,
+    moveGroupOptions, setTimeout,
+    window: { __TAURI__: { event: { listen: (event, callback) => {
+      assert.equal(event, 'projects:move-step');
+      emitStep = (step) => callback({ payload: [step] });
+    } } } },
     move: null, projectBusy: false, projectSignature: '',
     moveDialog: { open: false, showModal() { this.open = true; } },
-    projectModel: { items: new Map([item('workspace:app', 'workspace', 'App'), item('group:deploys', 'group', 'Deploys')]) },
+    projectModel: { items: new Map([
+      item('workspace:app', 'workspace', 'App'), item('group:deploys', 'group', 'Deploys'), item('chat:one', 'chat', 'Chat'),
+    ]) },
     t: (key) => key,
     moveChats: () => [],
-    drawMove: () => {},
+    drawMove: () => {
+      const step = vm.runInContext('move.steps?.[move.at]', context);
+      if (step === 'apps') calls.steps.push(step);
+    },
     refreshAfterProjectChange: async () => {},
     projectUndo: (message, undo) => calls.offers.push({ message, undo }),
-    setProjectMeta: async (target, name, description, folder) => calls.saved.push([target.id, folder]),
     deck: {
-      recordFolderMove: async (from, to) => calls.recorded.push([from, to]),
-      moveFolder: async (from, to, options = {}) => {
-        calls.moves.push([from, to, Boolean(options.dryRun), [...options.closeApps ?? []]]);
-        calls.options.push(JSON.parse(JSON.stringify(options)));
-        calls.steps.push(vm.runInContext('move.steps[move.at]', context));
-        return options.dryRun ? reviewed(preview(from, to, options)) : finished(result);
+      runFolderMove: async (request) => {
+        calls.moves.push(JSON.parse(JSON.stringify(request)));
+        const step = () => vm.runInContext('move.steps[move.at]', context);
+        calls.steps.push(step());
+        if (reply) return reply;
+        emitStep(request.undo ? 'undo-move' : 'run');
+        calls.steps.push(step());
+        if (result.ok) {
+          emitStep(request.undo ? 'undo-reopen' : 'save');
+          calls.steps.push(step());
+        }
+        const review = reviewed({ from: request.from, to: request.to, ...result }).review;
+        return finished(result, review, request.undo ?? owners);
       },
     },
   });
-  vm.runInContext(flow, context);
+  vm.runInContext(flow + stepSource, context);
   const done = {
     id: 'workspace:app', name: 'App', rename: false, home: 'C:/Users/a', from: 'C:/Work/App', to: 'D:/App', approved: ['Editor'],
     owners: [{ id: 'workspace:app', previous: null, folder: 'D:/App' }, { id: 'group:deploys', previous: 'C:/Work/App/Deploys', folder: 'D:/App/Deploys' }],
@@ -99,37 +102,38 @@ function undoHarness({ blockers = [], result = { ok: true, items: [] }, preview 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 {
-  const { calls, context, done } = undoHarness({ blockers: [{ app: 'Editor', pid: 7 }] });
+  const { calls, context, done } = moveHarness();
   context.startFolderUndo(done);
   assert.equal(context.moveDialog.open, true);
   assert.equal(context.move.phase, 'progress', 'undo goes straight to progress, with no review');
   assert.deepEqual([...context.move.steps], ['undo-chats', 'undo-restore', 'undo-move', 'undo-reopen']);
   await settle();
   assert.equal(context.move.phase, 'undone');
-  assert.deepEqual(calls.moves, [['D:/App', 'C:/Work/App', true, []], ['D:/App', 'C:/Work/App', false, [7]]]);
-  assert.deepEqual(calls.steps, ['undo-restore', 'undo-move']);
-  assert.deepEqual(calls.recorded, [['D:/App', 'C:/Work/App']]);
-  assert.deepEqual(calls.saved, [['workspace:app', null], ['group:deploys', 'C:/Work/App/Deploys']]);
+  assert.deepEqual(calls.moves, [{
+    from: 'D:/App', to: 'C:/Work/App', conflict: null, groupFolders: null,
+    owners: [], reopen: true, approved: ['Editor'], reviewed: null, undo: done.owners,
+  }]);
+  assert.deepEqual(calls.steps, ['undo-restore', 'undo-move', 'undo-reopen']);
   assert.equal(context.move.to, 'C:/Work/App');
 }
 {
-  const { calls, context, done } = undoHarness({ blockers: [{ app: 'Rider', pid: 9 }] });
+  const { calls, context, done } = moveHarness({ reply: { status: 'unapproved', apps: ['Rider'], allHavePids: true } });
   context.startFolderUndo(done);
   await settle();
   assert.equal(context.move.phase, 'failed', 'an app the move never closed stops the undo');
   assert.equal(context.move.outcome.error, 'move.error.undo-apps');
-  assert.equal(calls.moves.some(([, , dry]) => !dry), false);
-  assert.deepEqual(calls.saved, []);
+  assert.deepEqual(calls.steps, ['undo-restore']);
 }
 {
-  const { calls, context, done } = undoHarness({ result: { ok: false, rolled_back: true, items: [] } });
+  const { calls, context, done } = moveHarness({ result: { ok: false, rolled_back: true } });
   context.startFolderUndo(done);
   await settle();
   assert.equal(context.move.phase, 'failed');
-  assert.deepEqual(calls.saved, []);
+  assert.equal(context.move.outcome.rolledBack, true);
+  assert.deepEqual(calls.steps, ['undo-restore', 'undo-move']);
 }
 {
-  const { calls, context, done } = undoHarness();
+  const { calls, context, done } = moveHarness();
   context.projectBusy = true;
   context.startFolderUndo(done);
   assert.equal(context.move, null);
@@ -184,9 +188,6 @@ assert.equal(tree.root.groups[0].candidate, 'D:/App/Team');
 assert.equal(tree.root.groups[0].groups[0].candidate, 'D:/App/Team/Web');
 assert.equal(tree.root.groups[0].groups[0].path, 'D:/App/Team/Web (2)');
 assert.equal(tree.root.groups[1].groups[0].path, 'E:/External');
-assert.deepEqual(closePlan([{ pid: null, app: 'Locked folder' }], new Set(['Locked folder'])),
-  { pids: [], unapproved: ['Locked folder'] });
-
 const destination = {
   path: to, files: 37, folders: 4,
   merge: { to, files_clashing: 2, backup: true },
@@ -220,27 +221,75 @@ for (const conflict of ['merge', 'replace', 'separate']) {
   assert.equal(state.model.destination[conflict].backup, conflict !== 'separate');
 
   const dry = { from, to: target, destination, group_folders: { Team: target + '/Team' } };
-  const { context, calls } = undoHarness({
-    preview: (source, target, options) => options.conflict ? dry : { from: source, to: target },
-    result: { ok: true, ...dry },
-  });
-  context.move = { ...state, phase: 'review', model: reviewed(dry).review, approved: new Set(), reopen: true };
+  const owners = [{ id: 'workspace:app', previous: null, folder: target }];
+  const { context, calls } = moveHarness({ result: { ok: true, ...dry }, owners });
+  context.move = { ...state, phase: 'review', model: reviewed(dry).review, approved: new Set(['Editor']), reopen: true };
   await context.runFolderMove();
   assert.equal(context.move.phase, 'result');
-  assert.deepEqual(calls.moves.slice(0, 2), [[from, to, true, []], [from, to, false, []]]);
-  assert.deepEqual(calls.options, [
-    { conflict, groupFolders: groups, dryRun: true },
-    { conflict, groupFolders: groups, closeApps: [], reopen: false },
-  ]);
-  assert.deepEqual(calls.recorded, [[from, target]]);
+  assert.deepEqual(calls.moves, [{
+    from, to, conflict, groupFolders: groups, reopen: true, approved: ['Editor'], undo: null,
+    reviewed: { destination, to: target, groupFolders: dry.group_folders },
+    owners: [
+      { id: 'workspace:app', kind: 'workspace', name: 'App', path: from, folder: null },
+      { id: 'group:deploys', kind: 'group', name: 'Deploys', path: from, folder: null },
+    ],
+  }]);
+  assert.deepEqual(calls.steps, ['chats', 'run', 'save']);
   assert.equal(context.move.undoable.to, target);
   context.startFolderUndo(context.move.undoable);
   await settle();
-  assert.deepEqual(calls.moves[2], [target, from, true, []]);
-  assert.deepEqual(calls.options[2], { conflict: null, groupFolders: null, dryRun: true });
+  assert.deepEqual(calls.moves[1], {
+    from: target, to: from, conflict: null, groupFolders: null, reopen: true, approved: ['Editor'],
+    reviewed: null, undo: owners, owners: [],
+  });
 }
 
-assert.match(bridge, /invoke\('projects:move', \{ from, to, dryRun, closeApps, reopen, conflict, groupFolders \}\)/);
+const fresh = reviewed({ from, to, blockers: [{ app: 'Rider', pid: 9 }] }).review;
+async function runReview(options, model = fresh) {
+  const { context, calls } = moveHarness(options);
+  context.move = { ...state, phase: 'review', model, approved: new Set(['Editor']), reopen: true };
+  await context.runFolderMove();
+  assert.equal(calls.moves.length, 1);
+  return { move: context.move, calls };
+}
+{
+  const { move, calls } = await runReview({ reply: { status: 'destinationChanged', destination } });
+  assert.equal(move.phase, 'review');
+  assert.equal(move.step, 1);
+  assert.equal(move.destination, destination);
+  assert.equal(move.model, null);
+  assert.equal(move.error, 'move.destination.changed');
+  assert.deepEqual(calls.steps, ['chats']);
+}
+for (const allHavePids of [true, false]) {
+  const { move, calls } = await runReview({ reply: { status: 'unapproved', review: fresh, apps: ['Rider'], allHavePids } });
+  assert.equal(move.phase, 'review');
+  assert.equal(move.step, 3);
+  assert.equal(move.model, fresh);
+  assert.equal(move.notice, allHavePids ? 'move.apps.new' : '');
+  assert.deepEqual(calls.steps, ['chats']);
+}
+for (const unknown of [false, true]) {
+  const { move } = await runReview({ reply: { status: 'error', error: 'Move failed', unknown } });
+  assert.equal(move.phase, 'failed');
+  assert.equal(move.outcome.error, 'Move failed');
+  assert.equal(move.outcome.unknown, unknown);
+}
+{
+  const { move, calls } = await runReview({ result: { ok: true, saveError: 'Database locked' } });
+  assert.equal(move.phase, 'result');
+  assert.equal(move.warning, 'move.error.deck');
+  assert.deepEqual(calls.steps, ['chats', 'apps', 'run', 'save']);
+}
+{
+  const { move, calls } = await runReview({ result: { ok: false, rolled_back: true } });
+  assert.equal(move.phase, 'failed');
+  assert.equal(move.outcome.rolledBack, true);
+  assert.deepEqual(calls.steps, ['chats', 'apps', 'run']);
+}
+
+assert.match(bridge, /runFolderMove: \(movement\) => invoke\('projects:move-run', \{ movement \}\)/);
+assert.match(main, /projects_move::projects_move_run,/);
 assert.match(view('function moveGroups()', 'function moveSection('), /for \(const value of \['empty', 'files'\]\)/);
 assert.match(view('function moveFooter()', 'function moveTitle()'), /if \(move\.step === 3\) checkFolderMove\(\);/);
 assert.match(view('function drawMove(', 'const movePause'), /move\.step === 2 \? moveGroups\(\) : moveReview\(\)/);

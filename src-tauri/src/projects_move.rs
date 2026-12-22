@@ -1,5 +1,6 @@
 use crate::folder_move::{self, ConflictMode, GroupFolders, Locations, MoveProgress, MoveRequest};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -100,47 +101,230 @@ fn run_move(request: MoveRequest<'_>, dry_run: bool, progress: impl FnMut(MovePr
         .map_err(|error| error.to_string().lines().collect::<Vec<_>>().join(" "))
 }
 
-#[tauri::command]
-pub async fn projects_move(
-    app: AppHandle,
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoveRun {
     from: String,
     to: String,
-    dry_run: bool,
-    close_apps: Vec<u32>,
-    reopen: bool,
     conflict: Option<ConflictMode>,
     group_folders: Option<GroupFolders>,
-) -> Result<Value, String> {
-    const PROGRESS_EVENT: &str = "projects:move-progress";
+    reviewed: Option<ReviewedMove>,
+    approved: HashSet<String>,
+    reopen: bool,
+    owners: Vec<Owner>,
+    undo: Option<Vec<OwnerMove>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewedMove {
+    #[serde(default)]
+    destination: Value,
+    #[serde(default)]
+    to: Value,
+    #[serde(default)]
+    group_folders: Value,
+}
+
+fn destination_changed(dry: &Value, reviewed: &ReviewedMove) -> bool {
+    fn groups(value: &Value) -> Option<&Value> {
+        (!value.is_null() && !value.as_object().is_some_and(|groups| groups.is_empty())).then_some(value)
+    }
+    dry["destination"] != reviewed.destination || dry["to"] != reviewed.to
+        || groups(&dry["group_folders"]) != groups(&reviewed.group_folders)
+}
+
+#[derive(Default)]
+struct ClosePlan {
+    pids: Vec<u32>,
+    unapproved: Vec<String>,
+    all_have_pids: bool,
+}
+
+fn blocker_pid(blocker: &Value) -> Option<u32> {
+    blocker["pid"].as_f64()
+        .filter(|&pid| pid > 0.0 && pid <= f64::from(u32::MAX) && pid.fract() == 0.0)
+        .map(|pid| pid as u32)
+}
+
+fn close_plan(review: &Value, approved: &HashSet<String>) -> ClosePlan {
+    let mut plan = ClosePlan { all_have_pids: true, ..Default::default() };
+    for blocker in review["blockers"].as_array().into_iter().flatten() {
+        let pid = blocker_pid(blocker);
+        plan.all_have_pids &= pid.is_some();
+        let app = blocker["app"].as_str().unwrap_or_default();
+        if let Some(pid) = pid.filter(|_| approved.contains(app)) {
+            plan.pids.push(pid);
+        } else if !plan.unapproved.iter().any(|name| name == app) {
+            plan.unapproved.push(app.to_owned());
+        }
+    }
+    plan
+}
+
+#[derive(Deserialize)]
+struct Owner {
+    id: String,
+    kind: String,
+    name: String,
+    path: Option<String>,
+    folder: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub(crate) struct OwnerMove {
+    pub id: String,
+    pub kind: String,
+    pub name: String,
+    pub previous: Option<String>,
+    pub folder: Option<String>,
+    path: String,
+    how: OwnerMoveKind,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum OwnerMoveKind {
+    Same,
+    Subfolder,
+    Default,
+    Inherited,
+}
+
+fn expand_home(path: &str, home: &str) -> String {
+    let path = crate::session_views::clean_path(path);
+    match path.strip_prefix('~').filter(|rest| rest.is_empty() || rest.starts_with('/')) {
+        Some(rest) => format!("{}{rest}", home.strip_suffix('/').unwrap_or(home)),
+        None => path,
+    }
+}
+
+fn owner_moves(items: Vec<Owner>, from: &str, to: &str, home: &str) -> Vec<OwnerMove> {
+    let from = expand_home(from, home);
+    let from = from.trim_end_matches('/');
+    let key = from.to_lowercase();
+    if key.is_empty() { return Vec::new(); }
+    let prefix = format!("{key}/");
+    let to = expand_home(to, home);
+    let to = to.trim_end_matches('/');
+    items.into_iter().filter_map(|item| {
+        if item.kind == "chat" { return None; }
+        let path = expand_home(item.path.as_deref()?, home);
+        let path = path.trim_end_matches('/');
+        let path_key = path.to_lowercase();
+        let same = path_key == key;
+        if !same && !path_key.starts_with(&prefix) { return None; }
+        // The renderer sliced the original path at the source length in UTF-16 code units.
+        let rest: Vec<_> = path.encode_utf16().skip(from.encode_utf16().count()).collect();
+        let next = format!("{to}{}", String::from_utf16_lossy(&rest));
+        let stored = item.folder.as_ref().is_some_and(|folder| !folder.is_empty());
+        let how = match (stored, same, item.kind.as_str()) {
+            (true, true, _) => OwnerMoveKind::Same,
+            (true, false, _) => OwnerMoveKind::Subfolder,
+            (false, _, "workspace") => OwnerMoveKind::Default,
+            _ => OwnerMoveKind::Inherited,
+        };
+        Some(OwnerMove {
+            id: item.id,
+            kind: item.kind,
+            name: item.name,
+            previous: item.folder,
+            folder: (how != OwnerMoveKind::Inherited).then(|| next.clone()),
+            path: next,
+            how,
+        })
+    }).collect()
+}
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub(crate) enum MoveRunResult {
+    DestinationChanged { destination: Value },
+    Unapproved { review: Value, apps: Vec<String>, all_have_pids: bool },
+    Error { error: String, unknown: bool },
+    Finished {
+        review: Value,
+        outcome: Value,
+        from: String,
+        to: String,
+        owners: Vec<OwnerMove>,
+        save_error: Option<String>,
+    },
+}
+
+const PROGRESS_EVENT: &str = "projects:move-progress";
+const STEP_EVENT: &str = "projects:move-step";
+
+#[tauri::command]
+pub async fn projects_move_run(app: AppHandle, movement: MoveRun) -> MoveRunResult {
+    use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+
+    let running = Arc::new(AtomicBool::new(false));
+    let started = running.clone();
     let events = app.clone();
+    let undoing = movement.undo.is_some();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        with_move_request(&from, &to, |request| {
+        with_move_request(&movement.from, &movement.to, |request| {
             let request = MoveRequest {
-                close_apps: &close_apps,
-                reopen,
-                conflict: conflict.unwrap_or_default(),
-                group_folders: group_folders.as_ref(),
+                conflict: movement.conflict.unwrap_or_default(),
+                group_folders: movement.group_folders.as_ref(),
                 ..request
             };
-            let mut value = run_move(request, dry_run, |progress| {
-                if !dry_run {
-                    let _ = events.emit(PROGRESS_EVENT, [progress]);
-                }
-            })?;
-            // The dialog reads review from a dry run and outcome from a move.
-            if dry_run {
-                value["review"] = folder_move::view::review(&value);
-            } else {
-                value["outcome"] = folder_move::view::outcome(&value);
+            let dry = run_move(request, true, |_| {})?;
+            if !undoing && destination_changed(&dry, movement.reviewed.as_ref().ok_or_else(invalid)?) {
+                return Ok(MoveRunResult::DestinationChanged { destination: dry["destination"].clone() });
             }
-            Ok(value)
+            if let Some(error) = dry["error"].as_str().filter(|error| !error.is_empty()) {
+                return Err(error.to_owned());
+            }
+            let review = folder_move::view::review(&dry);
+            let plan = close_plan(&review, &movement.approved);
+            if !plan.unapproved.is_empty() {
+                return Ok(MoveRunResult::Unapproved {
+                    review, apps: plan.unapproved, all_have_pids: plan.all_have_pids,
+                });
+            }
+            let _ = events.emit(STEP_EVENT, [if undoing { "undo-move" } else { "run" }]);
+            started.store(true, Ordering::Relaxed);
+            let result = run_move(MoveRequest {
+                close_apps: &plan.pids,
+                reopen: movement.reopen && !plan.pids.is_empty(),
+                ..request
+            }, false, |progress| {
+                let _ = events.emit(PROGRESS_EVENT, [progress]);
+            })?;
+            let outcome = folder_move::view::outcome(&result);
+            let home = crate::session_views::clean_path(&request.locations.home.to_string_lossy());
+            let path = |key: &str, input: &str| {
+                result[key].as_str().or_else(|| review[key].as_str().filter(|path| !path.is_empty()))
+                    .map_or_else(|| expand_home(input, &home), crate::session_views::clean_path)
+            };
+            let from = path("from", &movement.from);
+            let to = path("to", &movement.to);
+            let owners = if outcome["ok"] == true {
+                movement.undo.unwrap_or_else(|| owner_moves(movement.owners, &from, &to, &home))
+            } else {
+                Vec::new()
+            };
+            Ok(MoveRunResult::Finished { review, outcome, from, to, owners, save_error: None })
         })
-    })
-    .await;
-    if !dry_run {
-        let _ = app.emit(PROGRESS_EVENT, [Value::Null]);
+    }).await;
+    // A real run always clears its progress, even if the worker fails.
+    let unknown = running.load(Ordering::Relaxed);
+    if unknown { let _ = app.emit(PROGRESS_EVENT, [Value::Null]); }
+    match result.map_err(|error| error.to_string()).and_then(|result| result) {
+        Ok(MoveRunResult::Finished { review, outcome, from, to, owners, .. }) => {
+            let save_error = if outcome["ok"] == true {
+                let _ = app.emit(STEP_EVENT, [if undoing { "undo-reopen" } else { "save" }]);
+                crate::index::save_folder_move(&app, PathBuf::from(&from), PathBuf::from(&to), owners.clone(), undoing).await.err()
+            } else {
+                None
+            };
+            MoveRunResult::Finished { review, outcome, from, to, owners, save_error }
+        }
+        Ok(result) => result,
+        Err(error) => MoveRunResult::Error { error, unknown },
     }
-    result.map_err(|error| error.to_string())?
 }
 
 #[derive(Default, Serialize)]
@@ -193,7 +377,7 @@ fn check_move(
         let model = folder_move::view::review(&result);
         check.destination = model["destination"].clone();
         check.approved = model["blockers"].as_array().into_iter().flatten()
-            .filter(|blocker| blocker["pid"].as_u64().is_some_and(|pid| pid != 0))
+            .filter(|blocker| blocker_pid(blocker).is_some())
             .filter_map(|blocker| blocker["app"].as_str().map(str::to_owned))
             .collect();
         check.model = Some(model);
@@ -225,6 +409,86 @@ pub async fn projects_move_check(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn compares_the_reviewed_destination_target_and_groups_by_value() {
+        let reviewed = serde_json::from_value(json!({
+            "destination": {"path": "/new", "merge": {"files": 2, "backup": true}},
+            "to": "/new", "groupFolders": {"Team": "/new/Team", "Ops": "/new/Ops"},
+        })).unwrap();
+        let fresh = json!({
+            "destination": {"merge": {"backup": true, "files": 2}, "path": "/new"},
+            "to": "/new", "group_folders": {"Ops": "/new/Ops", "Team": "/new/Team"},
+        });
+        assert!(!destination_changed(&fresh, &reviewed));
+        for (key, value) in [
+            ("destination", Value::Null), ("to", json!("/other")),
+            ("group_folders", json!({"Ops": "/new/Ops (2)", "Team": "/new/Team"})),
+        ] {
+            let mut changed = fresh.clone();
+            changed[key] = value;
+            assert!(destination_changed(&changed, &reviewed), "{key}");
+        }
+
+        let empty = serde_json::from_value(json!({"destination": null, "to": null, "groupFolders": {}})).unwrap();
+        assert!(!destination_changed(&json!({}), &empty));
+        let missing = serde_json::from_value(json!({})).unwrap();
+        assert!(!destination_changed(&json!({"destination": null, "to": null, "group_folders": {}}), &missing));
+    }
+
+    #[test]
+    fn close_plan_requires_an_approved_app_and_positive_integer_pid() {
+        let approved = HashSet::from(["Editor".to_owned(), "Locked folder".to_owned()]);
+        let review = json!({"blockers": [{"app": "Editor", "pid": 71, "exe": "C:\\Editor.exe", "restartable": true}]});
+        let plan = close_plan(&review, &approved);
+        assert_eq!(plan.pids, [71]);
+        assert!(plan.unapproved.is_empty());
+        assert!(plan.all_have_pids);
+        let plan = close_plan(&review, &HashSet::new());
+        assert!(plan.pids.is_empty());
+        assert_eq!(plan.unapproved, ["Editor"]);
+        assert!(plan.all_have_pids);
+
+        let plan = close_plan(&json!({"blockers": [
+            {"app": "Rider", "pid": 9}, {"app": "Locked folder", "pid": null},
+            {"app": "Editor", "pid": 72.0}, {"app": "Editor", "pid": 72},
+            {"app": "Editor", "pid": 1.5}, {"app": "Editor", "pid": -1},
+            {"app": "Editor", "pid": 0}, {"app": "Editor", "pid": "73"},
+            {"app": "Rider", "pid": 13}
+        ]}), &approved);
+        assert_eq!(plan.pids, [72, 72]);
+        assert_eq!(plan.unapproved, ["Rider", "Locked folder", "Editor"]);
+        assert!(!plan.all_have_pids);
+        assert!(close_plan(&json!({}), &approved).all_have_pids);
+    }
+
+    #[test]
+    fn rebases_only_owners_at_or_under_the_source() {
+        use OwnerMoveKind::*;
+        let items = serde_json::from_value(json!([
+            {"id": "workspace:app", "kind": "workspace", "name": "App", "folder": null, "path": "~/Projects/App"},
+            {"id": "group:infra", "kind": "group", "name": "Infra", "folder": null, "path": "~/Projects/App"},
+            {"id": "group:deploys", "kind": "group", "name": "Deploys", "folder": "C:/Users/a/Projects/App/Deploys", "path": "c:\\users\\a\\projects\\app\\Deploys"},
+            {"id": "group:same", "kind": "group", "name": "Same", "folder": "~/PROJECTS/APP", "path": "~/PROJECTS/APP/"},
+            {"id": "group:far", "kind": "group", "name": "Far", "folder": "D:/Far", "path": "D:/Far"},
+            {"id": "group:sibling", "kind": "group", "name": "Sibling", "path": "~/Projects/App2"},
+            {"id": "group:empty", "kind": "group", "name": "Empty", "path": ""},
+            {"id": "chat:1", "kind": "chat", "name": "Chat", "path": "~/Projects/App"}
+        ])).unwrap();
+        let moves = owner_moves(items, "~/Projects/App", "D:/Work/App", "C:/Users/a");
+        let actual: Vec<_> = moves.iter().map(|owner| (
+            owner.id.as_str(), &owner.how, owner.folder.as_deref(), owner.path.as_str(), owner.previous.as_deref(),
+        )).collect();
+        assert_eq!(actual, [
+            ("workspace:app", &Default, Some("D:/Work/App"), "D:/Work/App", None),
+            ("group:infra", &Inherited, None, "D:/Work/App", None),
+            ("group:deploys", &Subfolder, Some("D:/Work/App/Deploys"), "D:/Work/App/Deploys", Some("C:/Users/a/Projects/App/Deploys")),
+            ("group:same", &Same, Some("D:/Work/App"), "D:/Work/App", Some("~/PROJECTS/APP")),
+        ]);
+        assert_eq!(expand_home("~/Code", "C:/Users/a"), "C:/Users/a/Code");
+        assert_eq!(expand_home("~", "/home/a/"), "/home/a");
+        assert_eq!(expand_home("~other/Code", "/home/a"), "~other/Code");
+    }
 
     #[test]
     fn check_without_destination() {

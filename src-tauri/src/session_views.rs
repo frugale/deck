@@ -262,7 +262,7 @@ fn owner(
     }))
 }
 
-fn clean_path(path: &str) -> String {
+pub(crate) fn clean_path(path: &str) -> String {
     let path = trim(path).replace('\\', "/");
     let base = path.trim_end_matches('/');
     let drive = base.len() == 2 && base.as_bytes()[0].is_ascii_alphabetic() && base.ends_with(':');

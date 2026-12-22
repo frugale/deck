@@ -15,7 +15,7 @@ import { mountNotifications, noticeDuration, readSettings as readNotifySettings 
 import { capPassed, capReached, passCap, switchTarget } from './caps.mjs';
 import { deckFrugalItems, fallbackFrugalRows, frugalItem, isFrugalServer, isFrugalSettingsCommand, itemText, optionEntry, parseFrugalValue, projectFolders, projectName, serializeFrugalValue } from './frugal-settings.mjs';
 
-import { closePlan, deckAccount, expandHome, groupMessages, moveGroupOptions, moveGroupTree, ownerMoves, under } from './move-folder.mjs';
+import { deckAccount, expandHome, groupMessages, moveGroupOptions, moveGroupTree, under } from './move-folder.mjs';
 import { PROJECT_ROOT, canPlace, cleanPath, coalesce, effectiveFolder, folderChange, folderNameError, iconAbout, joinFolder, nameError, ownerKey, ownsFolder, pathError, replacedCount } from './projects.mjs';
 import * as Split from './split.mjs';
 import { treeDrag } from './tree-drag.mjs';
@@ -12863,6 +12863,12 @@ window.__TAURI__.event.listen('projects:move-progress', ({ payload: [progress] }
   else notifications.closeKey(key);
 });
 
+window.__TAURI__.event.listen('projects:move-step', ({ payload: [step] }) => {
+  if (move?.phase !== 'progress' || move.steps.indexOf(step) <= move.at) return;
+  if (step === 'run' && move.steps.includes('apps')) moveStep('apps');
+  moveStep(step);
+});
+
 function moveChats(from = move.from) {
   return [...chats.values()].filter((chat) => (chat.state === 'starting' || chat.state === 'running')
     && chat.cwd && under(cleanPath(chat.cwd), expandHome(from, move.home)));
@@ -13692,16 +13698,6 @@ async function reopenMoveChats(stopped) {
   return reopened;
 }
 
-async function saveFolderMove(from, to, owners) {
-  await deck.recordFolderMove(from, to);
-  for (const owner of owners) {
-    const folder = move.undo ? owner.previous : owner.folder;
-    if (!move.undo && (folder === null || folder === owner.previous)) continue;
-    const item = projectModel.items.get(owner.id);
-    if (item) await setProjectMeta(item, item.name, item.description, folder);
-  }
-}
-
 // An undo is the same run in the other direction, with no review and its own four steps.
 async function runFolderMove() {
   const undoing = Boolean(move.undo);
@@ -13719,7 +13715,7 @@ async function runFolderMove() {
       : [waits() && 'wait', 'chats', closing && 'apps', 'run', 'save', 'reopen'].filter(Boolean),
   });
   drawMove(true);
-  let ran = false;
+  let unknown = false;
   try {
     while (waits() && !move.cancelled) await movePause(1000);
     move.waiting = false;
@@ -13728,61 +13724,53 @@ async function runFolderMove() {
       return;
     }
     // Read before anything moves: afterwards a workspace's default folder follows its chats.
-    const items = [...projectModel.items.values()];
+    const owners = undoing ? [] : [...projectModel.items.values()].filter((item) => item.kind !== 'chat')
+      .map(({ id, kind, name, path, folder }) => ({ id, kind, name, path, folder }));
     moveStep(undoing ? 'undo-chats' : 'chats');
     await stopMoveChats(stopped);
     if (undoing) moveStep('undo-restore');
-    // Fresh pids: stopping the chats ended their processes, and apps may have changed while the review was open.
-    const dry = await deck.moveFolder(move.from, move.to, { ...options, dryRun: true });
-    if (!undoing && (JSON.stringify(dry.destination ?? null) !== JSON.stringify(reviewed.destination)
-        || dry.to !== reviewed.to || JSON.stringify(dry.group_folders ?? {}) !== JSON.stringify(reviewed.groupFolders))) {
+    const result = await deck.runFolderMove({
+      from: move.from, to: move.to, ...options, owners, reopen: move.reopen, approved: [...move.approved],
+      reviewed: undoing ? null : { destination: reviewed.destination, to: reviewed.to, groupFolders: reviewed.groupFolders },
+      undo: move.undo?.owners ?? null,
+    });
+    if (result.status === 'destinationChanged') {
       await reopenMoveChats(stopped);
-      Object.assign(move, { phase: 'review', step: 1, destination: dry.destination ?? null,
-        conflict: dry.destination ? options.conflict ?? 'merge' : null, model: null, error: t('move.destination.changed') });
+      Object.assign(move, { phase: 'review', step: 1, destination: result.destination,
+        conflict: result.destination ? options.conflict ?? 'merge' : null, model: null, error: t('move.destination.changed') });
       return;
     }
-    if (dry.error) throw dry.error;
-    const fresh = dry.review;
-    const plan = closePlan(fresh.blockers, move.approved);
-    if (plan.unapproved.length) {
+    if (result.status === 'unapproved') {
       // An undo only closes the apps the user already let the move close.
-      if (undoing) throw t('move.error.undo-apps', { apps: plan.unapproved.join(', ') });
+      if (undoing) throw t('move.error.undo-apps', { apps: result.apps.join(', ') });
       await reopenMoveChats(stopped);
-      const notice = fresh.blockers.some((blocker) => !blocker.pid) ? '' : t('move.apps.new');
-      Object.assign(move, { phase: 'review', step: 3, model: fresh, notice });
+      const notice = result.allHavePids ? t('move.apps.new') : '';
+      Object.assign(move, { phase: 'review', step: 3, model: result.review, notice });
       return;
     }
-    move.model = fresh;
-    if (closing) moveStep('apps');
-    moveStep(undoing ? 'undo-move' : 'run');
-    ran = true;
-    const result = await deck.moveFolder(move.from, move.to, { ...options, closeApps: plan.pids, reopen: move.reopen && plan.pids.length > 0 });
-    ran = false;
+    if (result.status === 'error') {
+      unknown = result.unknown;
+      throw result.error;
+    }
+    move.model = result.review;
     move.outcome = result.outcome;
     if (!move.outcome.ok) {
       await reopenMoveChats(stopped);
       move.phase = 'failed';
       return;
     }
-    const from = cleanPath(result.from ?? (fresh.from || expandHome(move.from, move.home)));
-    const to = cleanPath(result.to ?? (fresh.to || expandHome(move.to, move.home)));
-    const owners = move.undo?.owners ?? ownerMoves(items, from, to, move.home);
+    const { from, to } = result;
     if (!undoing) move.undoable = {
       id: move.id, name: move.name, rename: move.rename, home: move.home, from, to,
-      owners, approved: [...move.approved],
+      owners: result.owners, approved: [...move.approved],
     };
     move.to = to;
-    moveStep(undoing ? 'undo-reopen' : 'save');
-    try {
-      await saveFolderMove(from, to, owners);
-    } catch (error) {
-      move.warning = t('move.error.deck', { error: String(error) });
-    }
+    if (result.saveError !== null) move.warning = t('move.error.deck', { error: result.saveError });
     if (!undoing) moveStep('reopen');
     move.reopened = await reopenMoveChats(stopped);
     move.phase = move.undo ? 'undone' : 'result';
   } catch (error) {
-    move.outcome = { ok: false, rolledBack: false, app: '', error: String(error), restored: [], skipped: [], notes: [], backup: '', unknown: ran };
+    move.outcome = { ok: false, rolledBack: false, app: '', error: String(error), restored: [], skipped: [], notes: [], backup: '', unknown };
     await reopenMoveChats(stopped);
     move.phase = 'failed';
   } finally {
