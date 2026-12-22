@@ -80,10 +80,14 @@ pub(crate) fn review(result: &Value) -> Value {
     let blockers: Vec<Value> = list(result, "blockers")
         .iter()
         .map(|blocker| {
-            json!({
+            let mut row = json!({
                 "app": blocker["app"], "pid": blocker["pid"], "exe": text(blocker, "exe"),
                 "restartable": blocker["restartable"] != false,
-            })
+            });
+            if blocker["lock"] == true {
+                row["lock"] = json!(true);
+            }
+            row
         })
         .collect();
     let groups = match &result["group_folders"] {
@@ -171,6 +175,17 @@ mod tests {
         }));
         let busy = json!({ "busy_chats": [{ "session": "s", "account": "main", "pid": null }] });
         assert_eq!(review(&busy)["chats"], json!([{ "session": "s", "busy": true, "account": "main" }]));
+    }
+
+    #[test]
+    fn review_marks_the_lock_probe() {
+        let view = review(&json!({ "blockers": [
+            { "app": "cannot move a: locked", "pid": null, "lock": true },
+            { "app": "could not list processes", "pid": null },
+        ] }));
+        assert_eq!(view["blockers"][0]["lock"], json!(true));
+        assert_eq!(view["blockers"][0]["app"], "cannot move a: locked");
+        assert!(view["blockers"][1]["lock"].is_null());
     }
 
     #[test]

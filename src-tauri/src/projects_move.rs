@@ -4,6 +4,8 @@ use std::collections::HashSet;
 use serde_json::Value;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tauri::{AppHandle, Emitter, Manager};
 
 fn invalid() -> String {
@@ -97,8 +99,7 @@ fn with_move_request<T>(
 
 fn run_move(request: MoveRequest<'_>, dry_run: bool, progress: impl FnMut(MoveProgress)) -> Result<Value, String> {
     // Unexpected failures stay Err so the renderer can distinguish them from refusals.
-    folder_move::run(request, dry_run, progress)
-        .map_err(|error| error.to_string().lines().collect::<Vec<_>>().join(" "))
+    folder_move::run(request, dry_run, progress).map_err(one_line)
 }
 
 #[derive(Deserialize)]
@@ -256,10 +257,14 @@ pub(crate) enum MoveRunResult {
 
 const PROGRESS_EVENT: &str = "projects:move-progress";
 const STEP_EVENT: &str = "projects:move-step";
+const CHECK_EVENT: &str = "projects:check-progress";
 
 #[tauri::command]
 pub async fn projects_move_run(app: AppHandle, movement: MoveRun) -> MoveRunResult {
-    use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+    use std::sync::atomic::AtomicBool;
+
+    // The run reads everything again; nothing a check read is used or left behind.
+    drop_scan(&SCAN);
 
     let running = Arc::new(AtomicBool::new(false));
     let started = running.clone();
@@ -352,6 +357,141 @@ pub(crate) struct MoveCheck {
     destination_changed: bool,
     back_to_destination: bool,
     approved: Vec<String>,
+    cancelled: bool,
+}
+
+// The one scan kept: checks of the same source share what it read.
+struct Scan {
+    job: Arc<folder_move::Job>,
+    source: String,
+    // The newest check's ticket; older checks are cancelled.
+    latest: AtomicU64,
+    running: AtomicUsize,
+    turn: Mutex<()>,
+}
+
+type Slot = Mutex<Option<Arc<Scan>>>;
+
+static SCAN: Slot = Mutex::new(None);
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Takes a place in the scan of `source`, starting one if needed. A newer check of the same source
+/// keeps the running scan; another source cancels it.
+fn join_scan(
+    slot: &Slot,
+    source: &Path,
+    check: u32,
+    fresh: bool,
+    start: impl FnOnce(&folder_move::Job),
+) -> (Arc<Scan>, u64) {
+    let source = folder_move::path_key(source);
+    let mut slot = locked(slot);
+    let kept = slot
+        .as_ref()
+        .filter(|scan| {
+            scan.source == source
+                && !scan.job.cancelled()
+                && (!fresh || scan.running.load(Ordering::SeqCst) > 0)
+        })
+        .cloned();
+    let scan = kept.unwrap_or_else(|| {
+        if let Some(old) = slot.take() {
+            old.job.cancel();
+        }
+        let job = Arc::new(folder_move::Job::new());
+        start(&job);
+        Arc::new(Scan {
+            job,
+            source,
+            latest: AtomicU64::new(0),
+            running: AtomicUsize::new(0),
+            turn: Mutex::new(()),
+        })
+    });
+    if scan.running.fetch_add(1, Ordering::SeqCst) == 0 {
+        scan.job.restart();
+    }
+    let ticket = scan.latest.fetch_add(1, Ordering::SeqCst) + 1;
+    scan.job.set_check(check);
+    *slot = Some(scan.clone());
+    (scan, ticket)
+}
+
+fn drop_scan(slot: &Slot) {
+    if let Some(scan) = locked(slot).take() {
+        scan.job.cancel();
+    }
+}
+
+// Gives the place back even if the check panics.
+struct Running<'a>(&'a AtomicUsize);
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn run_check(
+    scan: &Scan,
+    ticket: u64,
+    conflict: Option<ConflictMode>,
+    reviewing: bool,
+    mut dry_run: impl FnMut(ConflictMode) -> Result<Value, String>,
+) -> Result<MoveCheck, String> {
+    let _running = Running(&scan.running);
+    let stale = || scan.job.cancelled() || scan.latest.load(Ordering::SeqCst) != ticket;
+    let cancelled = || MoveCheck { cancelled: true, ..Default::default() };
+    // One check reads at a time: a newer one waits and then finds it read.
+    let _turn = locked(&scan.turn);
+    if stale() {
+        return Ok(cancelled());
+    }
+    let result = check_move(conflict, reviewing, |conflict| {
+        if stale() {
+            return Err("the check was cancelled".to_owned());
+        }
+        dry_run(conflict)
+    });
+    if stale() {
+        return Ok(cancelled());
+    }
+    scan.job.finish();
+    result
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoveDestination {
+    destination: Value,
+    conflict: Option<ConflictMode>,
+    error: Option<String>,
+}
+
+// The same destination and default conflict as `check_move` gives.
+fn destination_answer(
+    conflict: Option<ConflictMode>,
+    found: Result<Option<Value>, String>,
+) -> MoveDestination {
+    let (destination, mut error) = match found {
+        Ok(found) => (found.unwrap_or(Value::Null), None),
+        Err(error) => (Value::Null, Some(error)),
+    };
+    let conflict = (!destination.is_null()).then_some(conflict.unwrap_or(ConflictMode::Merge));
+    if conflict == Some(ConflictMode::Refuse) {
+        error = Some(format!(
+            "target already exists: {}",
+            destination["path"].as_str().unwrap_or_default()
+        ));
+    }
+    MoveDestination { destination, conflict, error }
+}
+
+fn one_line(error: impl std::fmt::Display) -> String {
+    error.to_string().lines().collect::<Vec<_>>().join(" ")
 }
 
 fn check_move(
@@ -400,23 +540,61 @@ fn check_move(
 }
 
 #[tauri::command]
+pub async fn projects_move_destination(
+    from: String,
+    to: String,
+    conflict: Option<ConflictMode>,
+) -> Result<MoveDestination, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let found = with_move_request(&from, &to, |request| {
+            folder_move::destination(MoveRequest { conflict: conflict.unwrap_or_default(), ..request })
+                .map_err(one_line)
+        });
+        destination_answer(conflict, found)
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn projects_move_check(
+    app: AppHandle,
     from: String,
     to: String,
     conflict: Option<ConflictMode>,
     group_folders: Option<GroupFolders>,
     reviewing: bool,
+    check: Option<u32>,
+    fresh: Option<bool>,
 ) -> Result<MoveCheck, String> {
     tauri::async_runtime::spawn_blocking(move || {
         with_move_request(&from, &to, |request| {
             let group_folders = if reviewing { group_folders.as_ref() } else { None };
-            check_move(conflict, reviewing, |conflict| {
-                run_move(MoveRequest { conflict, group_folders, ..request }, true, |_| {})
+            let (scan, ticket) = join_scan(
+                &SCAN,
+                request.path,
+                check.unwrap_or_default(),
+                fresh.unwrap_or_default(),
+                |job| {
+                    job.on_progress(move |progress| {
+                        let _ = app.emit(CHECK_EVENT, [progress]);
+                    });
+                },
+            );
+            run_check(&scan, ticket, conflict, reviewing, |conflict| {
+                folder_move::check(MoveRequest { conflict, group_folders, ..request }, &scan.job)
+                    .map_err(one_line)
             })
         })
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub fn projects_move_cancel() {
+    drop_scan(&SCAN);
 }
 
 #[cfg(test)]
@@ -615,6 +793,78 @@ mod tests {
         assert!(check.conflict == Some(ConflictMode::Merge));
         assert_eq!(check.check_error.as_deref(), Some("Access denied"));
         assert!(check.model.is_none());
+    }
+
+    #[test]
+    fn a_newer_check_joins_or_cancels_the_scan() {
+        let slot = Slot::default();
+        let (first, old) = join_scan(&slot, Path::new("C:/work/app"), 1, false, |_| {});
+        let (second, new) = join_scan(&slot, Path::new("C:/work/app"), 2, true, |_| panic!("restarted"));
+        assert!(Arc::ptr_eq(&first, &second));
+        let check = run_check(&first, old, None, false, |_| panic!("superseded")).unwrap();
+        assert!(check.cancelled);
+        let check = run_check(&second, new, None, false, |_| Ok(json!({"to": "/new"}))).unwrap();
+        assert!(!check.cancelled);
+        assert!(check.model.is_some());
+
+        // Finished, so the same source keeps it unless a fresh one is asked for.
+        let (kept, _) = join_scan(&slot, Path::new("C:/work/app"), 3, false, |_| panic!("dropped"));
+        assert!(Arc::ptr_eq(&first, &kept));
+        kept.running.store(0, Ordering::SeqCst);
+        let (fresh, _) = join_scan(&slot, Path::new("C:/work/app"), 4, true, |_| {});
+        assert!(!Arc::ptr_eq(&first, &fresh));
+        assert!(first.job.cancelled());
+
+        let (other, ticket) = join_scan(&slot, Path::new("C:/work/other"), 5, false, |_| {});
+        assert!(fresh.job.cancelled());
+        let check = run_check(&other, ticket, None, false, |_| {
+            drop_scan(&slot);
+            Err("stopped".into())
+        }).unwrap();
+        assert!(check.cancelled);
+        assert!(locked(&slot).is_none());
+    }
+
+    #[test]
+    fn destination_answers_like_the_check() {
+        let destination = json!({"path": "/new"});
+        let answer = destination_answer(None, Ok(Some(destination.clone())));
+        assert!(answer.conflict == Some(ConflictMode::Merge));
+        assert_eq!(answer.destination, destination);
+        assert!(answer.error.is_none());
+        let answer = destination_answer(Some(ConflictMode::Refuse), Ok(Some(destination)));
+        assert_eq!(answer.error.as_deref(), Some("target already exists: /new"));
+        let answer = destination_answer(Some(ConflictMode::Replace), Ok(None));
+        assert!(answer.conflict.is_none() && answer.destination.is_null());
+        let answer = destination_answer(None, Err("source is missing: /old".into()));
+        assert_eq!(answer.error.as_deref(), Some("source is missing: /old"));
+    }
+
+    // Read only, on real folders: set FRUGALE_MEASURE_FROM and FRUGALE_MEASURE_TO, then run
+    // `cargo test --release measures_real_check -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn measures_real_check() {
+        let from = std::env::var("FRUGALE_MEASURE_FROM").expect("FRUGALE_MEASURE_FROM");
+        let to = std::env::var("FRUGALE_MEASURE_TO").expect("FRUGALE_MEASURE_TO");
+        with_move_request(&from, &to, |request| {
+            let slot = Slot::default();
+            for label in ["fresh", "cached"] {
+                let (scan, ticket) = join_scan(&slot, request.path, 1, false, |_| {});
+                let start = std::time::Instant::now();
+                let check = run_check(&scan, ticket, None, false, |conflict| {
+                    folder_move::check(MoveRequest { conflict, ..request }, &scan.job).map_err(one_line)
+                })?;
+                let total = start.elapsed();
+                for (stage, time) in scan.job.take_times() {
+                    eprintln!("{label} {stage}: {} ms", time.as_millis());
+                }
+                let skipped = check.check_error.or(check.error);
+                eprintln!("{label} total: {} ms, error: {skipped:?}", total.as_millis());
+            }
+            Ok(())
+        })
+        .unwrap();
     }
 
     #[test]

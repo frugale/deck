@@ -312,6 +312,8 @@ fn main() {
             index::sessions_saved,
             projects_move::projects_move_run,
             projects_move::projects_move_check,
+            projects_move::projects_move_destination,
+            projects_move::projects_move_cancel,
             chats_export::chats_export,
             chats_export::chats_import,
             index::import_sessions,

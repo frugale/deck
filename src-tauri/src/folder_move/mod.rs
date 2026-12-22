@@ -5,6 +5,8 @@ pub(crate) mod backup;
 mod config;
 pub(crate) mod filesystem;
 pub(crate) mod git;
+mod job;
+mod logs;
 pub(crate) mod registry;
 pub(crate) mod restart;
 mod scan;
@@ -19,6 +21,8 @@ mod tests;
 use anyhow::{bail, Result};
 use apps::{category, move_item, AppPlan};
 use filesystem::{recreated_links, FolderPlan, RecreatedLink};
+pub(crate) use job::Job;
+use job::Stage;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sessions::SessionPlan;
@@ -26,6 +30,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 pub(crate) struct Locations {
@@ -83,7 +88,7 @@ fn data_path(home: &Path, names: &[&str]) -> PathBuf {
         .unwrap_or_else(|| crate::compat::under(home, names[0]))
 }
 
-fn path_key(path: &Path) -> String {
+pub(crate) fn path_key(path: &Path) -> String {
     let path = path
         .components()
         .collect::<PathBuf>()
@@ -363,7 +368,7 @@ pub(crate) fn prepare_folder(
     cwd: &Path,
     dry_run: bool,
 ) -> Result<filesystem::FolderPlan> {
-    let mut folder = inspect_folder(source, target, cwd, dry_run)?;
+    let mut folder = inspect_folder(source, target, cwd, dry_run, &Job::new())?;
     if dry_run {
         if let Err(error) = filesystem::check_windows_locks(source, &folder.entries) {
             folder.blockers.push(one_line(error));
@@ -378,7 +383,13 @@ pub(crate) fn prepare_folder(
     Ok(folder)
 }
 
-fn inspect_folder(source: &Path, target: &Path, cwd: &Path, dry_run: bool) -> Result<FolderPlan> {
+fn inspect_folder(
+    source: &Path,
+    target: &Path,
+    cwd: &Path,
+    dry_run: bool,
+    job: &Job,
+) -> Result<FolderPlan> {
     let mut blockers = Vec::new();
     if relative(&resolve(cwd)?, source).is_some() {
         blockers.push(format!(
@@ -386,7 +397,13 @@ fn inspect_folder(source: &Path, target: &Path, cwd: &Path, dry_run: bool) -> Re
             source.display()
         ));
     }
-    let entries = filesystem::tree(source, dry_run.then_some(&mut blockers))?;
+    let entries = if dry_run {
+        let found = job.source_tree(source)?;
+        blockers.extend(found.1.iter().cloned());
+        found.0.clone()
+    } else {
+        filesystem::tree(source, None)?
+    };
     let links = filesystem::link_targets(source, target, &entries, &mut blockers);
     Ok(FolderPlan {
         entries,
@@ -523,17 +540,57 @@ fn move_result(mut report: Value, ok: bool, rolled_back: bool, items: Vec<Value>
     report
 }
 
+/// Moves, or with `dry_run` plans, scanning everything from scratch.
 pub(crate) fn run(
     request: MoveRequest<'_>,
     dry_run: bool,
+    progress: impl FnMut(MoveProgress),
+) -> Result<Value> {
+    run_in(request, dry_run, progress, Arc::new(Job::new()))
+}
+
+/// A dry run for the dialog: cancellable through `job`, reporting to it and reusing what it read.
+pub(crate) fn check(request: MoveRequest<'_>, job: &Arc<Job>) -> Result<Value> {
+    run_in(request, true, |_| {}, job.clone())
+}
+
+/// What the move would find at the destination, without reading the source, its chats or the apps.
+pub(crate) fn destination(request: MoveRequest<'_>) -> Result<Option<Value>> {
+    let locations = request.locations;
+    let data = registry::read_state(locations)?;
+    let (from, to) = move_paths(request.path, request.to, &data.root, &locations.home)?;
+    if request.conflict == ConflictMode::Refuse
+        && request.group_folders.is_none()
+        && backup::reverse_backup(locations, &from, &to)?.is_some()
+    {
+        return Ok(None);
+    }
+    let (source, target) = validate_move_paths(
+        request.path,
+        request.to,
+        &data.root,
+        locations,
+        request.from_deck,
+        true,
+        true,
+    )?;
+    filesystem::Destination::inspect(&source, &target, locations)?
+        .map(|info| info.report(&source, &target))
+        .transpose()
+}
+
+fn run_in(
+    request: MoveRequest<'_>,
+    dry_run: bool,
     mut progress: impl FnMut(MoveProgress),
+    job: Arc<Job>,
 ) -> Result<Value> {
     let locations = request.locations;
     let mut data = registry::read_state(locations)?;
     let (from, to) = move_paths(request.path, request.to, &data.root, &locations.home)?;
     if request.conflict == ConflictMode::Refuse && request.group_folders.is_none() {
         if let Some(time) = backup::reverse_backup(locations, &from, &to)? {
-            return backup::reverse(request, &from, &to, &time, dry_run, progress);
+            return backup::reverse(request, &from, &to, &time, dry_run, progress, &job);
         }
     }
     let (source, requested_target) = validate_move_paths(
@@ -571,6 +628,8 @@ pub(crate) fn run(
         progress(status);
     };
     let mut plan = AppPlan::new(&source, &target, &locations.home);
+    plan.job = job.clone();
+    plan.lean = dry_run;
     let mut sessions = SessionPlan::default();
     let mut report = MoveReport::default();
     if let Some(info) = &destination {
@@ -622,7 +681,29 @@ pub(crate) fn run(
             Some(lock)
         };
 
-        let mut folder = inspect_folder(&source, &target, request.cwd, dry_run)?;
+        // A check reads the source tree, the transcripts and the app data at the same time.
+        let mut early = None;
+        if dry_run {
+            let processes = processes.as_ref().unwrap_or(&empty);
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    // A failure here shows again below, where it is reported.
+                    let _ = job.source_tree(&source);
+                });
+                scope.spawn(|| {
+                    let mut apps = AppPlan::new(&source, &target, &locations.home);
+                    apps.job = job.clone();
+                    apps.lean = true;
+                    apps.prefetch(locations, processes);
+                });
+                early = Some(job.timed("transcripts", || {
+                    sessions::plan_sessions_with(&source, &target, locations, &job, false)
+                }));
+            });
+            job.check()?;
+        }
+
+        let mut folder = inspect_folder(&source, &target, request.cwd, dry_run, &job)?;
         let groups = registry::plan_groups(locations, request.group_folders, &target)?;
         report.group_folders = groups
             .iter()
@@ -659,9 +740,14 @@ pub(crate) fn run(
             if let Some(layout) = &layout {
                 layout.check_worktrees(&worktrees, &source, &target)?;
             }
-            sessions = sessions::plan_sessions(&source, &target, locations)?;
+            sessions = match early.take() {
+                Some(found) => found?,
+                None => sessions::plan_sessions_with(&source, &target, locations, &job, true)?,
+            };
             plan.include_sessions(&sessions);
-            plan.inspect(locations, processes.as_ref().unwrap_or(&empty))
+            job.timed("apps", || {
+                plan.inspect(locations, processes.as_ref().unwrap_or(&empty))
+            })
         })();
         if let Err(error) = planning {
             if !dry_run {
@@ -669,6 +755,8 @@ pub(crate) fn run(
             }
             folder.blockers.push(one_line(error));
         }
+        job.check()?;
+        job.step(Stage::Changes, 0.0, 0, 1);
         report.index = Some((
             locations.index(),
             registry::indexed_rows(&data, &source, &target).len().max(1),
@@ -676,14 +764,17 @@ pub(crate) fn run(
         if processes.is_none() {
             folder.blockers.push("could not list processes".into());
         }
-        let diagnostics = restart::diagnostics(
-            &mut plan,
-            &sessions,
-            &folder.entries,
-            processes.as_ref().unwrap_or(&empty),
-            request.from_deck,
-            dry_run,
-        );
+        let diagnostics = job.timed("processes and locks", || {
+            restart::diagnostics(
+                &mut plan,
+                &sessions,
+                &folder.entries,
+                processes.as_ref().unwrap_or(&empty),
+                request.from_deck,
+                dry_run,
+            )
+        });
+        job.step(Stage::Changes, 1.0, 1, 1);
         if dry_run {
             inspect_volume(&source, &target, &mut folder);
             report.blockers = diagnostics.blockers;

@@ -1,19 +1,24 @@
 use super::apps::{children, filename, suffix, AppPlan, Content};
 use super::backup::{generic_root, sidecar};
 use super::config::{compact, rewrite_encoded, translate_json, SavedPaths};
-use super::filesystem::{linked, signature};
-use super::sql::Kind;
+use super::filesystem::{linked, signature, Signature};
+use super::job::{lock, Job, Stage};
+use super::sessions::PathRewrite;
+use super::sql::{Kind, SqlEdit};
 use super::{one_line, plain, relative, restart, xml};
 use crate::compat::under;
 use anyhow::{bail, ensure, Result};
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read, Seek};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const CONFIG_LIMIT: u64 = 20 * 1024 * 1024;
+const LIMIT: Duration = Duration::from_secs(20);
 
 fn ignored(name: &str) -> bool {
     matches!(
@@ -159,6 +164,93 @@ impl AppPlan {
         }
     }
 
+    /// Walks and probes the app folders once per job. Which files mention the source does not depend
+    /// on the target, so a later check only looks at those again.
+    pub(super) fn generic_scan(
+        &self,
+        roaming: &Path,
+        local: &Path,
+        home: &Path,
+        processes: &BTreeMap<u32, String>,
+    ) -> Result<Arc<GenericScan>> {
+        let job = &self.job;
+        let cached = lock(&job.cache).generic.clone();
+        if let Some(found) = cached.filter(|_| self.lean) {
+            return Ok(found);
+        }
+        let found = job.timed("generic", || -> Result<_> {
+            let deadline = Instant::now() + LIMIT;
+            let threads = (job.threads() / 2).max(2);
+            let mut seen = BTreeSet::new();
+            let mut roots = Vec::new();
+            for base in [roaming, local, home] {
+                if !seen.insert(base) || !plain(base, base, true)? {
+                    continue;
+                }
+                for app in children(base)? {
+                    let name = filename(&app);
+                    if generic_root(name, base == home)
+                        && !skip_dir(name)
+                        && relative(&app, &self.source).is_none()
+                    {
+                        roots.push((base, app));
+                    }
+                }
+            }
+            let stopped = AtomicBool::new(false);
+            let walked = job.map(threads, &roots, |(base, app)| {
+                walk(job, &self.source, base, app, deadline, &stopped)
+            })?;
+            let items: Vec<_> = walked.into_iter().flatten().collect();
+            let xml_paths = SavedPaths::new(&self.source, &self.target, true);
+            let examiner = self.examiner(&xml_paths, processes, deadline);
+            let done = AtomicUsize::new(0);
+            let hits = job.map(threads, &items, |item| {
+                let hit = match item {
+                    Item::Failed { .. } => true,
+                    Item::File(file) if Instant::now() < deadline => {
+                        !matches!(examiner.examine(file), Ok(Finding::Nothing))
+                    }
+                    Item::File(_) => {
+                        stopped.store(true, Ordering::Relaxed);
+                        false
+                    }
+                };
+                let done = done.fetch_add(1, Ordering::Relaxed) + 1;
+                let fraction = done as f64 / items.len() as f64;
+                job.step(Stage::Apps, 0.5 + fraction / 2.0, done, items.len());
+                hit
+            })?;
+            Ok(Arc::new(GenericScan {
+                items: items
+                    .into_iter()
+                    .zip(hits)
+                    .filter_map(|(item, hit)| hit.then_some(item))
+                    .collect(),
+                stopped: stopped.load(Ordering::Relaxed),
+            }))
+        })?;
+        lock(&job.cache).generic = Some(found.clone());
+        Ok(found)
+    }
+
+    fn examiner<'a>(
+        &'a self,
+        xml_paths: &'a SavedPaths,
+        processes: &'a BTreeMap<u32, String>,
+        deadline: Instant,
+    ) -> Examiner<'a> {
+        Examiner {
+            job: &self.job,
+            rewrite: &self.rewrite,
+            saved: &self.saved,
+            groups: &self.group_folders,
+            xml_paths,
+            processes,
+            deadline,
+        }
+    }
+
     pub(super) fn generic(
         &mut self,
         roaming: &Path,
@@ -166,122 +258,229 @@ impl AppPlan {
         home: &Path,
         processes: &BTreeMap<u32, String>,
     ) -> Result<()> {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        let mut seen = BTreeSet::new();
+        let scan = self.generic_scan(roaming, local, home, processes)?;
         let xml_paths = SavedPaths::new(&self.source, &self.target, true);
-        for base in [roaming, local, home] {
-            if !seen.insert(base) || !plain(base, base, true)? {
-                continue;
+        let job = self.job.clone();
+        let edited: HashSet<_> = self.edits.iter().map(|edit| edit.path.as_path()).collect();
+        let pending: Vec<_> = scan
+            .items
+            .iter()
+            .filter(|item| {
+                let (app, path) = match item {
+                    Item::File(file) => (&file.app, &file.path),
+                    Item::Failed { app, path, .. } => (app, path),
+                };
+                relative(app, &self.target).is_none() && !edited.contains(path.as_path())
+            })
+            .collect();
+        let examiner = self.examiner(&xml_paths, processes, Instant::now() + LIMIT);
+        let findings = job.map((job.threads() / 2).max(2), &pending, |item| match item {
+            Item::File(file) => Some(examiner.examine(file)),
+            Item::Failed { .. } => None,
+        })?;
+        for (item, finding) in pending.into_iter().zip(findings) {
+            match (item, finding) {
+                (Item::File(file), Some(Ok(finding))) => self.apply(file, finding),
+                (Item::File(file), Some(Err(error))) => self.unreadable(&file.path, error),
+                (Item::Failed { error, .. }, _) => match error {
+                    Some(message) => self.skipped.push(message.clone()),
+                    None => self.locked += 1,
+                },
+                (Item::File(_), None) => {}
             }
-            for app in children(base)? {
+        }
+        if scan.stopped {
+            self.skipped
+                .push("Generic saved-path scan stopped after 20 s.".to_owned());
+        }
+        job.step(Stage::Apps, 1.0, scan.items.len(), scan.items.len());
+        Ok(())
+    }
+
+    fn apply(&mut self, file: &Candidate, finding: Finding) {
+        let Candidate { path, owner, .. } = file;
+        match finding {
+            Finding::Nothing => {}
+            Finding::Text {
+                expected,
+                bytes,
+                count,
+            } => self.save_edit(
+                path.clone(),
+                owner,
+                Content::Text {
+                    expected: Some(expected),
+                    bytes,
+                    safe: None,
+                },
+                count,
+                true,
+            ),
+            Finding::Database { running, found } => {
+                self.database(path, owner, Kind::Generic, running, found)
+            }
+            Finding::Manual(note) => {
+                self.manual_update(owner, path, &note, "Update the saved path in the app.")
+            }
+        }
+    }
+
+    fn unreadable(&mut self, path: &Path, error: anyhow::Error) {
+        match unread(path, error) {
+            Some(message) => self.skipped.push(message),
+            None => self.locked += 1,
+        }
+    }
+}
+
+// `None` for a locked or permission-denied path, which is only counted.
+fn unread(path: &Path, error: anyhow::Error) -> Option<String> {
+    let locked = error.downcast_ref::<io::Error>().is_some_and(|e| {
+        e.kind() == io::ErrorKind::PermissionDenied || matches!(e.raw_os_error(), Some(32 | 33))
+    });
+    (!locked).then(|| {
+        format!(
+            "{}: could not check saved paths: {}",
+            path.display(),
+            one_line(error)
+        )
+    })
+}
+
+pub(super) struct Candidate {
+    app: PathBuf,
+    path: PathBuf,
+    rest: PathBuf,
+    owner: String,
+    size: u64,
+}
+
+enum Item {
+    File(Candidate),
+    Failed {
+        app: PathBuf,
+        path: PathBuf,
+        error: Option<String>,
+    },
+}
+
+pub(super) struct GenericScan {
+    items: Vec<Item>,
+    stopped: bool,
+}
+
+// The files of one app folder, three levels deep, in a fixed order.
+fn walk(
+    job: &Job,
+    source: &Path,
+    base: &Path,
+    app: &Path,
+    deadline: Instant,
+    stopped: &AtomicBool,
+) -> Vec<Item> {
+    let name = filename(app);
+    let failed = |path: &Path, error: anyhow::Error| Item::Failed {
+        app: app.to_owned(),
+        path: path.to_owned(),
+        error: unread(path, error),
+    };
+    let mut items = Vec::new();
+    let result = (|| -> Result<()> {
+        if !plain(app, base, true)? {
+            return Ok(());
+        }
+        let mut pending = vec![(app.to_owned(), 0)];
+        while let Some((parent, depth)) = pending.pop() {
+            for path in children(&parent)? {
+                job.check()?;
                 if Instant::now() >= deadline {
-                    self.skipped
-                        .push("Generic saved-path scan stopped after 20 s.".to_owned());
+                    stopped.store(true, Ordering::Relaxed);
                     return Ok(());
                 }
-                let name = filename(&app);
-                if !generic_root(name, base == home)
-                    || skip_dir(name)
-                    || relative(&app, &self.source).is_some()
-                    || relative(&app, &self.target).is_some()
-                {
-                    continue;
-                }
-                let result = (|| {
-                    if !plain(&app, base, true)? {
+                let result = (|| -> Result<()> {
+                    let info = fs::symlink_metadata(&path)?;
+                    let microsoft = name.eq_ignore_ascii_case("microsoft");
+                    if (microsoft
+                        && relative(&path, &app.join("VisualStudio")).is_some()
+                        && (filename(&path).starts_with("16.0_")
+                            || filename(&path) == "privateregistry.bin"))
+                        || linked(&info)
+                        || relative(&path, source).is_some()
+                    {
                         return Ok(());
                     }
-                    let mut pending = vec![(app.clone(), 0)];
-                    while let Some((parent, depth)) = pending.pop() {
-                        if Instant::now() >= deadline {
-                            break;
-                        }
-                        for path in children(&parent)? {
-                            if Instant::now() >= deadline {
-                                break;
-                            }
-                            let result = (|| {
-                                let info = fs::symlink_metadata(&path)?;
-                                let microsoft = name.eq_ignore_ascii_case("microsoft");
-                                if (microsoft
-                                    && relative(&path, &app.join("VisualStudio")).is_some()
-                                    && (filename(&path).starts_with("16.0_")
-                                        || filename(&path) == "privateregistry.bin"))
-                                    || linked(&info)
-                                    || relative(&path, &self.source).is_some()
-                                    || self.edits.iter().any(|edit| edit.path == path)
-                                {
-                                    return Ok(());
-                                }
-                                if info.is_dir() && depth < 2 && !skip_dir(filename(&path)) {
-                                    pending.push((path.clone(), depth + 1));
-                                }
-                                if info.is_file() {
-                                    let rest = path.strip_prefix(&app)?;
-                                    let owner = if microsoft && depth != 0 {
-                                        rest.iter()
-                                            .next()
-                                            .and_then(|name| name.to_str())
-                                            .unwrap_or(name)
-                                    } else {
-                                        name
-                                    };
-                                    self.generic_file(
-                                        &path,
-                                        rest,
-                                        owner,
-                                        info.len(),
-                                        processes,
-                                        deadline,
-                                        &xml_paths,
-                                    )?;
-                                }
-                                Ok(())
-                            })();
-                            if let Err(error) = result {
-                                self.unreadable(&path, error);
-                            }
-                        }
+                    if info.is_dir() && depth < 2 && !skip_dir(filename(&path)) {
+                        pending.push((path.clone(), depth + 1));
+                    }
+                    if info.is_file() {
+                        let rest = path.strip_prefix(app)?;
+                        let owner = if microsoft && depth != 0 {
+                            rest.iter()
+                                .next()
+                                .and_then(|name| name.to_str())
+                                .unwrap_or(name)
+                        } else {
+                            name
+                        };
+                        items.push(Item::File(Candidate {
+                            app: app.to_owned(),
+                            path: path.clone(),
+                            rest: rest.to_owned(),
+                            owner: owner.to_owned(),
+                            size: info.len(),
+                        }));
                     }
                     Ok(())
                 })();
                 if let Err(error) = result {
-                    self.unreadable(&app, error);
-                }
-                if Instant::now() >= deadline {
-                    self.skipped
-                        .push("Generic saved-path scan stopped after 20 s.".to_owned());
-                    return Ok(());
+                    items.push(failed(&path, error));
                 }
             }
         }
         Ok(())
+    })();
+    if let Err(error) = result {
+        items.push(failed(app, error));
     }
+    items
+}
 
-    fn unreadable(&mut self, path: &Path, error: anyhow::Error) {
-        if error.downcast_ref::<io::Error>().is_some_and(|e| {
-            e.kind() == io::ErrorKind::PermissionDenied || matches!(e.raw_os_error(), Some(32 | 33))
-        }) {
-            self.locked += 1;
-        } else {
-            self.skipped.push(format!(
-                "{}: could not check saved paths: {}",
-                path.display(),
-                one_line(error)
-            ));
-        }
-    }
+enum Finding {
+    Nothing,
+    Text {
+        expected: Signature,
+        bytes: Vec<u8>,
+        count: usize,
+    },
+    Database {
+        running: bool,
+        found: (SqlEdit, usize, Vec<String>),
+    },
+    Manual(String),
+}
 
-    fn generic_file(
-        &mut self,
-        path: &Path,
-        rest: &Path,
-        owner: &str,
-        size: u64,
-        processes: &BTreeMap<u32, String>,
-        deadline: Instant,
-        xml_paths: &SavedPaths,
-    ) -> Result<()> {
+// What reading one file needs, shared between threads.
+struct Examiner<'a> {
+    job: &'a Job,
+    rewrite: &'a PathRewrite,
+    saved: &'a SavedPaths,
+    groups: &'a BTreeMap<String, PathBuf>,
+    xml_paths: &'a SavedPaths,
+    processes: &'a BTreeMap<u32, String>,
+    deadline: Instant,
+}
+
+impl Examiner<'_> {
+    fn examine(&self, candidate: &Candidate) -> Result<Finding> {
+        let Candidate {
+            path,
+            rest,
+            owner,
+            size,
+            ..
+        } = candidate;
+        let size = *size;
+        self.job.check()?;
         let mut file = File::open(path)?;
         let mut raw = Vec::new();
         (&mut file).take(16).read_to_end(&mut raw)?;
@@ -295,10 +494,24 @@ impl AppPlan {
             if fs::metadata(wal).is_ok_and(|info| info.is_file() && info.len() > CONFIG_LIMIT) {
                 kind = "SQLite WAL over 20 MB";
             } else {
-                let running = processes
+                let running = self
+                    .processes
                     .values()
                     .any(|name| restart::owner_process(owner, name));
-                return self.sqlite(path, owner, Kind::Generic, Some(deadline), running);
+                let found = SqlEdit::plan(
+                    path,
+                    Kind::Generic,
+                    self.rewrite,
+                    self.saved,
+                    self.groups,
+                    Some(self.deadline),
+                    running,
+                )?;
+                return Ok(if found.1 == 0 && found.2.is_empty() {
+                    Finding::Nothing
+                } else {
+                    Finding::Database { running, found }
+                });
             }
         }
         file.rewind()?;
@@ -307,39 +520,35 @@ impl AppPlan {
         if kind == "LevelDB" && matches!(suffix.as_str(), "ldb" | "sst") && size <= CONFIG_LIMIT {
             (&mut file).take(CONFIG_LIMIT + 1).read_to_end(&mut raw)?;
             if raw.len() as u64 <= CONFIG_LIMIT
-                && leveldb_mentions(&raw, &self.saved, Some(deadline))?
+                && leveldb_mentions(&raw, self.saved, Some(self.deadline))?
             {
-                self.manual_update(
-                    owner,
-                    path,
-                    "found in LevelDB, not rewritable",
-                    "Update the saved path in the app.",
-                );
-                return Ok(());
+                return Ok(Finding::Manual(
+                    "found in LevelDB, not rewritable".to_owned(),
+                ));
             }
             file.rewind()?;
             raw.clear();
         }
         if kind == "text" {
-            let expected = Some(signature(path)?);
+            let expected = signature(path)?;
             (&mut file).take(CONFIG_LIMIT + 1).read_to_end(&mut raw)?;
             if raw.len() as u64 <= CONFIG_LIMIT {
+                if !self.saved.could_mention(&raw) {
+                    return Ok(Finding::Nothing);
+                }
                 match rewrite_encoded(&raw, |text| {
-                    generic_text(text, &suffix, &self.saved, xml_paths)
+                    generic_text(text, &suffix, self.saved, self.xml_paths)
                 }) {
                     Ok((bytes, count)) => {
-                        self.save_edit(
-                            path.to_owned(),
-                            owner,
-                            Content::Text {
+                        return Ok(if count == 0 {
+                            Finding::Nothing
+                        } else {
+                            Finding::Text {
                                 expected,
                                 bytes,
-                                safe: None,
-                            },
-                            count,
-                            true,
-                        );
-                        return Ok(());
+                                count,
+                            }
+                        });
                     }
                     Err(error) if error.to_string().starts_with("rewrite would break") => {
                         return Err(error)
@@ -351,17 +560,12 @@ impl AppPlan {
             }
         }
         let mut chunk = vec![0; 256 * 1024];
-        while Instant::now() < deadline {
+        while Instant::now() < self.deadline {
+            self.job.check()?;
             let size = file.read(&mut chunk)?;
             raw.extend_from_slice(&chunk[..size]);
             if self.saved.mentions(&raw) {
-                self.manual_update(
-                    owner,
-                    path,
-                    &format!("found in {kind}, not rewritable"),
-                    "Update the saved path in the app.",
-                );
-                break;
+                return Ok(Finding::Manual(format!("found in {kind}, not rewritable")));
             }
             if size == 0 {
                 break;
@@ -369,7 +573,7 @@ impl AppPlan {
             let keep = raw.len().saturating_sub(self.saved.overlap);
             raw.drain(..keep);
         }
-        Ok(())
+        Ok(Finding::Nothing)
     }
 }
 

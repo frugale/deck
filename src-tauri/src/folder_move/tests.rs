@@ -7,6 +7,7 @@ use super::sessions::{encode_claude, plan_sessions, rewrite_cwds};
 use super::*;
 use serde_json::{json, Value};
 use std::process::Command;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 struct Fixture {
@@ -1551,6 +1552,297 @@ fn merge_rollback_restores_both_folders_after_late_failure() {
         fs::read(occupied.join("keep.txt")).unwrap(),
         b"concurrent edit"
     );
+}
+
+fn claude_project(f: &Fixture, path: &Path) -> PathBuf {
+    f.locations
+        .home
+        .join(".claude")
+        .join("projects")
+        .join(encode_claude(path))
+}
+
+fn cwd_line(path: &Path) -> String {
+    format!("{}\n", json!({"cwd": path}))
+}
+
+#[test]
+fn parallel_scan_plans_every_project_folder_in_order() {
+    let f = Fixture::new();
+    let home = &f.locations.home;
+    let source = home.join("work").join("app");
+    let target = home.join("moved").join("tool");
+    fs::create_dir_all(&source).unwrap();
+    let own = claude_project(&f, &source);
+    let sub = claude_project(&f, &source.join("sub"));
+    let other = home.join("work").join("other");
+    let mut expected = Vec::new();
+    for number in 0..12 {
+        let file = own.join(format!("{number:02}.jsonl"));
+        f.create(&file, cwd_line(&source));
+        expected.push(file);
+    }
+    // Never mentions the source, yet shares its project folder name: `work-app` against `work/app`.
+    f.create(&own.join("twin.jsonl"), cwd_line(&home.join("work-app")));
+    f.create(&sub.join("chat.jsonl"), cwd_line(&source.join("sub")));
+    expected.push(sub.join("chat.jsonl"));
+    f.create(
+        &claude_project(&f, &other).join("chat.jsonl"),
+        cwd_line(&other),
+    );
+
+    let plan = plan_sessions(&source, &target, &f.locations).unwrap();
+    assert_eq!(plan.transcript_updates[..13], expected[..]);
+    assert_eq!(
+        plan.edits
+            .iter()
+            .map(|edit| &edit.path)
+            .collect::<Vec<_>>(),
+        expected.iter().collect::<Vec<_>>()
+    );
+    assert!(plan
+        .edits
+        .iter()
+        .all(|edit| edit.count == 1 && !edit.content.is_empty()));
+    assert_eq!(
+        plan.skipped,
+        [format!(
+            "{}: ambiguous Claude project encoding; kept directory name",
+            own.display()
+        )]
+    );
+    let renamed = claude_project(&f, &target.join("sub"));
+    assert_eq!(
+        plan.renames,
+        [vec![
+            "rename".to_owned(),
+            sub.display().to_string(),
+            renamed.display().to_string()
+        ]]
+    );
+    assert_eq!(plan.chats.len(), 13);
+    assert!(!plan.snapshots.contains(&claude_project(&f, &other).join("chat.jsonl")));
+}
+
+#[test]
+fn prefilter_accepts_every_spelling_of_the_source() {
+    use super::logs::Mention;
+    use super::sessions::{ascii_json, quote};
+
+    let f = Fixture::new();
+    let home = &f.locations.home;
+    let source = home.join("work").join("My App");
+    let target = home.join("moved");
+    let mention = Mention::new(&source);
+    let plain = source.to_string_lossy().into_owned();
+    let slash = plain.replace('\\', "/");
+    let escaped = |text: &str| -> String {
+        text.encode_utf16()
+            .map(|unit| format!("\\u{unit:04X}"))
+            .collect()
+    };
+    let percent = |text: &str| -> String { text.bytes().map(|b| format!("%{b:02x}")).collect() };
+    let url = if cfg!(windows) { "file:///" } else { "file://" };
+    let mut values = vec![
+        plain.clone(),
+        slash.clone(),
+        format!("{plain}{}src", std::path::MAIN_SEPARATOR),
+        "~/work/My App".to_owned(),
+        "$USER_HOME$/work/My App/src".to_owned(),
+        format!("file://{slash}"),
+        format!("{url}{}", quote(&slash, true)),
+        format!("{url}{}?x=1", quote(&slash, false)),
+        format!("{url}{}", percent(&slash)),
+    ];
+    if cfg!(windows) {
+        values.extend([
+            plain.to_uppercase(),
+            format!("\\\\?\\{plain}"),
+            format!("//?/{slash}"),
+            "~\\work\\my app".to_owned(),
+        ]);
+    }
+    let mut lines: Vec<String> = values
+        .iter()
+        .flat_map(|value| {
+            [
+                json!({ "cwd": value }).to_string(),
+                format!("{{\"cwd\":{}}}", ascii_json(value)),
+                format!("{{\"cwd\":\"{}\"}}", escaped(value)),
+            ]
+        })
+        .collect();
+    lines.push(json!({ "cwd": slash }).to_string().replace('/', "\\/"));
+    lines.push(format!("{{\"c\\u0077d\":{}}}", ascii_json(&plain)));
+    for line in &lines {
+        assert_eq!(
+            rewrite_cwds(line.as_bytes(), &source, &target, home).1,
+            1,
+            "{line}"
+        );
+        assert!(mention.hits(line.as_bytes()), "{line}");
+    }
+    for value in [
+        home.join("work").join("other"),
+        home.join("work").join("My Application"),
+        home.join("work").join("My App-old"),
+    ] {
+        let line = json!({ "cwd": value }).to_string();
+        assert!(!mention.hits(line.as_bytes()), "{line}");
+    }
+    assert!(!mention.hits(br#"{"text":"My App \u001b[0m 50%"}"#));
+
+    // A name that straddles two of the pieces a file is read in, plain and compressed.
+    let line = cwd_line(&source);
+    let at = line.find("My App").unwrap();
+    let padding = "x".repeat((1 << 20) - at - 3 - 1);
+    let data = format!("{padding}\n{line}");
+    let project = claude_project(&f, &source);
+    f.create(&project.join("big.jsonl"), &data);
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), Default::default());
+    std::io::Write::write_all(&mut encoder, data.as_bytes()).unwrap();
+    f.create(&project.join("packed.jsonl.gz"), encoder.finish().unwrap());
+    fs::create_dir_all(&source).unwrap();
+    let plan = plan_sessions(&source, &target, &f.locations).unwrap();
+    assert_eq!(plan.edits.len(), 2);
+}
+
+// Time stamps and the machine's processes differ between two plans of the same move.
+fn comparable(mut report: Value) -> Value {
+    for key in ["backup", "blockers", "open_chats", "busy_chats"] {
+        report.as_object_mut().unwrap().remove(key);
+    }
+    report
+}
+
+fn scanned_fixture() -> (Fixture, PathBuf) {
+    let f = Fixture::new();
+    let home = f.locations.home.clone();
+    let source = home.join("work").join("app");
+    f.create(&source.join("real").join("file"), "inside");
+    f.create(
+        &claude_project(&f, &source).join("chat.jsonl"),
+        cwd_line(&source),
+    );
+    f.create(&home.join(".codex/sessions/day.jsonl"), cwd_line(&source));
+    f.create(
+        &home.join("AppData/Roaming/Sample/settings.json"),
+        json!({ "folder": source }).to_string(),
+    );
+    (f, source)
+}
+
+#[test]
+fn a_check_reuses_its_scan_and_a_run_does_not() {
+    let (f, source) = scanned_fixture();
+    let first = f.locations.home.join("first");
+    let second = f.locations.home.join("second");
+    let job = Arc::new(Job::new());
+    check(planned_move(&f, &source, &first), &job).unwrap();
+    let cached = check(planned_move(&f, &source, &second), &job).unwrap();
+    let fresh = run(planned_move(&f, &source, &second), true, |_| {}).unwrap();
+    assert_eq!(cached["summary"]["codex"], 1, "{cached:#}");
+    assert_eq!(cached["summary"]["claude_transcripts"], 1, "{cached:#}");
+    assert_eq!(cached["summary"]["other"], 2, "{cached:#}");
+    assert_eq!(comparable(cached), comparable(fresh));
+
+    // The cached check keeps its tree; a run walks it again and sees the new link.
+    create_link(
+        &source.join("link"),
+        &source.join("real"),
+        cfg!(windows),
+        true,
+        &source.join("link"),
+    )
+    .unwrap();
+    let cached = check(planned_move(&f, &source, &second), &job).unwrap();
+    assert_eq!(cached["recreated_links"], json!([]));
+    let fresh = run(planned_move(&f, &source, &second), true, |_| {}).unwrap();
+    assert_eq!(fresh["recreated_links"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn a_cancelled_check_stops() {
+    let (f, source) = scanned_fixture();
+    let target = f.locations.home.join("new");
+    let job = Arc::new(Job::new());
+    job.cancel();
+    let error = check(planned_move(&f, &source, &target), &job).unwrap_err();
+    assert_eq!(error.to_string(), "the check was cancelled");
+    assert!(job.cancelled());
+}
+
+#[test]
+fn check_progress_never_goes_back() {
+    let (f, source) = scanned_fixture();
+    let target = f.locations.home.join("new");
+    let job = Arc::new(Job::new());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let events = seen.clone();
+    job.on_progress(move |progress| {
+        events
+            .lock()
+            .unwrap()
+            .push((progress.check, progress.stage, progress.percent));
+    });
+    job.set_check(7);
+    check(planned_move(&f, &source, &target), &job).unwrap();
+    // A second pass of the same check reports its early stages again.
+    job.set_check(8);
+    check(planned_move(&f, &source, &target), &job).unwrap();
+    job.finish();
+    let seen = seen.lock().unwrap();
+    assert!(seen.windows(2).all(|pair| pair[0].2 <= pair[1].2), "{seen:?}");
+    assert_eq!(seen.first().unwrap().0, 7);
+    assert_eq!(seen.last().unwrap().0, 8);
+    assert_eq!(seen.last().unwrap().2, 100);
+}
+
+#[test]
+fn destination_clashes_without_walking_the_source() {
+    let f = Fixture::new();
+    let source = f.locations.home.join("old");
+    let target = f.locations.home.join("new");
+    for file in ["same", "dir/same", "dir/only", "tree/one", "tree/two", "file"] {
+        f.create(&source.join(file), "source");
+    }
+    for file in ["same", "dir/same", "tree", "file/inside", "extra"] {
+        f.create(&target.join(file), "destination");
+    }
+    let found = destination(planned_move(&f, &source, &target))
+        .unwrap()
+        .unwrap();
+    assert_eq!(found["merge"]["files_clashing"], 5, "{found:#}");
+    assert_eq!(found["files"], 5);
+    let dry = run(planned_move(&f, &source, &target), true, |_| {}).unwrap();
+    assert_eq!(dry["destination"], found);
+    let free = f.locations.home.join("free");
+    assert!(destination(planned_move(&f, &source, &free))
+        .unwrap()
+        .is_none());
+}
+
+#[cfg(windows)]
+#[test]
+fn the_lock_probe_marks_its_blocker() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let (f, source) = scanned_fixture();
+    let target = f.locations.home.join("new");
+    let _held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(source.join("real").join("file"))
+        .unwrap();
+    let dry = run(planned_move(&f, &source, &target), true, |_| {}).unwrap();
+    let locks: Vec<_> = view::review(&dry)["blockers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|blocker| blocker["lock"] == true)
+        .cloned()
+        .collect();
+    assert_eq!(locks.len(), 1, "{dry:#}");
 }
 
 #[test]

@@ -1,10 +1,11 @@
 use super::apps::{move_item, AppPlan, Content};
-use super::git::Worktrees;
 use super::filesystem::{
     atomic_write, check_windows_locks, cleanup_source, copy_file, link_targets, linked,
     move_folder, recreated_links, rename, retarget_link, set_stat, signature, tree, RecreatedLink,
     Scratch, Signature, Tree,
 };
+use super::git::Worktrees;
+use super::job::Job;
 use super::registry::{
     backup_root, indexed_rows, lock_state, log_move, restore_index, timestamp, update_registry,
     State,
@@ -23,6 +24,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use super::filesystem::{self, FolderPlan, Layout};
@@ -1937,6 +1939,7 @@ pub(super) fn reverse(
     time: &str,
     dry_run: bool,
     mut progress: impl FnMut(super::MoveProgress),
+    job: &Arc<Job>,
 ) -> Result<Value> {
     let locations = request.locations;
     let path = backup_root(locations)?.join(time);
@@ -1946,12 +1949,19 @@ pub(super) fn reverse(
     progress(step(0));
     let processes = restart::process_list()?;
     if dry_run {
-        let sessions = super::sessions::plan_sessions(from, to, locations)?;
+        plan.job = job.clone();
+        plan.lean = true;
+        let sessions =
+            super::sessions::plan_sessions_with(from, to, locations, job, false)?;
         plan.include_sessions(&sessions);
         plan.inspect(locations, &processes)?;
-        let entries = tree(from, None)?;
+        let found = job.source_tree(from)?;
+        // An unreadable entry stops an undo, with the walk's own error.
+        if !found.1.is_empty() {
+            tree(from, None)?;
+        }
         let diagnostics =
-            restart::diagnostics(&mut plan, &sessions, &entries, &processes, true, true);
+            restart::diagnostics(&mut plan, &sessions, &found.0, &processes, true, true);
         let file = path.join("manifest.json");
         ensure!(plain(&file, &path, false)?, "move backup not found");
         let backup = Backup {

@@ -1,3 +1,4 @@
+use super::logs::{find, Mention};
 use super::sessions::{ascii_json, quote};
 use anyhow::{bail, ensure, Result};
 use serde_json::{Map, Value};
@@ -316,6 +317,9 @@ pub(super) fn xml_escape(text: &str) -> String {
 pub(super) struct SavedPaths {
     forms: Vec<(String, String, Option<usize>)>,
     pub overlap: usize,
+    // The longest piece of the folder name that no form escapes.
+    needle: Vec<u8>,
+    escapes: Mention,
 }
 
 impl SavedPaths {
@@ -387,7 +391,21 @@ impl SavedPaths {
             .collect();
         forms.sort_by_key(|(left, _, _)| std::cmp::Reverse(left.len()));
         let overlap = forms.first().map_or(0, |(left, _, _)| left.len() * 4 + 16);
-        Self { forms, overlap }
+        let needle = source
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .split(|c: char| !c.is_ascii_alphanumeric() && !"-._~".contains(c))
+            .max_by_key(|part| part.len())
+            .unwrap_or_default()
+            .as_bytes()
+            .to_vec();
+        Self {
+            forms,
+            overlap,
+            escapes: Mention::new(source),
+            needle,
+        }
     }
 
     pub(super) fn rewrite(&self, value: &str) -> (String, usize) {
@@ -438,7 +456,31 @@ impl SavedPaths {
         (output, count)
     }
 
+    // The needle in UTF-8, UTF-16 or UTF-32: the zero bytes of the wide ones are passed over.
+    fn spelled(&self, raw: &[u8]) -> bool {
+        let Some((&first, rest)) = self.needle.split_first() else {
+            return true;
+        };
+        let mut from = 0;
+        while let Some(at) = find(raw, from, |byte, _| byte == first) {
+            let mut bytes = raw[at + 1..].iter().filter(|byte| **byte != 0);
+            if rest.iter().all(|expected| bytes.next() == Some(expected)) {
+                return true;
+            }
+            from = at + 1;
+        }
+        false
+    }
+
+    /// False when neither the text nor a JSON string in it can hold the source.
+    pub(super) fn could_mention(&self, raw: &[u8]) -> bool {
+        self.spelled(raw) || raw.windows(2).any(|pair| pair == b"\\u") && self.escapes.hits(raw)
+    }
+
     pub(super) fn mentions(&self, raw: &[u8]) -> bool {
+        if !self.spelled(raw) {
+            return false;
+        }
         self.rewrite(&String::from_utf8_lossy(raw)).1 > 0
             || [raw, raw.get(1..).unwrap_or_default()].iter().any(|bytes| {
                 [true, false].into_iter().any(|little| {

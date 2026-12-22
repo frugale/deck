@@ -1,4 +1,6 @@
-use super::filesystem::{linked, signature, Signature};
+use super::filesystem::{linked, Signature};
+use super::job::{Job, Stage};
+use super::logs::{self, Log, Mention};
 use super::{absolute, lexists, missing, path_key, plain, relative, resolve, Locations};
 use anyhow::{ensure, Result};
 use flate2::{read::MultiGzDecoder, Compression, GzBuilder};
@@ -8,6 +10,7 @@ use std::fmt::Write as _;
 use std::fs::{self, Metadata};
 use std::io::{Read, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::SystemTime;
 
 #[derive(Clone)]
@@ -222,31 +225,38 @@ fn json_strings(line: &[u8]) -> impl Iterator<Item = std::ops::Range<usize>> + '
     })
 }
 
-pub(super) fn translate_jsonl(
+/// Every `cwd` string of a log, at any depth: `record` gets each record's own, `field` gets each one
+/// with the bytes that spell it. `stop` is asked every few MB.
+pub(super) fn cwd_fields(
     raw: &[u8],
-    rewrite: &PathRewrite,
-    mut observe: impl FnMut(&str),
-) -> (Vec<u8>, usize) {
-    let mut output = Vec::with_capacity(raw.len());
-    let mut count = 0;
+    stop: impl Fn() -> bool,
+    mut record: impl FnMut(&str),
+    mut field: impl FnMut(std::ops::Range<usize>, &str),
+) {
+    let (mut at, mut pause) = (0, 0);
     for line in raw.split_inclusive(|b| matches!(*b, b'\r' | b'\n')) {
+        let offset = at;
+        at += line.len();
+        if at >= pause {
+            if stop() {
+                return;
+            }
+            pause = at + 4 * 1024 * 1024;
+        }
         if !(line.windows(5).any(|part| part == b"\"cwd\"")
             || line.windows(2).any(|part| part == b"\\u"))
         {
-            output.extend(line);
             continue;
         }
-        let Ok(record) =
+        let Ok(value) =
             serde_json::from_slice::<Value>(line.strip_prefix(b"\xef\xbb\xbf").unwrap_or(line))
         else {
-            output.extend(line);
             continue;
         };
-        if let Some(cwd) = record["cwd"].as_str() {
-            observe(cwd);
+        if let Some(cwd) = value["cwd"].as_str() {
+            record(cwd);
         }
         let mut previous = None::<std::ops::Range<usize>>;
-        let mut start = 0;
         for token in json_strings(line) {
             if let Some(key) = previous {
                 let delimiter = &line[key.end..token.start];
@@ -258,19 +268,36 @@ pub(super) fn translate_jsonl(
                     && serde_json::from_slice::<String>(&line[key]).is_ok_and(|name| name == "cwd")
                 {
                     let cwd: String = serde_json::from_slice(&line[token.clone()]).unwrap();
-                    let changed = rewrite.rewrite(&cwd);
-                    if changed != cwd {
-                        output.extend(&line[start..token.start]);
-                        output.extend(ascii_json(&changed).as_bytes());
-                        start = token.end;
-                        count += 1;
-                    }
+                    field(offset + token.start..offset + token.end, &cwd);
                 }
             }
             previous = Some(token);
         }
-        output.extend(&line[start..]);
     }
+}
+
+pub(super) fn translate_jsonl(
+    raw: &[u8],
+    rewrite: &PathRewrite,
+    observe: impl FnMut(&str),
+) -> (Vec<u8>, usize) {
+    let mut output = Vec::with_capacity(raw.len());
+    let (mut start, mut count) = (0, 0);
+    cwd_fields(
+        raw,
+        || false,
+        observe,
+        |token, cwd| {
+            let changed = rewrite.rewrite(cwd);
+            if changed != cwd {
+                output.extend(&raw[start..token.start]);
+                output.extend(ascii_json(&changed).as_bytes());
+                start = token.end;
+                count += 1;
+            }
+        },
+    );
+    output.extend(&raw[start..]);
     (output, count)
 }
 
@@ -309,28 +336,27 @@ pub(crate) fn session_id(path: &Path) -> String {
     name[..name.len() - length].to_owned()
 }
 
-fn translate_gzip(
-    raw: Vec<u8>,
-    transform: impl FnOnce(&[u8]) -> (Vec<u8>, usize),
-) -> Result<(Vec<u8>, usize)> {
-    const LIMIT: u64 = 1 << 30;
+pub(super) const GZIP_LIMIT: u64 = 1 << 30;
+
+pub(super) fn gunzip(raw: &[u8]) -> Result<Vec<u8>> {
     let mut data = Vec::new();
-    MultiGzDecoder::new(raw.as_slice())
-        .take(LIMIT + 1)
+    MultiGzDecoder::new(raw)
+        .take(GZIP_LIMIT + 1)
         .read_to_end(&mut data)?;
     ensure!(
-        data.len() as u64 <= LIMIT,
+        data.len() as u64 <= GZIP_LIMIT,
         "compressed transcript is over 1 GiB"
     );
-    let (changed, count) = transform(&data);
-    if count == 0 {
-        return Ok((raw, 0));
-    }
+    Ok(data)
+}
+
+// Keeps the original time stamp of the compressed file.
+pub(super) fn gzip(original: &[u8], data: &[u8]) -> Result<Vec<u8>> {
     let mut encoder = GzBuilder::new()
-        .mtime(u32::from_le_bytes(raw[4..8].try_into()?))
+        .mtime(u32::from_le_bytes(original[4..8].try_into()?))
         .write(Vec::new(), Compression::best());
-    encoder.write_all(&changed)?;
-    Ok((encoder.finish()?, count))
+    encoder.write_all(data)?;
+    Ok(encoder.finish()?)
 }
 
 pub(crate) fn deck_tail<'a>(path: &'a Path) -> Option<&'a Path> {
@@ -503,10 +529,64 @@ impl SessionPlan {
     }
 }
 
+// Which project folder name a `cwd` stands for, before and after the move.
+fn encodings(
+    cwd: &str,
+    bases: &HashSet<String>,
+    rewrite: &PathRewrite,
+    home: &Path,
+    old_cwds: &mut HashSet<String>,
+    new_cwds: &mut HashMap<String, String>,
+) {
+    let path = cwd.strip_prefix("\\\\?\\").unwrap_or(cwd);
+    let unc;
+    let path = if let Some(rest) = cwd.strip_prefix("\\\\?\\UNC\\") {
+        unc = format!("\\\\{rest}");
+        Path::new(&unc)
+    } else {
+        Path::new(path)
+    };
+    if !path.is_absolute() {
+        return;
+    }
+    let Some(candidate) = path
+        .ancestors()
+        .find(|p| bases.contains(&path_key(Path::new(&encode_claude(p)))))
+    else {
+        return;
+    };
+    let value = spelling(candidate);
+    let changed = rewrite.rewrite(&value);
+    if changed == value {
+        old_cwds.insert(path_key(candidate));
+    } else {
+        let encoded = absolute(Path::new(&changed), home).map_or_else(
+            |_| encode_claude(Path::new(&changed)),
+            |p| encode_claude(&p),
+        );
+        new_cwds.insert(path_key(Path::new(&encoded)), encoded);
+    }
+}
+
+fn compressed(path: &Path) -> bool {
+    name(path).to_ascii_lowercase().ends_with(".gz")
+}
+
 pub(crate) fn plan_sessions(
     source: &Path,
     target: &Path,
     locations: &Locations,
+) -> Result<SessionPlan> {
+    plan_sessions_with(source, target, locations, &Job::new(), true)
+}
+
+/// `keep` keeps the rewritten transcripts, for a run that writes them.
+pub(super) fn plan_sessions_with(
+    source: &Path,
+    target: &Path,
+    locations: &Locations,
+    job: &Job,
+    keep: bool,
 ) -> Result<SessionPlan> {
     let home = &locations.home;
     let rewrite = PathRewrite::new(source, target, home);
@@ -553,11 +633,41 @@ pub(crate) fn plan_sessions(
         .chain(aliases.iter().map(|(_, path, _)| (path_key(path), path)))
         .collect();
     let ids = account_ids(locations);
-    for (key, folder) in folders {
+    let folders: Vec<_> = folders.into_iter().collect();
+    let listed = job.map(job.threads(), &folders, |(_, folder)| -> Result<Vec<_>> {
+        Ok(descendants(folder)?
+            .into_iter()
+            .filter(|(file, info)| is_transcript(file) && info.is_file() && !linked(info))
+            .map(|(file, info)| (file, info.len()))
+            .collect())
+    })?;
+    let listed = listed.into_iter().collect::<Result<Vec<_>>>()?;
+    let counts: Vec<_> = listed.iter().map(Vec::len).collect();
+    let files: Vec<_> = listed.into_iter().flatten().collect();
+    let bytes: u64 = files.iter().map(|(_, size)| size).sum();
+    let mention = Mention::new(source);
+    let (read, done) = (AtomicU64::new(0), AtomicUsize::new(0));
+    let scans = job.map(job.threads(), &files, |(file, size)| {
+        let log = logs::scan(job, file, compressed(file), &rewrite, Some(&mention), keep);
+        let read = read.fetch_add(*size, Ordering::Relaxed) + size;
+        let done = done.fetch_add(1, Ordering::Relaxed) + 1;
+        job.step(
+            Stage::Chats,
+            read as f64 / bytes.max(1) as f64,
+            done,
+            files.len(),
+        );
+        log
+    })?;
+    job.step(Stage::Chats, 1.0, files.len(), files.len());
+
+    let mut scans = files.into_iter().zip(scans);
+    for ((key, folder), count) in folders.into_iter().zip(counts) {
         let is_real = physical.contains(&key);
         let mut old_cwds = HashSet::new();
         let mut new_cwds = HashMap::new();
         let mut seen = HashSet::new();
+        let mut unread = Vec::new();
         let mut bases = HashSet::from([path_key(Path::new(name(folder)))]);
         bases.extend(
             aliases
@@ -565,69 +675,42 @@ pub(crate) fn plan_sessions(
                 .filter(|(_, canonical, _)| path_key(canonical) == key)
                 .map(|(alias, _, _)| path_key(Path::new(name(alias)))),
         );
-        for (file, info) in descendants(folder)? {
-            if !is_transcript(&file) || !info.is_file() || linked(&info) {
-                continue;
-            }
+        for ((file, _), log) in scans.by_ref().take(count) {
+            let Log {
+                signature: expected,
+                facts,
+                content,
+            } = log?;
             if is_real
                 && path_key(Path::new(name(folder))) == path_key(Path::new(&encode_claude(source)))
             {
                 plan.snapshots.insert(file.clone());
             }
-            let expected = signature(&file)?;
+            let Some(facts) = facts else {
+                unread.push(file);
+                continue;
+            };
             let account = folder.parent().unwrap().parent().unwrap();
-            let mut transform = |raw: &[u8]| {
-                translate_jsonl(raw, &rewrite, |cwd| {
-                    if seen.insert(cwd.to_owned()) {
-                        let path = cwd.strip_prefix("\\\\?\\").unwrap_or(cwd);
-                        let unc;
-                        let path = if let Some(rest) = cwd.strip_prefix("\\\\?\\UNC\\") {
-                            unc = format!("\\\\{rest}");
-                            Path::new(&unc)
+            for cwd in &facts.cwds {
+                if seen.insert(cwd.clone()) {
+                    encodings(cwd, &bases, &rewrite, home, &mut old_cwds, &mut new_cwds);
+                }
+                if rewrite.rewrite(cwd) != *cwd {
+                    let id = ids.get(&path_key(account)).cloned().unwrap_or_else(|| {
+                        if path_key(account) == path_key(&home.join(".claude")) {
+                            "main".into()
                         } else {
-                            Path::new(path)
-                        };
-                        if path.is_absolute() {
-                            if let Some(candidate) = path
-                                .ancestors()
-                                .find(|p| bases.contains(&path_key(Path::new(&encode_claude(p)))))
-                            {
-                                let value = spelling(candidate);
-                                let changed = rewrite.rewrite(&value);
-                                if changed == value {
-                                    old_cwds.insert(path_key(candidate));
-                                } else {
-                                    let encoded = absolute(Path::new(&changed), home).map_or_else(
-                                        |_| encode_claude(Path::new(&changed)),
-                                        |p| encode_claude(&p),
-                                    );
-                                    new_cwds.insert(path_key(Path::new(&encoded)), encoded);
-                                }
-                            }
+                            name(account).into()
                         }
+                    });
+                    plan.chats
+                        .insert(file.clone(), (session_id(&file), id, expected.modified));
+                    if is_real {
+                        plan.snapshots.insert(file.clone());
                     }
-                    if rewrite.rewrite(cwd) != cwd {
-                        let id = ids.get(&path_key(account)).cloned().unwrap_or_else(|| {
-                            if path_key(account) == path_key(&home.join(".claude")) {
-                                "main".into()
-                            } else {
-                                name(account).into()
-                            }
-                        });
-                        plan.chats
-                            .insert(file.clone(), (session_id(&file), id, expected.modified));
-                        if is_real {
-                            plan.snapshots.insert(file.clone());
-                        }
-                    }
-                })
-            };
-            let raw = fs::read(&file)?;
-            let (content, count) = if name(&file).to_ascii_lowercase().ends_with(".gz") {
-                translate_gzip(raw, transform)?
-            } else {
-                transform(&raw)
-            };
+                }
+            }
+            let count = facts.count(&rewrite);
             if count > 0 && is_real {
                 plan.changes.insert(file.clone(), (count, true));
                 plan.transcript_updates.push(file.clone());
@@ -642,6 +725,19 @@ pub(crate) fn plan_sessions(
                     "{}: Claude junction target is outside the configured projects directories",
                     file.display()
                 ));
+            }
+        }
+        // A file that never mentions the source can still say the folder also belongs elsewhere.
+        if new_cwds.len() == 1 && old_cwds.is_empty() {
+            let logs = job.map(job.threads(), &unread, |file| {
+                logs::scan(job, file, compressed(file), &rewrite, None, false)
+            })?;
+            for log in logs {
+                for cwd in log?.facts.iter().flat_map(|facts| &facts.cwds) {
+                    if seen.insert(cwd.clone()) {
+                        encodings(cwd, &bases, &rewrite, home, &mut old_cwds, &mut new_cwds);
+                    }
+                }
             }
         }
         if new_cwds.len() == 1 && old_cwds.is_empty() {

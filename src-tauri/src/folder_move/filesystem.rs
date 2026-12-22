@@ -1,11 +1,14 @@
+use super::job::{Job, Stage};
 use super::{lexists, missing, one_line, plain, relocated};
 use anyhow::{anyhow, ensure, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs::{self, File, FileTimes, Metadata, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
 #[cfg(windows)]
@@ -261,54 +264,71 @@ fn signature_for(_path: &Path, info: &Metadata) -> Result<Signature> {
     })
 }
 
-pub(crate) fn tree(path: &Path, mut blockers: Option<&mut Vec<String>>) -> Result<Tree> {
+pub(crate) fn tree(path: &Path, blockers: Option<&mut Vec<String>>) -> Result<Tree> {
+    let job = Job::new();
+    tree_with(&job, job.threads(), path, blockers)
+}
+
+/// Walks one level at a time, so folders and entries are read in parallel. Blockers come sorted.
+pub(super) fn tree_with(
+    job: &Job,
+    threads: usize,
+    path: &Path,
+    blockers: Option<&mut Vec<String>>,
+) -> Result<Tree> {
     let mut entries = Tree::new();
-    let mut pending = vec![path.to_owned()];
-    while let Some(directory) = pending.pop() {
-        let children = match fs::read_dir(&directory) {
-            Ok(children) => children,
-            Err(error) => {
-                if let Some(list) = &mut blockers {
-                    list.push(one_line(format!(
-                        "cannot inventory {}: {error}",
-                        directory.display()
-                    )));
-                    continue;
+    let mut failed: Vec<(PathBuf, String, anyhow::Error)> = Vec::new();
+    let mut level = vec![path.to_owned()];
+    let mut walked = 0;
+    while !level.is_empty() {
+        let listed = job.map(threads, &level, |directory| match fs::read_dir(directory) {
+            Ok(children) => children
+                .map(|child| {
+                    child
+                        .map(|child| child.path())
+                        .map_err(|error| (directory.clone(), error))
+                })
+                .collect::<Vec<_>>(),
+            Err(error) => vec![Err((directory.clone(), error))],
+        })?;
+        walked += level.len();
+        level.clear();
+        let mut items = Vec::new();
+        for child in listed.into_iter().flatten() {
+            match child {
+                Ok(item) => items.push(item),
+                Err((directory, error)) => {
+                    let message = format!("cannot inventory {}: {error}", directory.display());
+                    failed.push((directory, message, error.into()));
                 }
-                return Err(error.into());
             }
-        };
-        for child in children {
-            let item = match child {
-                Ok(child) => child.path(),
-                Err(error) => {
-                    if let Some(list) = &mut blockers {
-                        list.push(one_line(format!(
-                            "cannot inventory {}: {error}",
-                            directory.display()
-                        )));
-                        continue;
-                    }
-                    return Err(error.into());
-                }
-            };
-            match signature(&item) {
+        }
+        let found = job.map(threads, &items, |item| signature(item))?;
+        for (item, info) in items.into_iter().zip(found) {
+            match info {
                 Ok(info) => {
+                    let rest = item.strip_prefix(path)?.to_owned();
                     if info.kind == Kind::Directory {
-                        pending.push(item.clone());
+                        level.push(item);
                     }
-                    entries.insert(item.strip_prefix(path)?.to_owned(), info);
+                    entries.insert(rest, info);
                 }
                 Err(error) => {
-                    if let Some(list) = &mut blockers {
-                        list.push(one_line(format!(
-                            "cannot inspect {}: {error}",
-                            item.display()
-                        )));
-                    } else {
-                        return Err(error);
-                    }
+                    let message = format!("cannot inspect {}: {error}", item.display());
+                    failed.push((item, message, error));
                 }
+            }
+        }
+        // The total is unknown until the end: folders walked against folders waiting.
+        let fraction = walked as f64 / (walked + level.len()) as f64;
+        job.step(Stage::Files, fraction * 0.95, entries.len(), 0);
+    }
+    failed.sort_by(|a, b| a.0.cmp(&b.0));
+    match blockers {
+        Some(list) => list.extend(failed.into_iter().map(|(_, message, _)| one_line(message))),
+        None => {
+            if let Some((_, _, error)) = failed.into_iter().next() {
+                return Err(error);
             }
         }
     }
@@ -317,19 +337,34 @@ pub(crate) fn tree(path: &Path, mut blockers: Option<&mut Vec<String>>) -> Resul
 
 pub(crate) fn check_windows_locks(path: &Path, entries: &Tree) -> Result<()> {
     #[cfg(windows)]
-    for item in std::iter::once(Path::new("")).chain(entries.keys().map(PathBuf::as_path)) {
-        let path = if item.as_os_str().is_empty() {
-            path.to_owned()
-        } else {
-            path.join(item)
-        };
-        open_entry(&path, DELETE.0).map_err(|error| {
-            anyhow!(
+    {
+        let items: Vec<_> = std::iter::once(Path::new(""))
+            .chain(entries.keys().map(PathBuf::as_path))
+            .enumerate()
+            .collect();
+        // The first locked item in order wins; nothing after it needs a look.
+        let first = AtomicUsize::new(usize::MAX);
+        let job = Job::new();
+        let failed = job.map(job.threads(), &items, |&(index, item)| {
+            if index > first.load(Ordering::Relaxed) {
+                return None;
+            }
+            let path = if item.as_os_str().is_empty() {
+                path.to_owned()
+            } else {
+                path.join(item)
+            };
+            let error = open_entry(&path, DELETE.0).err()?;
+            first.fetch_min(index, Ordering::Relaxed);
+            Some(anyhow!(
                 "cannot move {}: {}",
                 path.display(),
                 super::windows_error(&error)
-            )
+            ))
         })?;
+        if let Some(error) = failed.into_iter().flatten().next() {
+            return Err(error);
+        }
     }
     #[cfg(not(windows))]
     let _ = (path, entries);
@@ -1075,25 +1110,36 @@ impl Destination {
         }))
     }
 
+    // Source files that meet something here. Only the folders both sides share are looked into, so
+    // the cost follows the destination, not the source.
+    fn clashes(&self, source: &Path) -> Result<usize> {
+        let mut shared = BTreeSet::from([Path::new("")]);
+        let mut clashes = 0;
+        for (path, info) in &self.entries {
+            if !path.parent().is_some_and(|parent| shared.contains(parent)) {
+                continue;
+            }
+            let here = source.join(path);
+            let found = match fs::symlink_metadata(&here) {
+                Err(error) if missing(&error) => continue,
+                other => other?,
+            };
+            if !found.is_dir() || linked(&found) {
+                clashes += 1;
+            } else if info.is_directory() {
+                shared.insert(path);
+            } else {
+                clashes += tree(&here, None)?
+                    .values()
+                    .filter(|info| !info.is_directory())
+                    .count();
+            }
+        }
+        Ok(clashes)
+    }
+
     pub(super) fn report(&self, source: &Path, target: &Path) -> Result<serde_json::Value> {
-        let entries = tree(source, None)?;
-        let destination: BTreeMap<_, _> = self
-            .entries
-            .iter()
-            .map(|(path, info)| (super::path_key(path), info))
-            .collect();
-        let clash = |path: &Path| {
-            destination.contains_key(&super::path_key(path))
-                || path.ancestors().skip(1).any(|parent| {
-                    destination
-                        .get(&super::path_key(parent))
-                        .is_some_and(|info| !info.is_directory())
-                })
-        };
-        let clashes = entries
-            .iter()
-            .filter(|(path, info)| !info.is_directory() && clash(path))
-            .count();
+        let clashes = self.clashes(source)?;
         let files = self
             .entries
             .values()

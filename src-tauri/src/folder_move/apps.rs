@@ -1,6 +1,8 @@
 use super::config::{json_input, repr, SavedPaths};
 use super::filesystem::{signature, Signature};
-use super::sessions::{descendants, sorted_children, translate_jsonl, PathRewrite, SessionPlan};
+use super::job::{Job, Stage};
+use super::logs::{self, Mention};
+use super::sessions::{descendants, sorted_children, PathRewrite, SessionPlan};
 use super::sql::{Kind, SqlEdit};
 use super::{config, git, lexists, missing, plain, restart, xml, Locations};
 use crate::compat::under;
@@ -9,6 +11,8 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Instant;
 
 pub(crate) enum Content {
@@ -32,7 +36,10 @@ pub(crate) struct AppPlan {
     pub source: PathBuf,
     pub target: PathBuf,
     pub(super) saved: SavedPaths,
-    rewrite: PathRewrite,
+    pub(super) rewrite: PathRewrite,
+    pub(super) job: Arc<Job>,
+    // A check: rewritten logs are not kept and earlier reads are reused.
+    pub(super) lean: bool,
     pub edits: Vec<Edit>,
     pub group_folders: BTreeMap<String, PathBuf>,
     pub owners: BTreeSet<String>,
@@ -94,6 +101,8 @@ impl AppPlan {
             target: target.to_owned(),
             saved: SavedPaths::new(source, target, false),
             rewrite: PathRewrite::new(source, target, home),
+            job: Arc::new(Job::new()),
+            lean: false,
             edits: Vec::new(),
             group_folders: BTreeMap::new(),
             owners: BTreeSet::new(),
@@ -209,12 +218,19 @@ impl AppPlan {
         }
         let sessions = codex.join("sessions");
         if plain(&sessions, home, true)? {
-            for (path, _) in descendants(&sessions)? {
-                if suffix(&path) == "jsonl" && plain(&path, home, false)? {
-                    self.text(&path, "Codex", |raw, rewrite| {
-                        Ok(translate_jsonl(raw, rewrite, |_| {}))
-                    })?;
-                }
+            for (path, log) in self.codex_logs(&sessions, home)? {
+                let count = log.facts.map_or(0, |facts| facts.count(&self.rewrite));
+                self.save_edit(
+                    path,
+                    "Codex",
+                    Content::Text {
+                        expected: Some(log.signature),
+                        bytes: log.content,
+                        safe: None,
+                    },
+                    count,
+                    false,
+                );
             }
         }
         let gitconfig = home.join(".gitconfig");
@@ -263,6 +279,53 @@ impl AppPlan {
         self.inspect_manual(&roaming, &local)?;
         self.generic(&roaming, &local, home, processes)?;
         Ok(())
+    }
+
+    fn codex_logs(&self, sessions: &Path, home: &Path) -> Result<Vec<(PathBuf, logs::Log)>> {
+        let mut files = Vec::new();
+        for (path, info) in descendants(sessions)? {
+            if suffix(&path) == "jsonl" && plain(&path, home, false)? {
+                files.push((path, info.len()));
+            }
+        }
+        let bytes: u64 = files.iter().map(|(_, size)| size).sum();
+        let mention = Mention::new(&self.source);
+        let (read, done) = (AtomicU64::new(0), AtomicUsize::new(0));
+        let threads = (self.job.threads() / 2).max(2);
+        let found = self.job.map(threads, &files, |(path, size)| {
+            let log = logs::scan(
+                &self.job,
+                path,
+                false,
+                &self.rewrite,
+                Some(&mention),
+                !self.lean,
+            );
+            let read = read.fetch_add(*size, Ordering::Relaxed) + size;
+            let done = done.fetch_add(1, Ordering::Relaxed) + 1;
+            let fraction = read as f64 / bytes.max(1) as f64;
+            self.job
+                .step(Stage::Apps, fraction / 2.0, done, files.len());
+            log
+        })?;
+        files
+            .into_iter()
+            .zip(found)
+            .map(|((path, _), log)| Ok((path, log?)))
+            .collect()
+    }
+
+    /// Reads the slow app data into the job while the other stages run; `inspect` then reports from
+    /// it, and repeats whatever failed here.
+    pub(super) fn prefetch(&self, locations: &Locations, processes: &BTreeMap<u32, String>) {
+        let home = &locations.home;
+        let sessions = home.join(".codex").join("sessions");
+        if plain(&sessions, home, true).is_ok_and(|found| found) {
+            let _ = self.job.timed("codex", || self.codex_logs(&sessions, home));
+        }
+        if let Ok([roaming, local]) = locations.app_config_roots() {
+            let _ = self.generic_scan(&roaming, &local, home, processes);
+        }
     }
 
     pub(crate) fn update(
@@ -436,7 +499,7 @@ impl AppPlan {
         deadline: Option<Instant>,
         running: bool,
     ) -> Result<()> {
-        let (edit, count, manual) = SqlEdit::plan(
+        let found = SqlEdit::plan(
             path,
             kind,
             &self.rewrite,
@@ -445,6 +508,18 @@ impl AppPlan {
             deadline,
             running,
         )?;
+        self.database(path, owner, kind, running, found);
+        Ok(())
+    }
+
+    pub(super) fn database(
+        &mut self,
+        path: &Path,
+        owner: &str,
+        kind: Kind,
+        running: bool,
+        (edit, count, manual): (SqlEdit, usize, Vec<String>),
+    ) {
         if !manual.is_empty() {
             self.manual_update(
                 owner,
@@ -471,7 +546,6 @@ impl AppPlan {
                 kind == Kind::Generic,
             );
         }
-        Ok(())
     }
 
     pub(crate) fn report_skips(&mut self) -> &[String] {

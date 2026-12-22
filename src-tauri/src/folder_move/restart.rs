@@ -241,7 +241,9 @@ pub(crate) fn diagnostics(
     }
     if probe_locks && blockers.is_empty() {
         if let Err(error) = check_windows_locks(&plan.source, entries) {
-            blockers.push(message_blocker(&one_line(error)));
+            let mut lock = message_blocker(&one_line(error));
+            lock["lock"] = json!(true);
+            blockers.push(lock);
         }
     }
     let now = SystemTime::now();
