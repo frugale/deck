@@ -7,8 +7,8 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io::{BufRead, BufReader, Read};
-use std::path::PathBuf;
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
 use crate::{archive, index};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -175,7 +175,8 @@ pub struct Transcript {
     messages: Vec<Value>,
 }
 
-fn load(id: &str, limit: usize) -> Result<Transcript> {
+// The file that holds a session's transcript, and whether it is an archive copy.
+fn session_path(id: &str) -> Result<(PathBuf, bool)> {
     let file: Option<String> = index::open_read()?.query_row("SELECT file FROM sessions WHERE id = ?", [id], |row| row.get(0)).optional()?;
     let missing = || crate::i18n::t("error.transcript-missing", &[]);
     let file = PathBuf::from(file.ok_or_else(missing)?);
@@ -183,6 +184,11 @@ fn load(id: &str, limit: usize) -> Result<Transcript> {
     // Claude Code may have deleted the transcript since the index read it; its archive copy still holds it.
     let path = if file.exists() { file } else { archive::copy_path(&home, &file).filter(|copy| copy.exists()).ok_or_else(missing)? };
     let archived = archive::is_copy(&path.to_string_lossy());
+    Ok((path, archived))
+}
+
+fn load(id: &str, limit: usize) -> Result<Transcript> {
+    let (path, archived) = session_path(id)?;
     let source = File::open(&path)?;
     let (messages, model, tokens) = if archived { read_transcript(GzDecoder::new(source), limit) } else { read_transcript(source, limit) };
     Ok(Transcript { path: path.to_string_lossy().into_owned(), archived, model, tokens, messages })
@@ -195,46 +201,131 @@ pub async fn session_transcript(id: String, limit: Option<usize>) -> std::result
         .await.map_err(|e| e.to_string())?
 }
 
+// The run of tool calls that ends the log: how many of each, in first-seen order, and when it began.
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+struct ToolRun {
+    counts: Vec<(String, usize)>,
+    total: usize,
+    time: Value,
+}
+
+// Where the last read stopped. `bash` marks a command at the end of the log that still waits for its output.
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct TranscriptCursor {
-    len: usize,
+    offset: u64,
     sig: String,
+    tools: Option<ToolRun>,
+    bash: bool,
 }
 
 #[derive(Debug, serde::Serialize)]
 pub struct TranscriptDelta {
     cursor: TranscriptCursor,
     reset: bool,
+    replace: bool,
     messages: Vec<Value>,
 }
 
-fn transcript_sig(messages: &[Value]) -> String {
+// A hash of the 4 KB before `offset`.
+// frugal: an edit of the same length before the last 4 KB is not noticed; every record carries its folder, id and time, so real rewrites change the tail.
+fn tail_sig(file: &mut File, offset: u64) -> std::io::Result<String> {
+    let start = offset.saturating_sub(4096);
+    file.seek(SeekFrom::Start(start))?;
+    let mut tail = Vec::new();
+    file.take(offset - start).read_to_end(&mut tail)?;
     let mut hasher = DefaultHasher::new();
-    messages.hash(&mut hasher);
-    format!("{:016x}", hasher.finish())
+    tail.hash(&mut hasher);
+    Ok(format!("{:016x}", hasher.finish()))
 }
 
-fn transcript_delta(mut messages: Vec<Value>, cursor: Option<TranscriptCursor>) -> Option<TranscriptDelta> {
-    // A rewritten or truncated transcript needs a fresh copy. A matching prefix can be kept as is.
-    let previous = cursor.filter(|cursor| {
-        messages.get(..cursor.len).is_some_and(|prefix| transcript_sig(prefix) == cursor.sig)
-    });
-    let len = messages.len();
-    if previous.as_ref().is_some_and(|cursor| cursor.len == len) {
-        return None;
+// Adds the messages of each line to `out` and returns the bytes consumed. A last line without its newline
+// counts only once it parses, so one still being written is read again.
+fn read_lines(reader: impl Read, out: &mut Vec<Value>) -> u64 {
+    let mut reader = BufReader::new(reader);
+    let mut line = Vec::new();
+    let mut consumed = 0;
+    while let Ok(read @ 1..) = reader.read_until(b'\n', &mut line) {
+        match serde_json::from_slice::<Value>(&line) {
+            Ok(record) => record_messages(&record, &mut None, out),
+            Err(_) if !line.ends_with(b"\n") => break,
+            Err(_) => {}
+        }
+        consumed += read as u64;
+        line.clear();
     }
-    let cursor = TranscriptCursor { len, sig: transcript_sig(&messages) };
+    consumed
+}
+
+// The name the page's `toolParts` reads off a tool line: /^([A-Za-z][\w.-]*)(?::?\s+|$)/.
+fn tool_name(text: &str) -> Option<&str> {
+    let end = text.find(|c: char| !(c.is_ascii_alphanumeric() || "_.-".contains(c))).unwrap_or(text.len());
+    let (name, rest) = text.split_at(end);
+    let space = |c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}';
+    let ends = rest.is_empty() || rest.strip_prefix(':').unwrap_or(rest).starts_with(space);
+    (ends && name.starts_with(|c: char| c.is_ascii_alphabetic())).then_some(name)
+}
+
+// Folds every run of tool messages into one. `open` comes in as the run that ended the log and leaves as the one
+// that ends it now; true means the first row continues the incoming run.
+fn fold_tools(messages: Vec<Value>, open: &mut Option<ToolRun>) -> (Vec<Value>, bool) {
+    if messages.is_empty() { return (messages, false); }
+    let replace = open.is_some() && messages[0]["role"] == "tool";
+    if !replace { *open = None; }
+    let row = |run: &ToolRun| json!({"role": "tools", "counts": run.counts, "total": run.total, "time": run.time});
+    let mut rows = Vec::new();
+    for message in messages {
+        if message["role"] != "tool" {
+            if let Some(run) = open.take() { rows.push(row(&run)); }
+            rows.push(message);
+            continue;
+        }
+        let run = open.get_or_insert_with(|| ToolRun { counts: Vec::new(), total: 0, time: message["time"].clone() });
+        run.total += 1;
+        let Some(name) = tool_name(message["text"].as_str().unwrap_or_default()) else { continue };
+        match run.counts.iter_mut().find(|entry| entry.0 == name) {
+            Some(entry) => entry.1 += 1,
+            None => run.counts.push((name.to_owned(), 1)),
+        }
+    }
+    if let Some(run) = open { rows.push(row(run)); }
+    (rows, replace)
+}
+
+// What was appended since the cursor, or the whole log when there is no cursor to resume from. None: nothing changed.
+fn transcript_delta(path: &Path, archived: bool, cursor: Option<TranscriptCursor>) -> Result<Option<TranscriptDelta>> {
+    let mut file = File::open(path)?;
+    let len = file.metadata()?.len();
+    let mut previous = None;
+    if let Some(cursor) = cursor {
+        // A rewritten or truncated transcript needs a fresh copy.
+        if len >= cursor.offset && tail_sig(&mut file, cursor.offset)? == cursor.sig {
+            if len == cursor.offset { return Ok(None); }
+            // An open command takes its output into its own message, and a gzip copy can't be resumed: both read it all.
+            if !cursor.bash && !archived { previous = Some(cursor); }
+        }
+    }
     let reset = previous.is_none();
-    if let Some(previous) = previous {
-        messages.drain(..previous.len);
-    }
-    Some(TranscriptDelta { cursor, reset, messages })
+    let (from, mut tools, bash) = previous.map_or((0, None, false), |cursor| (cursor.offset, cursor.tools, cursor.bash));
+    file.seek(SeekFrom::Start(from))?;
+    let mut messages = Vec::new();
+    // Up to the length measured above, so the offset and the content agree while the file grows.
+    let source = (&mut file).take(len - from);
+    let offset = if archived {
+        read_lines(GzDecoder::new(source), &mut messages);
+        len
+    } else {
+        from + read_lines(source, &mut messages)
+    };
+    let bash = messages.last().map_or(bash, |last| last["kind"] == "bash" && last["text"] == "");
+    let (messages, replace) = fold_tools(messages, &mut tools);
+    let cursor = TranscriptCursor { offset, sig: tail_sig(&mut file, offset)?, tools, bash };
+    Ok(Some(TranscriptDelta { cursor, reset, replace, messages }))
 }
 
 #[tauri::command]
 pub async fn session_transcript_delta(id: String, cursor: Option<TranscriptCursor>) -> std::result::Result<Option<TranscriptDelta>, String> {
-    tauri::async_runtime::spawn_blocking(move || load(&id, usize::MAX)
-        .map(|session| transcript_delta(session.messages, cursor)).map_err(|e| e.to_string()))
+    tauri::async_runtime::spawn_blocking(move || session_path(&id)
+        .and_then(|(path, archived)| transcript_delta(&path, archived, cursor)).map_err(|e| e.to_string()))
         .await.map_err(|e| e.to_string())?
 }
 
@@ -334,31 +425,135 @@ not json
         assert_eq!(messages[0]["time"], "T1");
     }
 
-    #[test]
-    fn transcript_cursor_sends_only_appends_and_nothing_when_unchanged() {
-        let (messages, ..) = read_transcript(TRANSCRIPT.as_bytes(), usize::MAX);
-        let first = transcript_delta(messages[..3].to_vec(), None).unwrap();
-        assert!(first.reset);
-        assert_eq!(first.messages, messages[..3]);
-        let next = transcript_delta(messages.clone(), Some(first.cursor)).unwrap();
-        assert!(!next.reset);
-        assert_eq!(next.messages, messages[3..]);
-        assert!(transcript_delta(messages, Some(next.cursor)).is_none());
+    // A transcript on disk and the rows a page holds after applying each delta to it, in order.
+    struct Live {
+        path: PathBuf,
+        cursor: Option<TranscriptCursor>,
+        rows: Vec<Value>,
+    }
+
+    impl Live {
+        fn new(name: &str) -> Live {
+            let path = std::env::temp_dir().join(format!("frugale-deck-{name}-{}.jsonl", std::process::id()));
+            std::fs::write(&path, "").unwrap();
+            Live { path, cursor: None, rows: Vec::new() }
+        }
+
+        fn append(&self, text: &str) {
+            use std::io::Write;
+            std::fs::OpenOptions::new().append(true).open(&self.path).unwrap().write_all(text.as_bytes()).unwrap();
+        }
+
+        fn poll(&mut self) -> Option<TranscriptDelta> {
+            // Through JSON, as the page passes it back.
+            let cursor = self.cursor.as_ref().map(|cursor| serde_json::from_value(serde_json::to_value(cursor).unwrap()).unwrap());
+            let delta = transcript_delta(&self.path, false, cursor).unwrap();
+            if let Some(delta) = &delta {
+                if delta.reset { self.rows.clear(); }
+                if delta.replace { self.rows.pop(); }
+                self.rows.extend(delta.messages.clone());
+                self.cursor = Some(serde_json::from_value(serde_json::to_value(&delta.cursor).unwrap()).unwrap());
+            }
+            let (messages, ..) = read_transcript(File::open(&self.path).unwrap(), usize::MAX);
+            assert_eq!(self.rows, fold_tools(messages, &mut None).0);
+            delta
+        }
+    }
+
+    impl Drop for Live {
+        fn drop(&mut self) { let _ = std::fs::remove_file(&self.path); }
+    }
+
+    fn said(text: &str) -> String {
+        json!({"type":"assistant","message":{"content":[{"type":"text","text":text}]}}).to_string()
+    }
+
+    fn typed(text: &str) -> String {
+        json!({"type":"user","message":{"content":text}}).to_string() + "\n"
+    }
+
+    fn called(time: &str, name: &str) -> String {
+        json!({"type":"assistant","timestamp":time,"message":{"content":[{"type":"tool_use","name":name,"input":{}}]}}).to_string() + "\n"
+    }
+
+    fn result() -> String {
+        json!({"type":"user","toolUseResult":{"stdout":"x"},"message":{"content":[{"type":"tool_result","content":"ok"}]}}).to_string() + "\n"
     }
 
     #[test]
-    fn transcript_cursor_resets_after_a_rewrite_or_truncation() {
-        let (messages, ..) = read_transcript(TRANSCRIPT.as_bytes(), usize::MAX);
-        let first = transcript_delta(messages.clone(), None).unwrap();
-        let mut rewritten = messages;
-        rewritten[0]["text"] = json!("A replacement prompt");
-        let next = transcript_delta(rewritten.clone(), Some(first.cursor)).unwrap();
+    fn transcript_cursor_reads_only_what_was_appended() {
+        let mut live = Live::new("append");
+        live.append(&typed("Fix it"));
+        assert!(live.poll().unwrap().reset);
+        assert!(live.poll().is_none());
+
+        live.append(&(said("Reading.") + "\n"));
+        let next = live.poll().unwrap();
+        assert!(!next.reset && !next.replace);
+        assert_eq!(next.messages.len(), 1);
+
+        let before = next.cursor.offset;
+        live.append(&result());
+        let next = live.poll().unwrap();
+        assert!(!next.reset && next.messages.is_empty());
+        assert!(next.cursor.offset > before);
+
+        live.append(&called("T1", "Edit"));
+        assert!(!live.poll().unwrap().replace);
+        live.append(&result());
+        assert!(live.poll().unwrap().cursor.tools.is_some());
+        live.append(&(called("T2", "Bash") + &called("T3", "Edit")));
+        let next = live.poll().unwrap();
+        assert!(next.replace && !next.reset);
+        assert_eq!(next.messages, vec![json!({"role":"tools","counts":[["Edit",2],["Bash",1]],"total":3,"time":"T1"})]);
+
+        let line = said("Halved.") + "\n";
+        live.append(&line[..20]);
+        assert!(live.poll().unwrap().messages.is_empty());
+        live.append(&line[20..]);
+        assert_eq!(live.poll().unwrap().messages.len(), 1);
+
+        live.append(&said("No newline yet."));
+        assert_eq!(live.poll().unwrap().messages.len(), 1);
+        live.append(&format!("\n{}\n", said("After it.")));
+        let next = live.poll().unwrap();
+        assert!(!next.reset);
+        assert_eq!(next.messages.len(), 1);
+        assert_eq!(next.messages[0]["text"], "After it.");
+        assert_eq!(live.rows.len(), 6);
+    }
+
+    #[test]
+    fn transcript_cursor_resets_for_command_output_and_rewrites() {
+        let mut live = Live::new("reset");
+        live.append(&typed("<bash-input>ls</bash-input>"));
+        assert!(live.poll().unwrap().cursor.bash);
+        live.append(&typed("<bash-stdout>a.txt</bash-stdout>"));
+        let next = live.poll().unwrap();
         assert!(next.reset);
-        assert_eq!(next.messages, rewritten);
-        let empty = transcript_delta(Vec::new(), Some(next.cursor)).unwrap();
-        assert!(empty.reset);
-        assert!(empty.messages.is_empty());
-        assert!(transcript_delta(Vec::new(), Some(empty.cursor)).is_none());
+        assert_eq!(next.messages.len(), 1);
+        assert_eq!(next.messages[0]["text"], "a.txt");
+
+        std::fs::write(&live.path, typed("Short")).unwrap();
+        assert!(live.poll().unwrap().reset);
+        std::fs::write(&live.path, typed("A different and much longer prompt") + &typed("Another")).unwrap();
+        let next = live.poll().unwrap();
+        assert!(next.reset);
+        assert_eq!(next.messages.len(), 2);
+
+        let mut gzip = flate2::write::GzEncoder::new(File::create(&live.path).unwrap(), Default::default());
+        std::io::Write::write_all(&mut gzip, typed("Archived").as_bytes()).unwrap();
+        gzip.finish().unwrap();
+        let first = transcript_delta(&live.path, true, None).unwrap().unwrap();
+        assert_eq!(first.messages[0]["text"], "Archived");
+        assert!(transcript_delta(&live.path, true, Some(first.cursor)).unwrap().is_none());
+    }
+
+    #[test]
+    fn transcript_tool_names_match_the_page() {
+        for (text, name) in [("Edit app.js", Some("Edit")), ("mcp__a-b.c: x", Some("mcp__a-b.c")), ("Task", Some("Task")), ("Bash:", None), ("1st x", None), ("(x)", None)] {
+            assert_eq!(tool_name(text), name);
+        }
     }
 
     #[test]

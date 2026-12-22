@@ -5176,30 +5176,20 @@ function liveRow(name, content, time, kind = '') {
   return row;
 }
 
-// One row per message; a run of tool calls folds into one row that counts each tool, as the compact history does.
+// One row per message; a run of tool calls arrives as one 'tools' message with a count per tool, as the compact history shows it.
 function liveRows(messages) {
-  const rows = [];
-  for (let i = 0; i < messages.length;) {
-    const message = messages[i];
-    if (message.role === 'tool') {
-      const from = i;
-      const kinds = new Map();
-      for (; i < messages.length && messages[i].role === 'tool'; i++) {
-        const { name } = toolParts(messages[i].text);
-        if (name) kinds.set(name, (kinds.get(name) ?? 0) + 1);
-      }
-      const counts = [...kinds].map(([name, count]) => `${name} ${count}`).join(', ');
-      rows.push(liveRow('tools', counts || tp('earlier.tools', i - from), message.time));
-      continue;
+  return messages.map((message) => {
+    if (message.role === 'tools') {
+      const counts = message.counts.map(([name, count]) => `${name} ${count}`).join(', ');
+      return liveRow('tools', counts || tp('earlier.tools', message.total), message.time);
     }
-    i++;
     if (message.role === 'event') {
       const line = message.kind === 'bash' ? `$ ${message.title ?? ''}`.trimEnd() : message.title || message.text || '';
-      rows.push(liveRow(EVENT_ICON[message.kind] ?? 'terminal', line, message.time, message.status === 'failed' ? 'bad' : ''));
-    } else if (message.role === 'user') rows.push(liveRow('send', message.kind === 'command' ? node('code', '', message.text) : message.text, message.time, 'user'));
-    else rows.push(liveRow('chat', renderMarkdown(message.text), message.time));
-  }
-  return rows;
+      return liveRow(EVENT_ICON[message.kind] ?? 'terminal', line, message.time, message.status === 'failed' ? 'bad' : '');
+    }
+    if (message.role === 'user') return liveRow('send', message.kind === 'command' ? node('code', '', message.text) : message.text, message.time, 'user');
+    return liveRow('chat', renderMarkdown(message.text), message.time);
+  });
 }
 
 function makeLive(chat) {
@@ -5232,7 +5222,7 @@ function makeLive(chat) {
   composer.append(area, toggle);
   composer.hidden = chat.id !== activeId && !paneEls.has(chat.id);
   (paneFoot(chat.id) ?? $('editor-slot')).append(composer);
-  Object.assign(chat, { live, liveLog: log, composer, liveArea: area, liveToggle: toggle, liveCursor: undefined, liveTools: [], liveHint: null });
+  Object.assign(chat, { live, liveLog: log, composer, liveArea: area, liveToggle: toggle, liveCursor: undefined, liveHint: null });
   // Keys meant for the chat land in the field while the log covers the terminal.
   if (!chat.liveFocus) {
     chat.liveFocus = true;
@@ -5245,7 +5235,7 @@ function makeLive(chat) {
 function dropLive(chat) {
   chat.live?.remove();
   chat.composer?.remove();
-  chat.live = chat.composer = chat.liveArea = chat.liveLog = chat.liveTools = chat.liveHint = null;
+  chat.live = chat.composer = chat.liveArea = chat.liveLog = chat.liveHint = null;
 }
 
 async function drawLive(chat) {
@@ -5282,21 +5272,20 @@ async function drawLive(chat) {
   if (ask !== chat.liveAsk || !chat.live) return;
   chat.liveLoaded = true;
   const working = chat.status === 'working';
-  if (!update && working === chat.liveWorking) return;
+  // Records with nothing to show (a tool result, an attachment) only move the cursor.
+  if (working === chat.liveWorking && !update?.reset && !update?.messages.length) {
+    if (update) chat.liveCursor = update.cursor;
+    return;
+  }
   const box = chat.live;
   const log = chat.liveLog;
   const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 48;
   chat.liveHint?.remove();
   if (update) {
-    let { messages } = update;
     if (update.reset) log.replaceChildren();
-    else if (messages[0]?.role === 'tool' && chat.liveTools.length) {
-      // New calls can continue the run that ended the previous update.
-      log.lastElementChild.remove();
-      messages = chat.liveTools.concat(messages);
-    }
-    chat.liveTools = messages.slice(messages.findLastIndex((message) => message.role !== 'tool') + 1);
-    for (const row of liveRows(messages)) log.append(row);
+    // The first row continues the run of tool calls that ended the log.
+    else if (update.replace) log.lastElementChild.remove();
+    for (const row of liveRows(update.messages)) log.append(row);
     chat.liveCursor = update.cursor;
   }
   chat.liveWorking = working;
