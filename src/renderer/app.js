@@ -12862,6 +12862,8 @@ function moveShownError() {
 }
 
 const moveConflictModes = ['merge', 'replace', 'separate'];
+// Check numbers keep increasing across dialogs: the backend and the progress events tell checks apart by them.
+let moveChecks = 0;
 
 function moveOptions(state) {
   return {
@@ -12870,34 +12872,98 @@ function moveOptions(state) {
   };
 }
 
-async function checkFolderMove() {
+// What a review depends on: while it holds, steps 3 to 5 keep their answer.
+function moveReviewKey(state) {
+  return JSON.stringify([state.to, state.conflict, moveOptions(state).groupFolders]);
+}
+
+// Forgets the review and whatever check is on its way: it no longer matches the choices.
+function dropMoveReview(state) {
+  clearTimeout(state.barTimer);
+  Object.assign(state, { check: ++moveChecks, checking: false, model: null, reviewKey: null, reviewError: '' });
+}
+
+async function checkFolderMove({ fresh = false } = {}) {
   const state = move;
-  const check = ++state.check;
-  const reviewing = state.step === 3;
   const error = moveInputError();
-  Object.assign(state, { model: null, error, loading: !error });
+  if (fresh) Object.assign(state, { fresh: true, warmed: null });
+  if (error) {
+    state.request++;
+    dropMoveReview(state);
+    Object.assign(state, { error, valid: false, loading: false });
+    return paintMoveCheck();
+  }
+  return state.step >= 3 ? reviewFolderMove(state) : checkMoveDestination(state);
+}
+
+// Step 1 only looks at the destination; the slow scan starts behind it.
+async function checkMoveDestination(state) {
+  const request = ++state.request;
+  Object.assign(state, { error: '', loading: true });
   paintMoveCheck();
-  if (error) return;
-  const current = () => move === state && state.check === check;
+  const current = () => move === state && state.request === request;
   try {
-    const options = reviewing ? moveOptions(state) : { conflict: state.conflict, groupFolders: null };
-    const result = await deck.checkFolderMove(state.from, state.to, { ...options, reviewing });
+    const { destination, conflict, error } = await deck.checkMoveDestination(state.from, state.to, state.conflict);
     if (!current()) return;
+    Object.assign(state, { destination, conflict, error: error ?? '', valid: !error, loading: false });
+    if (state.valid) warmFolderMove(state);
+  } catch (failure) {
+    if (!current()) return;
+    Object.assign(state, { valid: false, loading: false, error: t('move.error.check', { error: String(failure) }) });
+  }
+  paintMoveCheck();
+}
+
+// Only fills the backend's cache, so its answer and its errors are dropped. It would cancel a running review.
+function warmFolderMove(state) {
+  if (state.checking || state.warmed === state.to) return;
+  state.warmed = state.to;
+  deck.checkFolderMove(state.from, state.to,
+    { conflict: state.conflict, groupFolders: null, reviewing: false, check: ++moveChecks, fresh: state.fresh }).catch(() => {});
+}
+
+async function reviewFolderMove(state) {
+  dropMoveReview(state);
+  const { check, fresh } = state;
+  const options = moveOptions(state);
+  Object.assign(state, { checking: true, slow: false, reviewKey: moveReviewKey(state), progress: { percent: 0, stage: 'files', counts: {} } });
+  const current = () => move === state && state.check === check;
+  // A quick check never flashes a bar.
+  state.barTimer = setTimeout(() => {
+    if (!current() || !state.checking) return;
+    state.slow = true;
+    if (state.step >= 3) drawMove();
+  }, 300);
+  paintMoveCheck();
+  try {
+    const result = await deck.checkFolderMove(state.from, state.to, { ...options, reviewing: true, check, fresh });
+    if (!current() || result.cancelled) return;
+    clearTimeout(state.barTimer);
     const { destination, conflict, model } = result;
     const message = result.destinationChanged ? t('move.destination.changed')
       : result.checkError !== null ? t('move.error.check', { error: result.checkError }) : result.error ?? '';
-    Object.assign(state, { destination, conflict, model, loading: false, error: message });
-    if (model) state.approved = new Set(result.approved);
+    Object.assign(state, { destination, conflict, model, checking: false, fresh: false, reviewError: message });
+    if (model) Object.assign(state, { approved: new Set(result.approved), reviewKey: moveReviewKey(state) });
     if (result.backToDestination) {
-      state.step = 1;
+      dropMoveReview(state);
+      Object.assign(state, { step: 1, seen: 1, valid: false, error: message });
       return drawMove(true);
     }
   } catch (failure) {
     if (!current()) return;
-    Object.assign(state, { loading: false, error: t('move.error.check', { error: String(failure) }) });
+    clearTimeout(state.barTimer);
+    Object.assign(state, { checking: false, reviewError: t('move.error.check', { error: String(failure) }) });
   }
   paintMoveCheck();
 }
+
+window.__TAURI__.event.listen('projects:check-progress', ({ payload: [progress] }) => {
+  if (!move?.checking || progress.check !== move.check) return;
+  const { stage, done, total } = progress;
+  move.progress = { percent: Math.max(move.progress.percent, Math.round(progress.percent)), stage,
+    counts: { ...move.progress.counts, [stage]: { done, total } } };
+  paintMoveProgress();
+});
 
 function moveTarget() {
   return cleanPath(move.model?.to || move.destination?.[move.conflict]?.to || move.to);
@@ -12907,30 +12973,42 @@ function moveHasBackup() {
   return Boolean(move.destination?.[move.conflict]?.backup);
 }
 
-function moveSummary() {
-  if (move.error && !moveShownError()) return '';
-  const target = moveTarget();
-  const destination = moveInputError() ? t('move.destination.invalid')
-    : t('move.destination.summary.' + (move.conflict ?? 'change'), { path: target });
-  return t('move.summary', { destination, groups: tp('move.groups.selected', move.groups.size, { count: move.groups.size }),
-    backup: t(moveHasBackup() ? 'move.backup.on' : 'move.backup.off') });
+// What keeps the folder busy. The Deck closes its own chats before it moves, so their lock is only a note.
+function moveFolderUse() {
+  const blockers = move.model?.blockers ?? [];
+  const apps = [...new Set(blockers.filter((blocker) => blocker.pid).map((blocker) => blocker.app))];
+  const manual = blockers.filter((blocker) => !blocker.pid);
+  const chats = moveChats().length;
+  const locked = manual.some((blocker) => blocker.lock);
+  const problems = manual.filter((blocker) => !blocker.lock);
+  const unapproved = apps.filter((app) => !move.approved.has(app));
+  return { apps, unapproved, problems, lockNote: locked && chats > 0, lockError: locked && !chats,
+    blocked: unapproved.length > 0 || (!chats && manual.length > 0) };
+}
+
+// Why Move is off, for the footer of the last step.
+function moveBlockedText() {
+  if (move.checking) return move.slow ? t('move.checking.percent', { percent: move.progress.percent }) : '';
+  if (!move.model) return '';
+  const use = moveFolderUse();
+  if (!use.blocked) return '';
+  if (use.lockError) return t('move.blocked.lock');
+  if (use.unapproved.length) return t('move.blocked.apps', { apps: use.unapproved.join(', ') });
+  return t('move.blocked.unknown');
 }
 
 function paintMoveCheck() {
   if (move.phase !== 'review') return;
   const input = moveDialog.querySelector('#folder-move-to');
-  if (!input) return drawMove();
+  if (!input || move.step !== 1) return drawMove();
   const focused = moveDialog.querySelector('.conflicts')?.contains(document.activeElement) && document.activeElement.value;
   input.setAttribute('aria-invalid', String(Boolean(moveShownError())));
   const status = moveDialog.querySelector('.valid');
   status.dataset.state = moveShownError() ? 'invalid' : move.destination ? 'files' : 'empty';
   status.replaceChildren(...moveValidity());
   moveDialog.querySelector('.conflicts').replaceWith(moveConflicts());
-  moveDialog.querySelector('.option--backup').replaceWith(moveBackup());
-  const footer = moveDialog.querySelector('.dlg__aside');
-  footer.textContent = moveSummary();
-  footer.dataset.tip = footer.textContent;
-  moveDialog.querySelector('[data-act="next"]').disabled = !move.model;
+  moveDialog.querySelector('.stepind').replaceWith(moveStepper());
+  moveDialog.querySelector('[data-act="next"]').disabled = !move.valid;
   if (focused && move.destination) moveDialog.querySelector('[value="' + focused + '"]')?.focus({ preventScroll: true });
 }
 
@@ -12938,11 +13016,11 @@ function moveValidity() {
   if (move.error) {
     if (!moveShownError()) return [];
     const out = [icon('alert'), node('span', '', move.error)];
-    if (!moveInputError()) out.push(projectButton(t('common.retry'), checkFolderMove, 'btn btn--xs'));
+    if (!moveInputError()) out.push(projectButton(t('common.retry'), () => checkFolderMove({ fresh: true }), 'btn btn--xs'));
     return out;
   }
   const checking = move.loading ? [node('span', 'spin'), node('span', '', t('move.checking'))] : [];
-  if (move.loading && (move.step === 3 || !move.destination)) return checking;
+  if (move.loading && !move.destination) return checking;
   if (move.destination) {
     const { files, folders } = move.destination;
     // A folder with files is checked again for the chosen mode; Next waits for it.
@@ -12963,105 +13041,6 @@ function moveEntity() {
   return entity;
 }
 
-function moveRoute(from, to) {
-  const route = node('span', 'path-change');
-  route.toggleAttribute('data-changed', from !== to);
-  const arrow = node('span', '', '→');
-  arrow.dataset.arrow = '';
-  arrow.setAttribute('aria-hidden', 'true');
-  const target = node('code', '', to);
-  target.dataset.new = '';
-  route.append(node('code', '', from), arrow, target);
-  return route;
-}
-
-function moveGroupNote() {
-  return t(move.moveGroupFiles ? 'move.groups.files-note' : 'move.groups.empty-note');
-}
-
-function moveTree(review, tree) {
-  const panel = node('div', 'tree-panel');
-  const list = node('ul', 'tree');
-  function row(name, glyph, count, folder) {
-    const item = node('li');
-    const line = node('div', 'tree__row');
-    line.append(icon(glyph), node('b', '', name));
-    if (folder) line.append(folder);
-    line.append(node('span', 'meta count', tp('projects.convert-chats', count, { count })));
-    item.append(line);
-    return item;
-  }
-  function add(list, group) {
-    const folder = group.folder ? node('code', 'meta', group.folder)
-      : node('span', 'meta', t(review && group.own ? 'move.groups.new' : 'move.groups.inherited'));
-    const item = row(group.name, 'folder', group.count, folder);
-    if (group.folder && cleanPath(group.original) === cleanPath(group.path)) {
-      item.append(node('span', 'tree__note meta', t('move.groups.stays', { path: group.path })));
-    } else if (review || group.folder) {
-      item.append(node('code', 'tree__note meta', group.path));
-    } else if (group.canPick) {
-      const text = node('span', '', t('move.groups.own') + ' ');
-      text.append(node('code', '', group.candidate));
-      const control = moveCheckbox('group:' + group.name, group.own, text, (on) => {
-        if (on) move.groups.add(group.name);
-        else move.groups.delete(group.name);
-      });
-      control.classList.add('tree__check');
-      item.append(control);
-    }
-    if (group.groups.length) {
-      const children = node('ul');
-      for (const child of group.groups) add(children, child);
-      item.append(children);
-    }
-    list.append(item);
-  }
-  for (const group of tree.groups) add(list, group);
-  if (tree.loose) list.append(row(t('move.groups.loose'), 'terminal', tree.loose));
-  if (list.children.length) panel.append(list);
-  else panel.append(node('p', 'hint', t('move.groups.none')));
-  return panel;
-}
-
-function moveGroups() {
-  const { root, eligible } = moveGroupTree(move.item, expandHome(move.from, move.home), moveTarget(), move.home, move.groups);
-  const head = node('div', 'sec__head');
-  head.append(node('h2', 'label', t('move.groups.inside')));
-  if (eligible.length) {
-    const all = moveCheckbox('all-groups', move.groups.size === eligible.length, t('move.groups.select-all'), (on) => {
-      move.groups = new Set(on ? eligible : []);
-    });
-    all.firstChild.indeterminate = move.groups.size > 0 && move.groups.size < eligible.length;
-    head.append(all);
-  }
-  const section = node('section', 'groups sec');
-  section.append(head, moveTree(false, root));
-  if (eligible.length) {
-    const options = node('details', 'disc');
-    options.open = move.groupDetails;
-    options.ontoggle = () => { if (options.isConnected) move.groupDetails = options.open; };
-    const summary = node('summary', '', t('move.groups.options'));
-    summary.prepend(icon('chev'));
-    const choices = node('div');
-    choices.setAttribute('role', 'radiogroup');
-    choices.setAttribute('aria-label', t('move.groups.contents'));
-    for (const value of ['empty', 'files']) {
-      const label = node('label', 'option');
-      const radio = Object.assign(node('input', 'radio'), { type: 'radio', name: 'folder-move-group-files', value,
-        checked: move.moveGroupFiles === (value === 'files') });
-      radio.onchange = () => {
-        move.moveGroupFiles = value === 'files';
-        section.querySelector('.hint').textContent = moveGroupNote();
-      };
-      label.append(radio, t('move.groups.' + value));
-      choices.append(label);
-    }
-    options.append(summary, choices);
-    section.append(node('p', 'hint', moveGroupNote()), options);
-  }
-  return [section];
-}
-
 function moveSection(title, ...content) {
   const section = node('section', 'sec');
   section.append(node('h2', 'label', title), ...content);
@@ -13075,13 +13054,164 @@ function moveCheckbox(key, checked, label, change, disabled = false) {
   input.onchange = () => {
     change(input.checked);
     drawMove();
-    moveDialog.querySelector(`[data-k="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
   };
   wrapper.append(input, label);
   return wrapper;
 }
 
-function moveChatRows() {
+// A segmented control: options are [value, text].
+function moveSegment(name, label, options, value, change, className = 'seg') {
+  const segment = node('div', className);
+  segment.setAttribute('role', 'radiogroup');
+  segment.setAttribute('aria-label', label);
+  for (const [key, text] of options) {
+    const option = node('label');
+    const radio = Object.assign(node('input'), { type: 'radio', name, value: key, checked: key === value });
+    radio.onchange = () => change(key);
+    option.append(radio, text);
+    segment.append(option);
+  }
+  return segment;
+}
+
+function moveRows(className, rows) {
+  const list = node('ul', className);
+  list.append(...rows);
+  return list;
+}
+
+// One line of a list: an icon, a name with a detail under it, and whatever ends the row.
+function moveRow(glyph, name, detail, end, tone) {
+  const row = node('li');
+  if (glyph) {
+    const mark = icon(glyph);
+    if (tone) mark.dataset.tone = tone;
+    row.append(mark);
+  }
+  const text = node('span', 'rows__text');
+  text.append(node('b', '', name));
+  if (detail) text.append(detail);
+  row.append(text);
+  if (end) row.append(typeof end === 'string' ? node('span', 'rows__end', end) : end);
+  return row;
+}
+
+function moveMessage(tone, glyph, content, ...actions) {
+  const message = node('div', 'msg');
+  message.dataset.tone = tone;
+  if (tone === 'bad') message.role = 'alert';
+  const text = node('span');
+  text.append(...[content].flat());
+  message.append(icon(glyph), text, ...actions);
+  return message;
+}
+
+function moveAgain() {
+  return moveButton('again', t('move.check-again'), () => checkFolderMove({ fresh: true }), 'btn btn--xs');
+}
+
+// The folder is busy and no Deck chat explains it: errors with a way to look again.
+function moveUseErrors(use) {
+  const errors = use.lockError ? [moveMessage('bad', 'alert', t('move.locked'), moveAgain())] : [];
+  for (const blocker of use.problems) errors.push(moveMessage('bad', 'alert', blocker.app, moveAgain()));
+  return errors;
+}
+
+function goMoveStep(step) {
+  const before = move.step;
+  if (step === before) return;
+  Object.assign(move, { step, seen: Math.max(move.seen, step), notice: '' });
+  // Steps 3 to 5 share one check: it runs again only for other options, or to retry from an earlier step.
+  const stale = step >= 3 && (move.reviewKey !== moveReviewKey(move) || (before < 3 && !move.model && !move.checking));
+  if (stale) checkFolderMove();
+  drawMove(true);
+  if (step === 1) checkFolderMove();
+}
+
+function moveStepper() {
+  const steps = node('ol', 'stepind');
+  steps.setAttribute('aria-label', t('move.steps'));
+  const warned = move.seen >= 3 && !move.checking && Boolean(move.model) && moveFolderUse().blocked;
+  const keys = ['move.destination', 'move.groups', 'move.tab.chats', 'move.tab.changes', 'move.step.review'];
+  for (const [index, key] of keys.entries()) {
+    const at = index + 1;
+    const done = at !== move.step && at <= Math.max(move.seen, move.step - 1);
+    const warn = at === 3 && warned;
+    const button = moveButton('step-' + at, '', () => goMoveStep(at), '',
+      at > move.seen || (at > 1 && !move.valid) || Boolean(move.filing));
+    // Narrow cards hide the text of the other steps.
+    button.setAttribute('aria-label', t(key));
+    if (at === move.step) button.setAttribute('aria-current', 'step');
+    button.toggleAttribute('data-done', done);
+    button.toggleAttribute('data-warn', warn);
+    const number = node('i', '', warn || done ? undefined : String(at));
+    number.setAttribute('aria-hidden', 'true');
+    if (warn || done) number.append(icon(warn ? 'alert' : 'check'));
+    button.append(number, node('span', '', t(key)));
+    const item = node('li');
+    item.append(button);
+    steps.append(item);
+  }
+  return steps;
+}
+
+function moveTree(tree) {
+  const panel = node('div', 'tree-panel');
+  const list = node('ul', 'tree');
+  function add(list, group) {
+    const item = node('li');
+    const line = node('div', 'tree__row');
+    const folder = node('code', 'meta', group.path);
+    folder.toggleAttribute('data-new', group.own);
+    line.append(icon('folder'), node('b', '', group.name), folder);
+    if (group.folder && cleanPath(group.original) === cleanPath(group.path)) {
+      line.append(node('span', 'meta', t('move.groups.keeps')));
+    } else if (group.canPick) {
+      const control = moveCheckbox('group:' + group.name, group.own, '', (on) => {
+        if (on) move.groups.add(group.name);
+        else move.groups.delete(group.name);
+      });
+      control.firstChild.setAttribute('aria-label', t('move.groups.own-label', { name: group.name }));
+      line.append(control);
+    }
+    item.append(line);
+    if (group.groups.length) {
+      const children = node('ul');
+      for (const child of group.groups) add(children, child);
+      item.append(children);
+    }
+    list.append(item);
+  }
+  for (const group of tree.groups) add(list, group);
+  if (list.children.length) panel.append(list);
+  else panel.append(node('p', 'hint', t('move.groups.none')));
+  return panel;
+}
+
+function moveGroups() {
+  const { root, eligible } = moveGroupTree(move.item, expandHome(move.from, move.home), moveTarget(), move.home, move.groups);
+  const head = node('div', 'sec__head');
+  head.append(node('h2', 'label', t('move.groups.question')));
+  if (eligible.length) {
+    const all = moveCheckbox('all-groups', move.groups.size === eligible.length, t('move.groups.all'), (on) => {
+      move.groups = new Set(on ? eligible : []);
+    });
+    all.firstChild.indeterminate = move.groups.size > 0 && move.groups.size < eligible.length;
+    head.append(all);
+  }
+  const section = node('section', 'groups sec');
+  section.append(head, moveTree(root), node('p', 'lead', t('move.groups.lead', { name: move.name })));
+  if (!move.groups.size) return [section];
+  const files = node('div', 'files');
+  const label = t('move.groups.files-title');
+  files.append(node('span', '', label), moveSegment('folder-move-group-files', label,
+    [['stay', t('move.groups.start-empty')], ['move', t('move.groups.move-files')]], move.moveGroupFiles ? 'move' : 'stay',
+    (value) => (move.moveGroupFiles = value === 'move')));
+  return [section, files];
+}
+
+// The chats that use the folder: the Deck's own (open) and the ones running elsewhere (outside).
+function moveChatList() {
   const open = moveChats();
   const moving = new Set(open.map((chat) => chat.id));
   const workspace = projectWorkspace(move.item) ?? move.item;
@@ -13091,45 +13221,91 @@ function moveChatRows() {
       && (chat.state === 'starting' || chat.state === 'running')) open.push(chat);
   }
   const known = new Set(open.map((chat) => chat.id));
-  const outside = move.model.chats.filter((chat) => !known.has(chat.session) && !move.own.has(chat.session));
-  if (!open.length && !outside.length) return node('p', 'hint', t('move.chats.none'));
-  const list = node('ul', 'chats');
   const sessions = projectSessions ?? currentIndex?.sessions ?? [];
-  const add = (id, name, state, hint, control) => {
-    const item = node('li');
-    const title = node('span', '', name);
-    const project = projectModel.items.get(id);
+  const outside = move.model.chats.filter((chat) => !known.has(chat.session) && !move.own.has(chat.session)).map((chat) => ({
+    id: chat.session,
+    name: sessions.find((session) => session.id === chat.session)?.title || chat.session,
+    account: chat.account && deckAccount(accountState.accounts, chat.account),
+  }));
+  return { open, moving, outside };
+}
+
+function moveChatRows({ open, moving, outside }) {
+  const groupNames = (id) => {
     const names = [];
-    for (let owner = project?.parent; owner?.kind === 'group'; owner = owner.parent) names.unshift(owner.name);
-    title.append(node('br'), node('small', 'meta', names.join(' / ') || t('move.groups.loose-chat')));
-    const mark = icon(state);
-    mark.dataset.state = state;
-    item.append(mark, title, node('span', 'meta', hint));
-    list.append(item);
-    if (control) {
-      const row = node('li', 'chat-option');
-      row.append(control);
-      list.append(row);
-    }
+    for (let owner = projectModel.items.get(id)?.parent; owner?.kind === 'group'; owner = owner.parent) names.unshift(owner.name);
+    return names.join(' / ') || t('move.groups.loose-chat');
   };
-  for (const chat of open) {
-    if (!moving.has(chat.id)) {
-      add(chat.id, chat.name, 'replied', t('move.groups.stays', { path: chat.cwd }));
-    } else if (chat.busy) {
-      const resume = !move.wait.has(chat.id);
-      add(chat.id, chat.name, 'working', t(resume ? 'move.chat.tip.resume' : 'move.chat.tip.wait'),
-        moveCheckbox('chat:' + chat.id, resume, t('move.chat.resume'), (on) => (on ? move.wait.delete(chat.id) : move.wait.add(chat.id))));
-    } else {
-      add(chat.id, chat.name, 'replied', t('move.chat.tip.idle'));
-    }
-  }
+  const rows = open.map((chat) => {
+    const stays = !moving.has(chat.id);
+    const busy = chat.busy && !stays;
+    const detail = node('span', 'meta', stays
+      ? `${groupNames(chat.id)} · ${t('move.groups.stays', { path: chat.cwd })}` : groupNames(chat.id));
+    const end = busy ? moveSegment('folder-move-wait-' + chat.id, t('move.chat.while', { name: chat.name }),
+      [['no', t('move.chat.stop')], ['yes', t('move.chat.wait')]], move.wait.has(chat.id) ? 'yes' : 'no', (value) => {
+        if (value === 'yes') move.wait.add(chat.id);
+        else move.wait.delete(chat.id);
+        drawMove();
+      }) : stays ? null : t('move.chat.reopens');
+    return moveRow(busy ? 'working' : 'replied', chat.name, detail, end, busy ? '' : 'ok');
+  });
   for (const chat of outside) {
-    const account = chat.account && deckAccount(accountState.accounts, chat.account);
-    const name = sessions.find((session) => session.id === chat.session)?.title || chat.session;
-    add(chat.session, name, chat.busy ? 'working' : 'waiting',
-      account ? t('move.chat.tip.outside-account', { account: account.name }) : t('move.chat.tip.outside'));
+    const where = chat.account ? t('move.chat.outside-account', { account: chat.account.name }) : t('move.chat.outside');
+    rows.push(moveRow('waiting', chat.name, node('span', 'meta', where), t('move.chat.close-yourself'), 'warn'));
   }
-  return list;
+  return moveRows('rows', rows);
+}
+
+// Step 3: what has to be closed.
+function moveChatStep() {
+  const use = moveFolderUse();
+  const list = moveChatList();
+  const out = moveUseErrors(use);
+  if (list.open.length || list.outside.length) {
+    out.push(moveSection(t('move.chats.title'), node('p', 'lead', t('move.chats.lead')), moveChatRows(list)));
+  }
+  if (use.apps.length) {
+    const blockers = move.model.blockers;
+    const rows = use.apps.map((name) => {
+      const restartable = blockers.every((blocker) => blocker.app !== name || blocker.restartable);
+      const hint = !restartable ? 'move.apps.no-reopen' : move.reopen ? 'move.apps.hint' : 'move.apps.save';
+      return moveRow('terminal', name, node('span', 'meta', t(hint)), moveCheckbox('app:' + name, move.approved.has(name),
+        t('move.apps.close'), (on) => (on ? move.approved.add(name) : move.approved.delete(name))));
+    });
+    out.push(moveSection(t('move.apps.title'), moveRows('rows', rows),
+      moveCheckbox('reopen', move.reopen, t('move.apps.reopen'), (on) => (move.reopen = on), !move.approved.size)));
+  }
+  if (!out.length) out.push(moveMessage('ok', 'check', t('move.chats.unused')));
+  return out;
+}
+
+// Step 4: the folders that move and the apps that get updated.
+function moveChanges() {
+  const { root } = moveGroupTree(move.item, expandHome(move.from, move.home), moveTarget(), move.home, move.groups, move.model.groupFolders);
+  const folders = [moveRow('folder', t('move.changes.files', { name: move.name }), node('code', 'meta', moveTarget()))];
+  const add = (group) => {
+    if (group.own) {
+      folders.push(moveRow('folder', group.name, node('code', 'meta', group.path),
+        t(move.moveGroupFiles ? 'move.changes.with-files' : 'move.changes.new-folder')));
+    }
+    group.groups.forEach(add);
+  };
+  root.groups.forEach(add);
+  const updates = move.model.rewrites.map((rewrite) => {
+    const count = rewrite.needsClick ? t('move.readded')
+      : rewrite.transcripts != null ? tp('move.transcripts', rewrite.transcripts, { count: rewrite.transcripts })
+      : tp('move.files', rewrite.files.length, { count: rewrite.files.length });
+    const end = node('span', 'rows__end', count);
+    end.toggleAttribute('data-warn', Boolean(rewrite.needsClick));
+    const row = moveRow('', rewrite.app, null, end);
+    const tip = [rewrite.note, ...rewrite.files].filter(Boolean).join('\n');
+    if (tip) row.dataset.tip = tip;
+    return row;
+  });
+  return [
+    moveSection(t('move.review.moves'), moveRows('rows', folders)),
+    moveSection(t('move.rewritten'), updates.length ? moveRows('rows rows--two', updates) : node('p', 'lead', t('move.rewritten.none'))),
+  ];
 }
 
 // Export first and Import chats…, with the status line that says how it went.
@@ -13181,113 +13357,123 @@ function importMoveChats() {
   });
 }
 
+// The "Chats and apps" line of the summary.
+function moveChatSummary(use) {
+  if (use.lockError) return t('move.review.in-use');
+  const open = moveChats();
+  const waits = open.filter((chat) => chat.busy && move.wait.has(chat.id)).length;
+  const parts = [];
+  if (waits) {
+    const reopens = open.length - waits;
+    parts.push([reopens ? tp('move.review.reopening', reopens, { count: reopens }) : '',
+      tp('move.review.waiting', waits, { count: waits })].filter(Boolean).join(', '));
+  } else if (open.length) parts.push(tp('move.review.reopens', open.length, { count: open.length }));
+  const closing = use.apps.filter((app) => move.approved.has(app));
+  if (closing.length) parts.push(t('move.review.closes', { apps: closing.join(', ') }));
+  if (use.unapproved.length) parts.push(t('move.review.still-open', { apps: use.unapproved.join(', ') }));
+  const text = parts.join('; ');
+  return text ? text[0].toLocaleUpperCase() + text.slice(1) : t('move.review.nothing');
+}
+
+// Step 5: the summary, what to know and the backup.
 function moveReview() {
   const { model } = move;
-  const heading = node('h2', 'label', t('move.review'));
-  heading.id = 'folder-move-review';
-  heading.tabIndex = -1;
-  const summary = node('section', 'sec');
-  summary.append(heading);
-  if (!model) {
-    const status = node('p', 'valid');
-    status.dataset.state = move.error ? 'invalid' : 'empty';
-    status.role = 'status';
-    status.append(...moveValidity());
-    summary.append(status);
-    return [summary];
-  }
-  summary.append(node('p', 'review-destination', moveSummary()), moveRoute(move.from, moveTarget()));
-  const { root } = moveGroupTree(move.item, expandHome(move.from, move.home), moveTarget(), move.home, move.groups, model.groupFolders);
-  const body = [summary, moveSection(t('move.review.moves'), moveTree(true, root))];
-  if (move.notice) {
-    const notice = node('p', 'err', move.notice);
-    notice.role = 'alert';
-    body.push(notice);
-  }
-  const running = model.blockers.filter((blocker) => blocker.pid);
-  const manual = model.blockers.filter((blocker) => !blocker.pid);
-  if (manual.length) {
-    const status = node('div', 'err');
-    status.role = 'alert';
-    for (const blocker of manual) status.append(node('p', '', blocker.app));
-    status.append(projectButton(t('common.retry'), checkFolderMove, 'btn btn--xs'));
-    body.push(status);
-  }
-  if (running.length) {
-    const apps = node('ul', 'apps');
-    for (const name of new Set(running.map((blocker) => blocker.app))) {
-      const row = node('li');
-      const text = node('span');
-      const restartable = running.every((blocker) => blocker.app !== name || blocker.restartable);
-      text.append(node('b', '', name), node('small', '', t(restartable ? 'move.apps.hint' : 'move.apps.no-reopen')));
-      row.append(text, moveCheckbox('app:' + name, move.approved.has(name), t('move.apps.close'),
-        (on) => (on ? move.approved.add(name) : move.approved.delete(name))));
-      apps.append(row);
-    }
-    const note = node('p', 'note-inline');
-    note.append(icon('info'), node('span', '', t('move.apps.save')));
-    const section = moveSection(t('move.apps.title'), apps,
-      moveCheckbox('reopen', move.reopen, t('move.apps.reopen'), (on) => (move.reopen = on), !move.approved.size), note);
-    if (running.some((blocker) => !move.approved.has(blocker.app))) {
-      const required = node('p', 'err', t('move.apps.required'));
-      required.role = 'status';
-      section.append(required);
-    }
-    body.push(section);
-  }
+  const use = moveFolderUse();
+  const updates = model.rewrites.length;
+  const rows = [
+    [t('move.destination'), move.destination?.[move.conflict] ? t('move.review.' + move.conflict, { path: moveTarget() }) : moveTarget(), 1],
+    [t('move.groups'), move.groups.size ? tp('move.groups.selected', move.groups.size, { count: move.groups.size })
+      : t('move.review.all-groups', { name: move.name }), 2],
+    [t('move.review.chats'), moveChatSummary(use), 3, use.blocked],
+    [t('move.tab.changes'), updates ? tp('move.review.updates', updates, { count: updates }) : t('move.rewritten.none'), 4],
+  ].map(([key, text, step, bad]) => {
+    const row = node('li');
+    const value = node('span', 'rows__text', text);
+    value.toggleAttribute('data-bad', Boolean(bad));
+    const action = step === 4 ? 'view' : 'change';
+    const button = moveButton('edit-' + step, t('move.review.' + action), () => goMoveStep(step), 'btn btn--xs btn--ghost', Boolean(move.filing));
+    button.setAttribute('aria-label', t('move.review.' + action + '-label', { name: key }));
+    row.append(node('span', 'rows__key', key), value, button);
+    return row;
+  });
 
-  const rewritten = moveSection(t('move.rewritten'));
-  if (model.rewrites.length) {
-    const tiles = node('div', 'tiles');
-    for (const rewrite of model.rewrites) {
-      const tile = node('button', 'tile');
-      tile.type = 'button';
-      tile.dataset.tip = [rewrite.note, ...rewrite.files].filter(Boolean).join('\n');
-      const glyph = node('span', 'glyph');
-      glyph.setAttribute('aria-hidden', 'true');
-      glyph.append(node('b', '', rewrite.app.split(/\s+/).map((word) => word[0]).join('').slice(0, 2).toUpperCase()));
-      const count = rewrite.needsClick ? t('move.readded')
-        : rewrite.transcripts != null ? tp('move.transcripts', rewrite.transcripts, { count: rewrite.transcripts })
-        : tp('move.files', rewrite.files.length, { count: rewrite.files.length });
-      tile.append(glyph, node('span', '', rewrite.app), node('small', '', count));
-      tiles.append(tile);
-    }
-    rewritten.append(tiles);
-  } else rewritten.append(node('p', 'muted', t('move.rewritten.none')));
-  body.push(rewritten);
-
-  body.push(moveSection(t('move.chats.title'), moveChatRows()));
-
-  const notes = node('ul', 'notes');
-  const addNote = (glyph, text, warn) => {
-    const item = node('li', warn ? 'warn' : '');
-    item.append(icon(glyph), node('span', '', text));
-    notes.append(item);
-  };
+  const messages = node('div', 'msgs');
+  messages.append(...moveUseErrors(use));
+  if (move.notice) messages.append(moveMessage('bad', 'alert', move.notice));
+  if (use.lockNote) messages.append(moveMessage('info', 'info', t('move.lock-note')));
+  for (const chat of moveChatList().outside) {
+    messages.append(moveMessage('warn', 'alert', chat.account
+      ? t('move.review.outside-account', { name: chat.name, account: chat.account.name })
+      : t('move.review.outside', { name: chat.name })));
+  }
   for (const rewrite of model.rewrites.filter((row) => row.needsClick)) {
-    addNote('alert', [t('move.needs-click', { app: rewrite.app }), rewrite.note].filter(Boolean).join(' '), true);
+    messages.append(moveMessage('warn', 'alert', [t('move.needs-click', { app: rewrite.app }), rewrite.note].filter(Boolean).join(' ')));
   }
-  for (const note of model.notes) addNote('alert', `${note.app}: ${[note.why, note.steps].filter(Boolean).join(' ')}`, true);
-  addNote('check', t('move.rules'));
-  if (move.groups.size) addNote('check', moveGroupNote());
-  body.push(moveSection(t('move.notes'), notes));
-
-  const safety = node('div', 'safety');
+  for (const note of model.notes) {
+    messages.append(moveMessage('warn', 'alert', `${note.app}: ${[note.why, note.steps].filter(Boolean).join(' ')}`));
+  }
   const backup = moveHasBackup();
-  safety.toggleAttribute('data-off', !backup);
-  const safetyText = node('div', '', t(backup ? 'move.backup.saved' : 'move.backup.disabled'));
-  if (backup && model.backup) safetyText.append(node('code', '', joinFolder(cleanPath(model.backup), 'destination')));
-  safetyText.append(node('p', '', t('move.safety')));
-  const safetyActs = node('div', 'safety__acts');
+  const safety = [t(backup ? 'move.review.backup' : 'move.review.backup-chats')];
+  if (backup && model.backup) safety.push(node('code', '', joinFolder(cleanPath(model.backup), 'destination')));
   const exportButton = moveFileButton('export', t('move.export'), exportMoveChats, 'btn btn--xs');
   exportButton.dataset.tip = t('move.export.tip');
-  safetyActs.append(exportButton, moveFileButton('import', t('move.import'), importMoveChats, 'btn btn--xs btn--ghost'));
-  safety.append(icon(backup ? 'check' : 'info'), safetyText, safetyActs);
-  const safetyBox = node('div');
-  safetyBox.append(safety, moveStatus('status-line'));
-  body.push(safetyBox);
+  messages.append(moveMessage('ok', 'check', safety, exportButton,
+    moveFileButton('import', t('move.import.button'), importMoveChats, 'btn btn--xs btn--ghost')), moveStatus('status-line'));
+  return [moveSection(t('move.review.summary'), moveRows('rows rows--sum', rows)), messages];
+}
 
-  return body;
+const moveStages = ['files', 'chats', 'apps', 'changes'];
+
+// The check in progress. It is painted in place, so the spinners never restart.
+function moveChecking() {
+  const section = node('section', 'sec');
+  section.dataset.progress = '';
+  const head = node('div', 'sec__head');
+  head.append(node('h2', 'label', t('move.checking.title')), node('span', 'meta num'));
+  const meter = node('div', 'meter');
+  meter.role = 'progressbar';
+  meter.setAttribute('aria-label', t('move.checking.title'));
+  meter.setAttribute('aria-valuemin', '0');
+  meter.setAttribute('aria-valuemax', '100');
+  meter.append(node('i'));
+  const list = node('ul', 'steps');
+  for (const stage of moveStages) {
+    const item = node('li');
+    item.append(node('i'), node('span', '', t('move.stage.' + stage)), node('span', 'rows__end num'));
+    list.append(item);
+  }
+  section.append(head, meter, list);
+  fillMoveProgress(section);
+  return section;
+}
+
+function fillMoveProgress(section) {
+  const { percent, stage, counts } = move.progress;
+  const [head, meter, list] = section.children;
+  head.lastChild.textContent = t('move.checking.value', { percent });
+  meter.setAttribute('aria-valuenow', String(percent));
+  meter.firstChild.style.transform = `scaleX(${percent / 100})`;
+  const at = moveStages.indexOf(stage);
+  for (const [index, key] of moveStages.entries()) {
+    const item = list.children[index];
+    item.dataset.s = index < at ? 'done' : index === at ? 'active' : '';
+    const count = index <= at ? counts[key] : null;
+    item.lastChild.textContent = count ? t('move.stage.count', { done: index < at ? count.total : count.done, total: count.total }) : '';
+  }
+}
+
+function paintMoveProgress() {
+  const section = moveDialog.querySelector('[data-progress]');
+  if (!section) return;
+  fillMoveProgress(section);
+  if (move.step === 5) moveDialog.querySelector('.dlg__aside').textContent = moveBlockedText();
+}
+
+// Steps 3 to 5 show the check until it answers.
+function moveChecked() {
+  if (move.checking) return move.slow ? [moveChecking()] : [];
+  if (!move.model) return move.reviewError ? [moveMessage('bad', 'alert', move.reviewError, moveAgain())] : [];
+  return move.step === 3 ? moveChatStep() : move.step === 4 ? moveChanges() : moveReview();
 }
 
 function moveConflicts() {
@@ -13295,64 +13481,22 @@ function moveConflicts() {
   section.hidden = !move.destination;
   if (!move.destination) return section;
   const title = node('h2', 'label', t('move.conflict.title'));
-  title.id = 'folder-move-conflict';
-  const choices = node('div', 'choices seg');
-  choices.setAttribute('role', 'radiogroup');
-  choices.setAttribute('aria-labelledby', title.id);
-  for (const mode of moveConflictModes) {
-    const label = node('label');
-    const radio = Object.assign(node('input'), { type: 'radio', name: 'folder-move-conflict', value: mode, checked: move.conflict === mode });
-    radio.setAttribute('aria-describedby', 'folder-move-choice-detail');
-    radio.onchange = () => {
-      move.conflict = mode;
+  const choices = moveSegment('folder-move-conflict', t('move.conflict.title'),
+    moveConflictModes.map((mode) => [mode, t('move.conflict.' + mode)]), move.conflict, (mode) => {
+      dropMoveReview(move);
+      Object.assign(move, { conflict: mode, valid: false });
       checkFolderMove();
-    };
-    const text = node('span', 'choice__title');
-    text.append(node('b', '', t('move.conflict.' + mode)));
-    if (mode === 'merge') text.append(node('span', 'chip', t('clean.recommended.label')));
-    label.append(radio, text);
-    choices.append(label);
-  }
+    }, 'choices seg');
   const detail = node('p', 'choice-detail', t('move.conflict.' + move.conflict + '-hint', { path: moveTarget() }));
   detail.id = 'folder-move-choice-detail';
+  for (const radio of choices.querySelectorAll('input')) radio.setAttribute('aria-describedby', detail.id);
   section.append(title, choices, detail);
-  const count = move.destination[move.conflict]?.files_clashing;
-  if (move.conflict === 'merge' && count) {
-    const examples = node('div', 'examples');
-    const list = node('ul', 'examples');
-    for (const example of ['report', 'budget']) {
-      const row = node('li');
-      const name = t('move.conflict.example.' + example);
-      const extension = example === 'report' ? '.md' : '.xlsx';
-      const arrow = node('span', '', '→');
-      arrow.setAttribute('aria-hidden', 'true');
-      row.append(node('code', '', name + extension), arrow, node('code', '', name + ' (2)' + extension));
-      list.append(row);
-    }
-    examples.append(node('strong', '', t('move.conflict.examples')), list);
-    section.append(examples);
-  }
-  if (move.conflict === 'replace' && move.destination.replace.files_replaced) {
-    section.append(node('p', 'hint', t('move.conflict.replaces', { count: move.destination.replace.files_replaced })));
-  }
   return section;
 }
 
-// The backend always backs up a destination that has files, so this is a note, not a choice.
-function moveBackup() {
-  const note = node('p', 'option--backup');
-  note.hidden = !moveHasBackup();
-  const text = node('span', 'option__text');
-  text.append(node('span', '', t('move.backup.saved')));
-  if (move.model?.backup) text.append(node('code', 'hint', joinFolder(cleanPath(move.model.backup), 'destination')));
-  note.append(icon('archive'), text);
-  return note;
-}
-
 function moveWhere() {
-  const destination = node('div', 'destination sec');
   const section = node('section', 'sec');
-  const label = node('label', '', t('move.destination'));
+  const label = node('label', '', t('move.destination.new'));
   label.htmlFor = 'folder-move-to';
   const heading = node('h2', 'label');
   heading.append(label);
@@ -13362,9 +13506,10 @@ function moveWhere() {
   const update = () => {
     const state = move;
     clearTimeout(state.timer);
-    state.check++;
+    state.request++;
+    dropMoveReview(state);
     state.to = cleanPath(input.value); // moveInputError reads it
-    Object.assign(state, { edited: true, destination: null, conflict: null, model: null, error: moveInputError() });
+    Object.assign(state, { edited: true, valid: false, destination: null, conflict: null, error: moveInputError() });
     state.loading = !state.error;
     paintMoveCheck();
     if (!state.error) state.timer = setTimeout(() => move === state && checkFolderMove(), 500);
@@ -13372,7 +13517,7 @@ function moveWhere() {
   input.oninput = update;
   const browse = projectButton(t('projects.browse'), async () => {
     const state = move;
-    const check = state.check;
+    const { request } = state;
     try {
       const picked = await deck.pickFolder();
       if (!picked || move !== state || state.step !== 1 || !input.isConnected) return;
@@ -13380,8 +13525,8 @@ function moveWhere() {
       update();
       input.focus({ preventScroll: true });
     } catch (error) {
-      if (move !== state || state.check !== check || !input.isConnected) return;
-      Object.assign(state, { model: null, error: t('move.error.check', { error: String(error) }) });
+      if (move !== state || state.request !== request || !input.isConnected) return;
+      Object.assign(state, { valid: false, error: t('move.error.check', { error: String(error) }) });
       paintMoveCheck();
     }
   }, 'btn btn--ghost');
@@ -13400,8 +13545,7 @@ function moveWhere() {
   status.dataset.state = moveShownError() ? 'invalid' : move.destination ? 'files' : 'empty';
   status.append(...moveValidity());
   section.append(heading, field, status);
-  destination.append(section, moveConflicts(), moveBackup());
-  return [destination];
+  return [moveEntity(), section, moveConflicts()];
 }
 
 function moveProgress() {
@@ -13540,25 +13684,16 @@ function moveFooter() {
   if (move.phase === 'undone') return [moveButton('done', t('config.done'), close, 'btn btn--accent')];
   if (move.phase === 'failed') return [moveButton('close', t('common.close'), close), moveButton('retry', t('common.retry'), move.undo ? () => startFolderUndo(move.undo.of) : retryFolderMove, 'btn btn--accent', Boolean(move.filing))];
   const actions = [];
-  if (move.step > 1) actions.push(moveButton('back', t('account.back'), () => {
-    move.step--;
-    move.notice = '';
-    drawMove(true);
-    if (move.step === 1) checkFolderMove();
-  }, 'btn btn--ghost', Boolean(move.filing)));
+  if (move.step > 1) actions.push(moveButton('back', t('account.back'), () => goMoveStep(move.step - 1), 'btn btn--ghost', Boolean(move.filing)));
   actions.push(moveButton('cancel', t('common.cancel'), close));
-  if (move.step < 3) {
-    actions.push(moveButton('next', t(move.step === 1 ? 'move.next' : 'move.review'), () => {
-      move.step++;
-      if (move.step === 3) checkFolderMove();
-      drawMove(true);
-    }, 'btn btn--accent', move.step === 1 && !move.model));
+  if (move.step < 5) {
+    actions.push(moveButton('next', t('move.next'), () => goMoveStep(move.step + 1), 'btn btn--accent', !move.valid));
   } else {
-    const blocked = !move.model || move.filing || move.model.blockers.some((blocker) =>
-      blocker.pid ? !move.approved.has(blocker.app) : !moveChats().length);
+    const use = moveFolderUse();
+    const blocked = !move.model || move.filing || use.blocked;
     const waits = moveChats().some((chat) => chat.busy && move.wait.has(chat.id));
     const verb = move.rename ? 'rename' : 'move';
-    const label = t(waits ? 'move.' + verb + '-wait' : move.model?.blockers.some((blocker) => blocker.pid)
+    const label = t(waits ? 'move.' + verb + '-wait' : use.apps.length
       ? 'move.' + verb + '-close' : move.rename ? 'common.rename' : 'projects.move');
     actions.push(moveButton('go', label, runFolderMove, 'btn btn--accent', Boolean(blocked)));
   }
@@ -13573,10 +13708,18 @@ function moveTitle() {
   return t(move.rename ? 'move.title.renamed' : 'move.title.moved');
 }
 
+// The selector that finds the same control again after a redraw.
+function moveFocusKey(element) {
+  if (element.id) return '#' + CSS.escape(element.id);
+  if (element.dataset.k) return `[data-k="${CSS.escape(element.dataset.k)}"]`;
+  if (element.dataset.act) return `[data-act="${element.dataset.act}"]`;
+  return element.name ? `[name="${CSS.escape(element.name)}"][value="${CSS.escape(element.value)}"]` : '';
+}
+
 function drawMove(enter = false) {
   if (!move) return;
   const active = document.activeElement;
-  const focused = moveDialog.contains(active) ? active.dataset.act : null;
+  const focused = moveDialog.contains(active) ? moveFocusKey(active) : '';
   const setup = move.phase === 'review';
   const card = node('section', 'card');
   const head = node('header', 'head dlg__head');
@@ -13587,34 +13730,21 @@ function drawMove(enter = false) {
   x.disabled = move.phase === 'progress';
   head.append(title, x);
   card.append(head);
-  if (setup) {
-    const steps = node('ol', 'stepind');
-    steps.setAttribute('aria-label', t('move.steps'));
-    for (const [index, key] of ['move.destination', 'move.groups', 'move.step.review'].entries()) {
-      const item = node('li');
-      if (index + 1 === move.step) item.setAttribute('aria-current', 'step');
-      const number = node('i', '', String(index + 1));
-      number.setAttribute('aria-hidden', 'true');
-      item.append(number, t(key));
-      steps.append(item);
-    }
-    card.append(steps);
-  }
+  if (setup) card.append(moveStepper());
 
   const body = node('div', 'body dlg__body');
   const view = node('div', enter ? 'view enter' : 'view');
   if (setup) {
-    body.append(moveEntity());
-    view.append(...(move.step === 1 ? moveWhere() : move.step === 2 ? moveGroups() : moveReview()));
+    view.append(...(move.step === 1 ? moveWhere() : move.step === 2 ? moveGroups() : moveChecked()));
   } else {
     view.append(...(move.phase === 'progress' ? moveProgress() : moveResult()));
   }
   body.append(view);
   const foot = node('footer', 'foot dlg__foot');
   if (setup) {
-    const summary = node('span', 'dlg__aside meta', moveSummary());
-    summary.dataset.tip = summary.textContent;
-    foot.append(summary);
+    const aside = node('span', 'dlg__aside meta', move.step === 5 ? moveBlockedText() : '');
+    aside.role = 'status';
+    foot.append(aside);
   }
   const actions = node('div', 'foot__actions');
   actions.append(...moveFooter());
@@ -13626,12 +13756,12 @@ function drawMove(enter = false) {
   moveDialog.prepend(card);
   body.scrollTop = scroll;
   if (enter) {
-    (card.querySelector('#folder-move-to, #folder-move-review, [data-k="all-groups"]')
-      ?? foot.querySelector('.btn--accent:not(:disabled)') ?? title).focus({ preventScroll: true });
+    const target = !setup ? foot.querySelector('.btn--accent:not(:disabled)')
+      : move.step === 1 ? card.querySelector('#folder-move-to')
+      : (move.step === 5 && foot.querySelector('[data-act="go"]:not(:disabled)')) || card.querySelector('.stepind [aria-current]');
+    (target ?? title).focus({ preventScroll: true });
   } else if (focused) {
-    foot.querySelector('[data-act="' + focused + '"]:not(:disabled)')?.focus({ preventScroll: true });
-  } else if (active?.id === 'folder-move-review') {
-    card.querySelector('#folder-move-review')?.focus({ preventScroll: true });
+    card.querySelector(focused + ':not(:disabled)')?.focus({ preventScroll: true });
   }
 }
 
@@ -13732,16 +13862,19 @@ async function runFolderMove() {
     });
     if (result.status === 'destinationChanged') {
       await reopenMoveChats(stopped, tabs);
-      Object.assign(move, { phase: 'review', step: 1, destination: result.destination,
-        conflict: result.destination ? options.conflict ?? 'merge' : null, model: null, error: t('move.destination.changed') });
+      dropMoveReview(move);
+      Object.assign(move, { phase: 'review', step: 1, seen: 1, valid: false, destination: result.destination,
+        conflict: result.destination ? options.conflict ?? 'merge' : null, error: t('move.destination.changed') });
       return;
     }
     if (result.status === 'unapproved') {
       // An undo only closes the apps the user already let the move close.
       if (undoing) throw t('move.error.undo-apps', { apps: result.apps.join(', ') });
       await reopenMoveChats(stopped, tabs);
-      const notice = result.allHavePids ? t('move.apps.new') : '';
-      Object.assign(move, { phase: 'review', step: 3, model: result.review, notice });
+      // The chats are open again, so a lock would read as theirs: say the move found it without them.
+      const locked = result.review.blockers.some((blocker) => !blocker.pid && blocker.lock) && moveChats().length;
+      const notice = result.allHavePids ? t('move.apps.new') : locked ? t('move.locked') : '';
+      Object.assign(move, { phase: 'review', step: 5, seen: 5, model: result.review, notice });
       return;
     }
     if (result.status === 'error') {
@@ -13782,7 +13915,7 @@ function startFolderUndo(done) {
   if (projectBusy || (move && !['result', 'failed'].includes(move.phase))) return offerFolderUndo(done);
   move = {
     id: done.id, name: done.name, rename: done.rename, home: done.home, from: done.to, to: done.from,
-    undo: { owners: done.owners, of: done }, phase: 'progress', step: 3, check: 0, loading: false, error: '', model: null,
+    undo: { owners: done.owners, of: done }, phase: 'progress', step: 5, seen: 5, check: 0, request: 0, loading: false, error: '', model: null,
     approved: new Set(done.approved), wait: new Set(), own: new Set(), reopen: true,
     notice: '', warning: '', filing: null, status: { text: '', bad: false },
   };
@@ -13795,9 +13928,10 @@ function offerFolderUndo(done) {
 }
 
 function retryFolderMove() {
-  Object.assign(move, { phase: 'review', step: 1, warning: '' });
+  dropMoveReview(move);
+  Object.assign(move, { phase: 'review', step: 1, seen: 1, valid: false, warning: '' });
   drawMove(true);
-  return checkFolderMove();
+  return checkFolderMove({ fresh: true });
 }
 
 moveDialog.addEventListener('cancel', (event) => {
@@ -13809,6 +13943,9 @@ moveDialog.addEventListener('keydown', (event) => {
 moveDialog.addEventListener('close', () => {
   if (move?.phase === 'progress') return moveDialog.showModal();
   clearTimeout(move?.timer);
+  clearTimeout(move?.barTimer);
+  // Closed without moving: a check still running has nobody to answer.
+  if (move?.phase === 'review') deck.cancelFolderMove().catch(() => {});
   if (move?.phase === 'result' && move.undoable) offerFolderUndo(move.undoable);
   move = null;
   moveDialog.replaceChildren();
@@ -13835,8 +13972,9 @@ function openFolderMove(node, from, to, { rename, defaultTo = '' }) {
     if (move || moveDialog.open) return;
     if (item.kind === 'group' && !item.folder) return inheritedFolderDialog(item, from, to);
     move = {
-      item, id: item.id, name: item.name, from, to, rename, defaultTo, home: '', phase: 'review', step: 1, check: 0,
-      destination: null, conflict: null, groups: new Set(), moveGroupFiles: false, groupDetails: false,
+      item, id: item.id, name: item.name, from, to, rename, defaultTo, home: '', phase: 'review', step: 1, seen: 1,
+      check: 0, request: 0, valid: false, destination: null, conflict: null, groups: new Set(), moveGroupFiles: false,
+      checking: false, slow: false, fresh: false, warmed: null, reviewKey: null, reviewError: '', progress: null,
       loading: true, error: '', model: null, approved: new Set(), wait: new Set(), own: new Set(), reopen: true,
       notice: '', warning: '', undo: null, filing: null, status: { text: '', bad: false },
     };

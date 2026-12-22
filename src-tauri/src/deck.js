@@ -269,8 +269,10 @@
     getAllSessions: (ids) => invoke('sessions:all', { ids }),
     getSavedSessions: (ids) => invoke('sessions:saved', { ids }),
     runFolderMove: (movement) => invoke('projects:move-run', { movement }),
-    checkFolderMove: (from, to, { conflict, groupFolders, reviewing }) =>
-      invoke('projects:move-check', { from, to, conflict, groupFolders, reviewing }),
+    checkMoveDestination: (from, to, conflict) => invoke('projects:move-destination', { from, to, conflict }),
+    checkFolderMove: (from, to, { conflict, groupFolders, reviewing, check, fresh }) =>
+      invoke('projects:move-check', { from, to, conflict, groupFolders, reviewing, check, fresh }),
+    cancelFolderMove: () => invoke('projects:move-cancel'),
     exportChats: (from, date) => invoke('chats:export', { from, date }),
     importChats: () => invoke('chats:import'),
     importSessions: (ids) => invoke('import:sessions', { ids }),

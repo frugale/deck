@@ -60,7 +60,7 @@ function moveHarness({ reply, result = { ok: true }, owners = [], openChats = []
   const item = (id, kind, name) => [id, { id, kind, name, description: 'Keep this local', path: 'C:/Work/App', folder: null }];
   let emitStep;
   const context = vm.createContext({
-    moveGroupOptions, setTimeout, rebase, expandHome, chats, projectStarts,
+    moveGroupOptions, setTimeout, clearTimeout, rebase, expandHome, chats, projectStarts,
     $: () => ({ append() {} }),
     tabOrder: () => [...chats.keys()],
     tabElement: () => ({
@@ -176,7 +176,7 @@ assert.match(app, /await deck\.importChats\(\)/);
 assert.match(app, /if \(move\.phase === 'result'\) return \[moveButton\('undo', t\('common\.undo'\), \(\) => startFolderUndo\(move\.undoable\)/);
 assert.match(app, /if \(move\?\.phase === 'result' && move\.undoable\) offerFolderUndo\(move\.undoable\);/);
 for (const source of [view('function moveReview()', 'function moveWhere()'), view('function moveResult()', 'function moveButton(')]) {
-  assert.match(source, /moveFileButton\('import', t\('move\.import'\), importMoveChats/);
+  assert.match(source, /moveFileButton\('import', t\('move\.import(\.button)?'\), importMoveChats/);
 }
 assert.match(view('function moveReview()', 'function moveWhere()'), /moveFileButton\('export', t\('move\.export'\), exportMoveChats/);
 
@@ -213,29 +213,61 @@ const destination = {
   replace: { to, files_clashing: 2, files_replaced: 37, backup: true },
   separate: { to: to + '/App (2)', files_clashing: 0, backup: false },
 };
-const checkCalls = [];
-const state = { item: workspace, from, to, step: 1, check: 0, conflict: null, groups: selected, moveGroupFiles: true };
-const checks = vm.createContext({
-  move: state, moveInputError: () => '', paintMoveCheck: () => {}, t: (key) => key, moveGroupOptions,
-  deck: { checkFolderMove: async (from, to, options) => {
-    checkCalls.push(JSON.parse(JSON.stringify(options)));
-    const conflict = options.conflict ?? 'merge';
-    const model = reviewed({ from, to: destination[conflict].to, destination }).review;
-    return { destination, conflict, model, error: null, checkError: null, destinationChanged: false, backToDestination: false, approved: ['Editor'] };
-  } },
-});
-vm.runInContext(optionsSource + checkSource, checks);
+const goSource = view('function goMoveStep(', 'function moveStepper()');
+const answer = (from, options, extra = {}) => {
+  const conflict = options.conflict ?? 'merge';
+  const model = reviewed({ from, to: destination[conflict].to, destination }).review;
+  return { destination, conflict, model, error: null, checkError: null, destinationChanged: false,
+    backToDestination: false, cancelled: false, approved: ['Editor'], ...extra };
+};
+function checkHarness(start = {}) {
+  const calls = { destinations: [], checks: [], draws: 0, painted: 0 };
+  const replies = { destination: async () => ({ destination, conflict: 'merge', error: null }),
+    check: async (options) => answer(from, options) };
+  const state = { item: workspace, from, to, phase: 'review', step: 1, seen: 1, check: 0, request: 0, valid: false,
+    conflict: null, groups: selected, moveGroupFiles: true, model: null, checking: false, reviewKey: null, warmed: null,
+    fresh: false, ...start };
+  let progress;
+  const context = vm.createContext({
+    move: state, moveInputError: () => '', paintMoveCheck: () => {}, drawMove: () => calls.draws++,
+    paintMoveProgress: () => calls.painted++, t: (key) => key, moveGroupOptions, setTimeout, clearTimeout,
+    window: { __TAURI__: { event: { listen: (event, callback) => {
+      assert.equal(event, 'projects:check-progress');
+      progress = (payload) => callback({ payload: [payload] });
+    } } } },
+    deck: {
+      checkMoveDestination: async (...args) => {
+        calls.destinations.push(args);
+        return replies.destination();
+      },
+      checkFolderMove: async (_from, _to, options) => {
+        calls.checks.push(JSON.parse(JSON.stringify(options)));
+        return replies.check(options);
+      },
+    },
+  });
+  vm.runInContext(optionsSource + checkSource + goSource, context);
+  return { calls, context, replies, state, emit: (payload) => progress(payload) };
+}
+
+const { context: checks, state, calls: { checks: checkCalls, destinations } } = checkHarness();
 await checks.checkFolderMove();
 assert.equal(state.conflict, 'merge');
-assert.deepEqual([...state.approved], ['Editor']);
-assert.deepEqual(checkCalls, [{ conflict: null, groupFolders: null, reviewing: false }]);
+assert.equal(state.valid, true);
+assert.equal(state.model, null, 'step 1 only looks at the destination');
+assert.deepEqual(destinations, [[from, to, null]]);
+assert.deepEqual(checkCalls, [{ conflict: 'merge', groupFolders: null, reviewing: false, check: 1, fresh: false }],
+  'a valid destination warms the scan up in the background');
+await checks.checkFolderMove();
+assert.equal(checkCalls.length, 1, 'the same folder is warmed once');
 
 for (const conflict of ['merge', 'replace', 'separate']) {
   const target = destination[conflict].to;
   state.conflict = conflict;
   state.step = 3;
   await checks.checkFolderMove();
-  assert.deepEqual(checkCalls.at(-1), { conflict, groupFolders: groups, reviewing: true });
+  assert.deepEqual(checkCalls.at(-1), { conflict, groupFolders: groups, reviewing: true, check: state.check, fresh: false });
+  assert.deepEqual([...state.approved], ['Editor']);
   assert.equal(state.model.to, target);
   assert.equal(state.model.destination[conflict].backup, conflict !== 'separate');
 
@@ -283,7 +315,7 @@ async function runReview(options, model = fresh) {
 for (const allHavePids of [true, false]) {
   const { move, calls } = await runReview({ reply: { status: 'unapproved', review: fresh, apps: ['Rider'], allHavePids } });
   assert.equal(move.phase, 'review');
-  assert.equal(move.step, 3);
+  assert.equal(move.step, 5);
   assert.equal(move.model, fresh);
   assert.equal(move.notice, allHavePids ? 'move.apps.new' : '');
   assert.deepEqual(calls.steps, ['chats']);
@@ -334,18 +366,176 @@ for (const result of [{ ok: false }, { ok: false, rolled_back: true }]) {
 
 assert.match(bridge, /runFolderMove: \(movement\) => invoke\('projects:move-run', \{ movement \}\)/);
 assert.match(main, /projects_move::projects_move_run,/);
-assert.match(view('function moveGroups()', 'function moveSection('), /for \(const value of \['empty', 'files'\]\)/);
-assert.match(view('function moveFooter()', 'function moveTitle()'), /if \(move\.step === 3\) checkFolderMove\(\);/);
-assert.match(view('function drawMove(', 'const movePause'), /move\.step === 2 \? moveGroups\(\) : moveReview\(\)/);
+assert.match(view('function moveGroups()', 'function moveChatList()'), /\['stay', t\('move\.groups\.start-empty'\)\], \['move', t\('move\.groups\.move-files'\)\]/);
+assert.match(view('function moveFooter()', 'function moveTitle()'), /if \(move\.step < 5\)/);
+assert.match(view('function drawMove(', 'const movePause'), /move\.step === 2 \? moveGroups\(\) : moveChecked\(\)/);
+assert.match(view('function moveChecked()', 'function moveConflicts()'), /move\.step === 3 \? moveChatStep\(\) : move\.step === 4 \? moveChanges\(\) : moveReview\(\)/);
+assert.deepEqual([...view('function moveStepper()', 'function moveTree(').match(/const keys = \[(.*)\];/)[1].matchAll(/'([^']+)'/g)].map((match) => match[1]),
+  ['move.destination', 'move.groups', 'move.tab.chats', 'move.tab.changes', 'move.step.review']);
+assert.match(bridge, /checkMoveDestination: \(from, to, conflict\) => invoke\('projects:move-destination', \{ from, to, conflict \}\)/);
+assert.match(bridge, /invoke\('projects:move-check', \{ from, to, conflict, groupFolders, reviewing, check, fresh \}\)/);
+assert.match(bridge, /cancelFolderMove: \(\) => invoke\('projects:move-cancel'\)/);
 
-console.log('move folder check ok');
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+};
+
+// A destination with an error is not warmed up and keeps Next off; the warm-up's own errors stay silent.
+{
+  const { calls, context, replies, state } = checkHarness();
+  replies.destination = async () => ({ destination: null, conflict: null, error: 'No such drive' });
+  await context.checkFolderMove();
+  assert.equal(state.valid, false);
+  assert.equal(state.error, 'No such drive');
+  assert.equal(calls.checks.length, 0);
+  replies.destination = async () => ({ destination, conflict: 'merge', error: null });
+  replies.check = async () => { throw 'scan failed'; };
+  await context.checkFolderMove();
+  await settle();
+  assert.equal(calls.checks.length, 1);
+  assert.equal(state.valid, true);
+  assert.equal(state.error, '');
+}
+
+// Steps 3 to 5 share one check; other options check again; an explicit retry scans again.
+{
+  const { calls, context, state } = checkHarness({ valid: true, groups: new Set(selected) });
+  context.goMoveStep(3);
+  await settle();
+  const first = state.model;
+  assert.ok(first);
+  for (const step of [4, 5, 3, 2, 1, 3, 5]) context.goMoveStep(step);
+  await settle();
+  assert.equal(calls.checks.filter((call) => call.reviewing).length, 1, 'nothing changed, so nothing is checked again');
+  assert.equal(state.model, first);
+  context.goMoveStep(2);
+  state.groups = new Set(['Team']);
+  context.goMoveStep(5);
+  await settle();
+  assert.equal(calls.checks.filter((call) => call.reviewing).length, 2, 'other groups are checked again');
+  await context.checkFolderMove({ fresh: true });
+  assert.equal(calls.checks.at(-1).fresh, true);
+  assert.equal(state.seen, 5);
+}
+
+// A failed check waits for Check again, or for a return from an earlier step.
+{
+  const { calls, context, replies, state } = checkHarness({ valid: true });
+  replies.check = async () => { throw 'disk'; };
+  context.goMoveStep(3);
+  await settle();
+  context.goMoveStep(4);
+  context.goMoveStep(5);
+  assert.equal(calls.checks.length, 1);
+  assert.equal(state.reviewError, 'move.error.check');
+  context.goMoveStep(2);
+  context.goMoveStep(3);
+  assert.equal(calls.checks.length, 2);
+}
+
+// Only the current check counts: late, cancelled and foreign answers change nothing.
+{
+  const { context, replies, state, emit, calls } = checkHarness({ valid: true });
+  const [late, current] = [deferred(), deferred()];
+  replies.check = () => late.promise;
+  context.goMoveStep(3);
+  const old = state.check;
+  replies.check = () => current.promise;
+  const running = context.checkFolderMove({ fresh: true });
+  assert.ok(state.check > old, 'check numbers keep growing');
+  late.resolve(answer(from, {}));
+  await settle();
+  assert.equal(state.model, null);
+  assert.equal(state.checking, true);
+
+  emit({ check: old, stage: 'apps', done: 1, total: 2, percent: 90 });
+  assert.equal(state.progress.percent, 0, 'progress for another check is ignored');
+  emit({ check: state.check, stage: 'chats', done: 3, total: 9, percent: 40 });
+  emit({ check: state.check, stage: 'chats', done: 4, total: 9, percent: 30 });
+  assert.equal(state.progress.percent, 40, 'percent never goes back');
+  assert.equal(state.progress.counts.chats.done, 4);
+  assert.equal(calls.painted, 2);
+
+  current.resolve(answer(from, {}, { cancelled: true }));
+  await running;
+  assert.equal(state.model, null, 'a cancelled result is ignored');
+
+  const last = state.check;
+  context.move = { ...state, check: 0, step: 3 };
+  replies.check = async (options) => answer(from, options);
+  await context.checkFolderMove();
+  assert.ok(context.move.check > last, 'and across dialogs');
+}
+
+// A review that blames the destination goes back to step 1 with its message.
+{
+  const { context, replies, state } = checkHarness({ valid: true });
+  replies.check = async (options) => answer(from, options, { model: null, error: 'Inside the folder', backToDestination: true });
+  context.goMoveStep(5);
+  await settle();
+  assert.equal(state.step, 1);
+  assert.equal(state.valid, false);
+  assert.equal(state.error, 'Inside the folder');
+  assert.equal(state.reviewKey, null);
+}
+
+// A locked folder is a note while Deck chats are open there, and an error without them.
+function footer(blockers, open) {
+  const context = vm.createContext({
+    move: { phase: 'review', step: 5, seen: 5, valid: true, model: { blockers }, approved: new Set(), wait: new Set(), rename: false, filing: null },
+    moveChats: () => open, t: (key) => key, goMoveStep: () => {}, runFolderMove: () => {}, moveDialog: { close() {} },
+    moveButton: (act, label, _handler, _class, disabled = false) => ({ act, label, disabled }),
+  });
+  vm.runInContext(view('function moveTarget()', 'function paintMoveCheck()') + view('function moveFooter()', 'function moveTitle()'), context);
+  const go = context.moveFooter().find((button) => button.act === 'go');
+  return { use: context.moveFolderUse(), why: context.moveBlockedText(), go };
+}
+{
+  const lock = [{ app: 'Locked', pid: null, lock: true }];
+  const noted = footer(lock, [{ id: 'one' }]);
+  assert.equal(noted.use.lockNote, true);
+  assert.equal(noted.use.lockError, false);
+  assert.equal(noted.go.disabled, false);
+  assert.equal(noted.why, '');
+  const stopped = footer(lock, []);
+  assert.equal(stopped.use.lockError, true);
+  assert.equal(stopped.use.lockNote, false);
+  assert.equal(stopped.go.disabled, true);
+  assert.equal(stopped.why, 'move.blocked.lock');
+  const app = footer([{ app: 'Rider', pid: 9 }], [{ id: 'one' }]);
+  assert.equal(app.go.disabled, true);
+  assert.equal(app.why, 'move.blocked.apps');
+  assert.equal(app.go.label, 'move.move-close');
+}
+{
+  const locked = reviewed({ from, to, blockers: [{ app: 'Locked', pid: null }] }).review;
+  locked.blockers[0].lock = true;
+  const { move } = await runReview({ openChats: [draft], reply: { status: 'unapproved', review: locked, apps: [], allHavePids: false } });
+  assert.equal(move.notice, 'move.locked', 'a lock found with the chats closed is not put down to them');
+}
+
+// Closing without moving cancels the check.
+for (const [phase, cancels] of [['review', 1], ['result', 0], ['failed', 0]]) {
+  let close;
+  let cancelled = 0;
+  const context = vm.createContext({
+    move: { phase }, clearTimeout, projectsVisible: () => false, offerFolderUndo: () => {},
+    deck: { cancelFolderMove: async () => { cancelled++; } },
+    moveDialog: { addEventListener: (_event, listener) => { close = listener; }, replaceChildren() {} },
+  });
+  vm.runInContext(view("moveDialog.addEventListener('close'", '// A group without a folder'), context);
+  close();
+  assert.equal(cancelled, cancels, phase);
+}
 
 // A pasted or browsed destination is a single edit: it is checked itself, not the folder it replaced.
 {
   const where = view('function moveWhere()', 'input.oninput = update;');
   const context = vm.createContext({
     cleanPath: (path) => path, clearTimeout: () => {}, setTimeout: () => 1, paintMoveCheck: () => {},
-    input: { value: 'D:/New' }, move: { from: 'C:/Old', to: 'C:/Old', check: 0 },
+    input: { value: 'D:/New' }, move: { from: 'C:/Old', to: 'C:/Old', request: 0 }, dropMoveReview: () => {},
     moveInputError: () => context.move.to === context.move.from ? 'same' : '',
   });
   vm.runInContext(where.slice(where.indexOf('const update = ')) + 'update();', context);
@@ -353,3 +543,5 @@ console.log('move folder check ok');
   assert.equal(context.move.error, '');
   assert.equal(context.move.loading, true);
 }
+
+console.log('move folder check ok');
