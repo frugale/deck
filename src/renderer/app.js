@@ -7132,6 +7132,15 @@ async function runAccountAdd(run, key) {
   }
 }
 
+async function removeDelegate(account) {
+  let result;
+  try { result = await deck.accountCli(['remove', account.id]); } catch (error) { return { error: String(error) }; }
+  if (result.code !== 0) return { error: result.last || t('account.error.command-exit', { code: result.code }) };
+  setAccounts(await deck.getAccounts());
+  loadOrder();
+  loadTraining();
+}
+
 function signInAccount(account, opener) {
   if (accountDialog.open) return;
   accountOpener = opener;
