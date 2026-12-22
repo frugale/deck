@@ -12295,15 +12295,24 @@ function convertWorkspaceDialog(item, opener) {
       };
       S.proposing = token;
       const settled = () => { if (S.proposing === token) S.proposing = 0; };
-      window.__TAURI__.core.invoke('topics_propose', { name: item.name, ids: chats.map((chat) => chat.session.id) }).then((reply) => {
+      const sort = async () => {
+        const ids = chats.map((chat) => chat.session.id);
+        const items = [];
+        const batchSize = 300; // organizer.rs BATCH: topics_propose rejects more ids per call.
+        for (let at = 0; at < ids.length; at += batchSize) {
+          const reply = await window.__TAURI__.core.invoke('topics_propose', { name: item.name, ids: ids.slice(at, at + batchSize) });
+          if (!dialog.open || S.token !== token) return settled();
+          if (reply?.error || !Array.isArray(reply?.items)) throw reply?.error ?? t('error.invalid-request');
+          items.push(...reply.items);
+        }
+        settled();
+        propose(items);
+        go('review');
+      };
+      sort().catch((error) => {
         settled();
         if (!dialog.open || S.token !== token) return;
-        if (reply?.error || !Array.isArray(reply?.items)) return fail(reply?.error ?? t('error.invalid-request'));
-        propose(reply.items);
-        go('review');
-      }, (error) => {
-        settled();
-        if (dialog.open && S.token === token) fail(String(error));
+        fail(String(error));
       });
     } else {
       heading = t('projects.convert-review-title');

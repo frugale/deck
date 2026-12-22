@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { coalesce, PROJECT_ROOT, canPlace, cleanPath, duplicate, effectiveFolder, folderChange, folderNameError, nameError, ownsFolder, pathError } from '../src/renderer/projects.mjs';
+import { readFileSync } from 'node:fs';
+import { coalesce, PROJECT_ROOT, canPlace, cleanPath, duplicate, effectiveFolder, folderChange, folderNameError, nameError, ownerKey, ownsFolder, pathError } from '../src/renderer/projects.mjs';
 
 const owners = new Map([['group:infra', {}], ['workspace:deck', {}]]);
 assert.equal(nameError('   ', 'chat', owners), 'projects.error.title');
@@ -52,7 +53,6 @@ assert.equal(canPlace([items.get('workspace:inner')], items.get('workspace:outer
 assert.equal(canPlace([items.get('workspace:inner')], null, items), true);
 assert.equal(canPlace([items.get('chat:loose')], items.get('chat:direct'), items), false);
 assert.equal(canPlace([items.get('chat:chain'), items.get('chat:loose')], items.get('group:parent'), items), true);
-console.log('projects check ok');
 
 {
   const gates = [];
@@ -73,3 +73,47 @@ console.log('projects check ok');
   await second;
   assert.equal(applied, 2);
 }
+
+{
+  const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+  const app = read('../src/renderer/app.js');
+  const limit = Number(read('../src-tauri/src/organizer.rs').match(/^const BATCH: usize = (\d+);/m)[1]);
+  const flow = app.slice(app.indexOf('function convertWorkspaceDialog('), app.indexOf('function removeProjectDialog('));
+  const node = () => ({
+    append(...children) { this.children = children; },
+    querySelector: () => ({}),
+    classList: { add() {}, remove() {} },
+  });
+  const dialog = {
+    replaceChildren(form) { this.form = form; },
+    showModal() { this.open = true; },
+    classList: { add() {} },
+  };
+  const calls = [];
+  const invoke = async (command, { name, ids }) => {
+    assert.equal(command, 'topics_propose');
+    assert.equal(name, 'Source');
+    calls.push(ids);
+    if (!ids.length || ids.length > limit) return { error: 'Invalid request.' };
+    return { items: ids.map((id) => ({ id, topic: 'Deployments' })) };
+  };
+  const stubs = {
+    projectsFormDialog: dialog, projectBusy: false, node, projectIconButton: () => {},
+    t: (key) => key, tp: (_, count) => String(count), ownerKey, nameError,
+    projectModel: { items: new Map() }, projectConvertAuto: () => true, projectConvertMode: () => 'ai',
+    requestAnimationFrame: () => {}, window: { __TAURI__: { core: { invoke } } },
+  };
+  const convert = new Function(...Object.keys(stubs), flow + '\nreturn convertWorkspaceDialog;')(...Object.values(stubs));
+  const children = Array.from({ length: limit + 1 }, (_, i) => ({
+    kind: 'chat', id: 'chat:chain-' + i, name: 'Chat ' + i,
+    session: { id: 'head-' + i, chatId: 'chain-' + i, earlier: [{ id: 'old-' + i }] },
+  }));
+  convert({ name: 'Source', children });
+  await new Promise(setImmediate);
+  assert.deepEqual(calls.map((ids) => ids.length), [limit, 1]);
+  assert.deepEqual(calls.flat(), children.map(({ session }) => session.id));
+  assert.match(dialog.form.children[1].innerHTML, /data-move="0"/);
+  assert.match(dialog.form.children[1].innerHTML, new RegExp('data-move="' + limit + '"'));
+}
+
+console.log('projects check ok');
