@@ -53,10 +53,73 @@ fn ignored(name: &str) -> bool {
 fn skip_dir(name: &str) -> bool {
     let name = name.to_lowercase();
     ignored(&name)
-        || matches!(name.as_str(), "leveldb" | "indexeddb")
+        || name.ends_with("cache")
+        || matches!(
+            name.as_str(),
+            "leveldb" | "indexeddb" | "go-build" | "rbx-storage" | "backup" | "backups"
+        )
         || [".leveldb", ".indexeddb"]
             .iter()
             .any(|suffix| name.ends_with(suffix))
+}
+
+// The same as `opaque` without opening the file, which is slow while an antivirus reads it.
+fn opaque_name(path: &Path) -> bool {
+    matches!(
+        suffix(path).as_str(),
+        "exe"
+            | "dll"
+            | "node"
+            | "sys"
+            | "msi"
+            | "nupkg"
+            | "asar"
+            | "pak"
+            | "jar"
+            | "jmod"
+            | "zip"
+            | "7z"
+            | "gz"
+            | "zst"
+            | "iso"
+            | "vhd"
+            | "vhdx"
+            | "png"
+            | "jpg"
+            | "jpeg"
+            | "gif"
+            | "webp"
+            | "ico"
+            | "mp3"
+            | "ogg"
+            | "wav"
+            | "mp4"
+            | "woff2"
+            | "ttf"
+    )
+}
+
+// Programs, archives, disk images and media: any path in them is not a setting of the user.
+fn opaque(raw: &[u8]) -> bool {
+    [
+        &b"MZ"[..],
+        b"\x7fELF",
+        b"PK\x03\x04",
+        b"7z\xbc\xaf\x27\x1c",
+        b"\x1f\x8b",
+        b"\x28\xb5\x2f\xfd",
+        b"JM\x01\x00",
+        b"vhdxfile",
+        b"\x89PNG",
+        b"\xff\xd8\xff",
+        b"GIF8",
+        b"RIFF",
+        b"OggS",
+        b"ID3",
+        b"\xff\xfb",
+    ]
+    .iter()
+    .any(|magic| raw.starts_with(magic))
 }
 
 pub(super) fn format(path: &Path, raw: &[u8]) -> &'static str {
@@ -412,7 +475,7 @@ fn walk(
                     if info.is_dir() && depth < 2 && !skip_dir(filename(&path)) {
                         pending.push((path.clone(), depth + 1));
                     }
-                    if info.is_file() {
+                    if info.is_file() && !opaque_name(&path) {
                         let rest = path.strip_prefix(app)?;
                         let owner = if microsoft && depth != 0 {
                             rest.iter()
@@ -484,11 +547,13 @@ impl Examiner<'_> {
         let mut file = File::open(path)?;
         let mut raw = Vec::new();
         (&mut file).take(16).read_to_end(&mut raw)?;
-        let mut kind = if size > CONFIG_LIMIT {
-            "file over 20 MB"
-        } else {
-            format(rest, &raw)
-        };
+        let mut kind = format(rest, &raw);
+        if opaque(&raw) || size > CONFIG_LIMIT && kind == "binary" {
+            return Ok(Finding::Nothing);
+        }
+        if size > CONFIG_LIMIT {
+            kind = "file over 20 MB";
+        }
         if kind == "sqlite" {
             let wal = sidecar(path, "-wal");
             if fs::metadata(wal).is_ok_and(|info| info.is_file() && info.len() > CONFIG_LIMIT) {
@@ -759,4 +824,42 @@ fn leveldb_mentions(data: &[u8], saved: &SavedPaths, deadline: Option<Instant>) 
                 && (saved.mentions(key) || saved.mentions(value)))
         })
     })
+}
+
+#[test]
+fn scan_leaves_out_programs_and_large_binaries() {
+    let home = std::env::temp_dir().join(format!("frugale-scan-{}", std::process::id()));
+    let app = home.join("App");
+    fs::create_dir_all(app.join("backups")).unwrap();
+    let source = Path::new("C:\\work\\project");
+    let text = br#"{"last":"C:\\work\\project"}"#;
+    for name in ["settings.json", "tool.exe", "backups/old.json"] {
+        fs::write(app.join(name), text).unwrap();
+    }
+    fs::write(app.join("renamed"), [b"MZ", &text[..]].concat()).unwrap();
+    fs::write(app.join("notes"), text).unwrap();
+    let mut large = text.to_vec();
+    large.resize(CONFIG_LIMIT as usize + 1, 0);
+    fs::write(app.join("model"), &large).unwrap();
+    fs::write(app.join("large.json"), &large).unwrap();
+
+    let mut plan = AppPlan::new(source, Path::new("D:\\new"), &home);
+    plan.lean = true;
+    let none = home.join("none");
+    let scan = plan.generic_scan(&home, &none, &none, &BTreeMap::new());
+    fs::remove_dir_all(&home).unwrap();
+    let scan = scan.unwrap();
+    let found: BTreeSet<_> = scan
+        .items
+        .iter()
+        .map(|item| match item {
+            Item::File(file) => filename(&file.path),
+            Item::Failed { path, .. } => filename(path),
+        })
+        .collect();
+    assert_eq!(
+        found,
+        BTreeSet::from(["large.json", "notes", "settings.json"])
+    );
+    assert!(!scan.stopped);
 }
