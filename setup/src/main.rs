@@ -535,6 +535,17 @@ fn free_name(dir: &Path) -> PathBuf {
     file
 }
 
+// The backup's paths, relative to home: the Deck's folder (index, archive, settings) and the sessions to delete.
+// Projects and Sessions in that folder are the user's: the uninstall keeps them, so the backup leaves them out.
+fn backup_list(home: &Path, doomed: &[PathBuf]) -> Vec<String> {
+    let deck_dir = compat::deck_dir(home);
+    let data = entries(&deck_dir)
+        .filter(|path| !path.file_name().is_some_and(|name| name.eq_ignore_ascii_case("Projects") || name.eq_ignore_ascii_case("Sessions")));
+    data.chain(doomed.iter().filter(|path| !path.starts_with(&deck_dir)).cloned())
+        .filter_map(|path| path.strip_prefix(home).ok().map(|path| path.to_string_lossy().into_owned()))
+        .collect()
+}
+
 // Order: close the Deck, back up, remove the program, then the data. A failed backup or a refused administrator
 // prompt stops before anything is deleted.
 #[tauri::command(rename = "uninstall")]
@@ -563,11 +574,7 @@ async fn uninstall(app: AppHandle, deck: bool, claude: bool, groups: bool, setti
             step("backup");
             let dir = documents().unwrap_or_else(|| home.clone());
             let zip = free_name(&dir);
-            // Paths relative to home, one per line, for tar -T: the Deck's folder (index, archive, settings) and the sessions to delete.
-            let deck_dir = compat::deck_dir(&home);
-            let mut list: Vec<String> = Vec::new();
-            if deck_dir.exists() { list.extend(deck_dir.file_name().map(|name| name.to_string_lossy().into_owned())); }
-            list.extend(doomed.iter().filter(|p| !p.starts_with(&deck_dir)).filter_map(|p| p.strip_prefix(&home).ok()).map(|p| p.to_string_lossy().into_owned()));
+            let list = backup_list(&home, &doomed);
             if !list.is_empty() {
                 std::fs::create_dir_all(folder()).map_err(|e| e.to_string())?;
                 let list_file = folder().join("backup-list.txt");
@@ -698,6 +705,25 @@ mod tests {
         let accounts = [json!({ "id": "oc-glm-5.3-flash", "model": "opencode/glm-5.3-flash-free" }), json!({ "id": "oc-beam" })];
         assert_eq!(pick_free_models(listing, &accounts), [("oc-qwen".to_owned(), "opencode/qwen:free".to_owned())]);
         assert_eq!(pick_free_models("glm-5.3-flash-free\nError: unexpected\n", &[]), [("oc-glm-5-3-flash".to_owned(), "opencode/glm-5.3-flash-free".to_owned())]);
+    }
+
+    #[test]
+    fn backup_leaves_the_user_folders_out() {
+        let home = std::env::temp_dir().join(format!("frugale-setup-backup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        for file in [".frugale/deck/deck.db", ".frugale/deck/store/a", ".frugale/deck/Projects/x/code", ".frugale/deck/Sessions/note", ".claude/projects/p/s.jsonl"] {
+            let path = compat::under(&home, file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "x").unwrap();
+        }
+        let list = backup_list(&home, &[compat::under(&home, ".claude/projects/p/s.jsonl")]);
+        let zip = home.join("backup.zip");
+        create_zip(&home, &zip, &home.join("list.txt"), &list).unwrap();
+        let output = Command::new(system32("tar.exe")).arg("-tf").arg(&zip).output().unwrap();
+        let names = String::from_utf8_lossy(&output.stdout).replace('\\', "/");
+        for kept in ["deck.db", "store/a", "s.jsonl"] { assert!(names.contains(kept), "{kept}: {names}"); }
+        for left in ["Projects/x", "Sessions"] { assert!(!names.contains(left), "{left}: {names}"); }
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]
