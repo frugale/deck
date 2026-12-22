@@ -2494,7 +2494,7 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 .mv .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-xs); }
 .mv .tile {
   display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 var(--space-xs);
-  padding: var(--space-xs); border: 0; border-radius: var(--radius-pill);
+  width: auto; height: auto; padding: var(--space-xs); border: 0; border-radius: var(--radius-pill);
   background: var(--card-bg); box-shadow: var(--card-edge); color: var(--color-ink);
   text-align: start; cursor: help; transition: background-color var(--dur-micro) var(--ease-out);
 }
