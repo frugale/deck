@@ -3470,7 +3470,9 @@ mod tests {
     fn folder_move_owners(f: &Fixture, from: &Path, to: &Path) -> Vec<crate::projects_move::OwnerMove> {
         save_project_meta(&f.db, "workspace", "App", "Workspace notes", None, Some(3)).unwrap();
         save_project_meta(&f.db, "group", "Team", "Group notes", from.to_str(), Some(7)).unwrap();
+        save_project_meta(&f.db, "workspace", "Chats", "", None, Some(9)).unwrap();
         serde_json::from_value(json!([
+            {"id": "workspace:chats", "kind": "workspace", "name": "Chats", "previous": null, "folder": null, "path": to, "how": "inherited"},
             {"id": "workspace:app", "kind": "workspace", "name": "App", "previous": null, "folder": to, "path": to, "how": "default"},
             {"id": "group:team", "kind": "group", "name": "Team", "previous": from, "folder": to, "path": to, "how": "same"},
             {"id": "group:deleted", "kind": "group", "name": "Deleted", "previous": from, "folder": to, "path": to, "how": "same"},
@@ -3501,6 +3503,7 @@ mod tests {
         assert_eq!(snapshots.try_iter().count(), 0);
         assert_eq!(meta["workspace"]["App"], json!({"description": "Workspace notes", "folder": to, "position": 3}));
         assert_eq!(meta["group"]["Team"], json!({"description": "Group notes", "folder": to, "position": 7}));
+        assert!(meta["workspace"]["Chats"]["folder"].is_null());
         assert!(meta["group"]["Deleted"].is_null());
         assert_eq!(FolderMoves::load(&f.db).unwrap().resolve(&from), Some(to.clone()));
 
@@ -3510,6 +3513,7 @@ mod tests {
         assert!(recorded);
         assert_eq!(next["projectMeta"]["workspace"]["App"], json!({"description": "Updated notes", "folder": null, "position": 3}));
         assert_eq!(next["projectMeta"]["group"]["Team"], json!({"description": "Group notes", "folder": from, "position": 7}));
+        assert!(next["projectMeta"]["workspace"]["Chats"]["folder"].is_null());
         assert!(next["projectMeta"]["group"]["Deleted"].is_null());
         assert_eq!(FolderMoves::load(&f.db).unwrap().resolve(&to), Some(from));
     }

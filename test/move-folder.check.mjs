@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { cleanPath } from '../src/renderer/projects.mjs';
+import { cleanPath, ownsFolder } from '../src/renderer/projects.mjs';
 import { deckAccount, expandHome, groupMessages, moveGroupOptions, moveGroupTree, rebase, under } from '../src/renderer/move-folder.mjs';
 
 // The fields Rust adds to each answer (folder_move/view.rs, tested there).
@@ -57,10 +57,11 @@ function moveHarness({ reply, result = { ok: true }, owners = [], openChats = []
   const calls = { moves: [], steps: [], offers: [], opened: [] };
   const chats = new Map(openChats.map((chat) => [chat.id, { ...chat, state: 'running' }]));
   const projectStarts = new Map(openChats.filter((chat) => !chat.messaged).map(({ id, cwd }) => [id, { cwd }]));
-  const item = (id, kind, name) => [id, { id, kind, name, description: 'Keep this local', path: 'C:/Work/App', folder: null }];
+  const item = (id, kind, name) => [id, { id, kind, name, description: 'Keep this local', path: 'C:/Work/App', folder: null, chatFolder: kind === 'workspace' ? 'C:/Work/App' : undefined }];
   let emitStep;
   const context = vm.createContext({
     moveGroupOptions, setTimeout, clearTimeout, rebase, expandHome, chats, projectStarts,
+    projectOwnsFolder: (item) => ownsFolder(item, 'C:/Projects'),
     $: () => ({ append() {} }),
     tabOrder: () => [...chats.keys()],
     tabElement: () => ({
@@ -281,8 +282,8 @@ for (const conflict of ['merge', 'replace', 'separate']) {
     from, to, conflict, groupFolders: groups, reopen: true, approved: ['Editor'], undo: null, chatFolders: [],
     reviewed: { destination, to: target, groupFolders: dry.group_folders },
     owners: [
-      { id: 'workspace:app', kind: 'workspace', name: 'App', path: from, folder: null },
-      { id: 'group:deploys', kind: 'group', name: 'Deploys', path: from, folder: null },
+      { id: 'workspace:app', kind: 'workspace', name: 'App', path: from, folder: null, fromChats: true },
+      { id: 'group:deploys', kind: 'group', name: 'Deploys', path: from, folder: null, fromChats: false },
     ],
   }]);
   assert.deepEqual(calls.steps, ['chats', 'run', 'save']);

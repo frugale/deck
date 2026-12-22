@@ -13861,7 +13861,10 @@ async function runFolderMove() {
     }
     // Read before anything moves: afterwards a workspace's default folder follows its chats.
     const owners = undoing ? [] : [...projectModel.items.values()].filter((item) => item.kind !== 'chat')
-      .map(({ id, kind, name, path, folder }) => ({ id, kind, name, path, folder }));
+      .map((item) => {
+        const { id, kind, name, path, folder } = item;
+        return { id, kind, name, path, folder, fromChats: !folder && projectOwnsFolder(item) };
+      });
     moveStep(undoing ? 'undo-chats' : 'chats');
     tabs = tabOrder();
     await stopMoveChats(stopped);

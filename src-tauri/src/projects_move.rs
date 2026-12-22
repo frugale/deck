@@ -166,12 +166,16 @@ fn close_plan(review: &Value, approved: &HashSet<String>) -> ClosePlan {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Owner {
     id: String,
     kind: String,
     name: String,
     path: Option<String>,
     folder: Option<String>,
+    // A workspace showing the folder of one of its chats follows that chat, so the move assigns it nothing.
+    #[serde(default)]
+    from_chats: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -224,7 +228,7 @@ fn owner_moves(items: Vec<Owner>, from: &str, to: &str, home: &str) -> Vec<Owner
         let how = match (stored, same, item.kind.as_str()) {
             (true, true, _) => OwnerMoveKind::Same,
             (true, false, _) => OwnerMoveKind::Subfolder,
-            (false, _, "workspace") => OwnerMoveKind::Default,
+            (false, _, "workspace") if !item.from_chats => OwnerMoveKind::Default,
             _ => OwnerMoveKind::Inherited,
         };
         Some(OwnerMove {
@@ -659,6 +663,7 @@ mod tests {
         use OwnerMoveKind::*;
         let items = serde_json::from_value(json!([
             {"id": "workspace:app", "kind": "workspace", "name": "App", "folder": null, "path": "~/Projects/App"},
+            {"id": "workspace:chats", "kind": "workspace", "name": "Chats", "folder": null, "path": "~/Projects/App", "fromChats": true},
             {"id": "group:infra", "kind": "group", "name": "Infra", "folder": null, "path": "~/Projects/App"},
             {"id": "group:deploys", "kind": "group", "name": "Deploys", "folder": "C:/Users/a/Projects/App/Deploys", "path": "c:\\users\\a\\projects\\app\\Deploys"},
             {"id": "group:same", "kind": "group", "name": "Same", "folder": "~/PROJECTS/APP", "path": "~/PROJECTS/APP/"},
@@ -673,6 +678,7 @@ mod tests {
         )).collect();
         assert_eq!(actual, [
             ("workspace:app", &Default, Some("D:/Work/App"), "D:/Work/App", None),
+            ("workspace:chats", &Inherited, None, "D:/Work/App", None),
             ("group:infra", &Inherited, None, "D:/Work/App", None),
             ("group:deploys", &Subfolder, Some("D:/Work/App/Deploys"), "D:/Work/App/Deploys", Some("C:/Users/a/Projects/App/Deploys")),
             ("group:same", &Same, Some("D:/Work/App"), "D:/Work/App", Some("~/PROJECTS/APP")),
