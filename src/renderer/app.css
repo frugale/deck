@@ -2094,6 +2094,8 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 .pickrow:has(:checked) { --pick-icon: var(--color-ink); }
 /* convert a group to a workspace: choose, pick, AI loading and review (deck.html preview, #d-cws) */
 .row.cvextra { min-height: 0; padding-block: 0 var(--space-xs); padding-inline-start: calc(var(--icon) + var(--space-xs)); border-block-start: 0; }
+.row.cvai { padding-inline-start: calc(var(--icon) + var(--space-xs)); }
+.cvai .textarea { margin-block: var(--space-2xs); }
 .cvextra .row__hint { display: flex; align-items: flex-start; gap: var(--space-2xs); }
 .cvextra .row__hint .icon { margin-block-start: var(--space-3xs); }
 .cvstep { display: grid; gap: var(--space-md); animation: view-in var(--dur-view) var(--ease-out); }

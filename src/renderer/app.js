@@ -12142,7 +12142,7 @@ function convertWorkspaceDialog(item, opener) {
   const svg = (name, extra = '') => `<svg class="icon${extra}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
   const subgroups = item.children.filter((child) => child.kind === 'group');
   const chats = item.children.filter((child) => child.kind === 'chat');
-  const S = { step: 'choose', name: item.name, mode: chats.length ? projectConvertMode() : 'together', made: [], assign: new Map(), review: null, token: 0 };
+  const S = { step: 'choose', name: item.name, mode: chats.length ? projectConvertMode() : 'together', made: [], assign: new Map(), review: null, token: 0, instructions: '', count: '' };
   const form = node('form');
   form.noValidate = true;
   const title = node('h2', 'dialog__title dlg__title');
@@ -12161,6 +12161,13 @@ function convertWorkspaceDialog(item, opener) {
     ai: button('btn--accent', 'to-ai', t('projects.convert-sort-ai'), 'sparkles'),
   }[S.mode]);
   const modeRow = (value, glyph, key, hint) => `<label class="row pickrow" data-tip="${esc(t(`projects.convert-${key}-tip`))}"><div class="row__text"><span class="row__label mlabel">${svg(glyph)}${esc(t(`projects.convert-${key}`))}</span><p class="row__hint">${esc(t(hint))}</p></div><div class="row__ctl"><input class="radio" type="radio" name="convert-mode" value="${value}"${S.mode === value ? ' checked' : ''}${value !== 'together' && !chats.length ? ' disabled' : ''}></div></label>`;
+  const aiRows = () => {
+    const hidden = S.mode === 'ai' ? '' : ' hidden';
+    const sizes = Array.from({ length: Math.max(0, Math.min(20, chats.length) - 1) }, (_, i) => String(i + 2));
+    const option = (value, label) => `<option value="${value}"${S.count === value ? ' selected' : ''}>${esc(label)}</option>`;
+    return `<div class="row cvai reveal"${hidden}><div class="row__text"><label class="row__label" for="cw-instr">${esc(t('projects.convert-instructions'))}</label><textarea class="textarea" id="cw-instr" rows="3" maxlength="500" aria-describedby="cw-instr-hint" placeholder="${esc(t('projects.convert-instructions-placeholder'))}">${esc(S.instructions)}</textarea><p class="row__hint" id="cw-instr-hint">${esc(t('projects.convert-instructions-hint'))}</p></div></div>
+        <div class="row cvai reveal"${hidden}><div class="row__text"><label class="row__label" for="cw-count">${esc(t('projects.convert-count'))}</label><p class="row__hint" id="cw-count-hint">${esc(t('projects.convert-count-hint'))}</p></div><div class="row__ctl"><select class="select" id="cw-count" aria-describedby="cw-count-hint"><button><selectedcontent></selectedcontent></button>${option('', t('projects.convert-count-auto'))}${sizes.map((size) => option(size, size)).join('')}</select></div></div>`;
+  };
   const groupsFor = () => S.step === 'review' ? S.review.groups.map((group) => [group.id, group.name])
     : [...subgroups.map((group) => ['g:' + group.id, group.name]), ...S.made.map((group) => [group.id, group.name])];
   const select = (attr, index, selected, label) => `<select class="select" ${attr}="${index}" aria-label="${esc(label)}"><button><selectedcontent></selectedcontent></button><option value=""${selected ? '' : ' selected'}>${svg('inbox')}${esc(t('organize.group.placeholder'))}</option>${groupsFor().map(([id, name]) => `<option value="${esc(id)}"${selected === id ? ' selected' : ''}>${svg('folder')}${esc(name)}</option>`).join('')}</select>`;
@@ -12213,6 +12220,7 @@ function convertWorkspaceDialog(item, opener) {
       html = `<div class="cvstep">${source}<div><label class="label" for="cw-name">${esc(t('projects.convert-name'))}</label><input class="input" id="cw-name" autocomplete="off" maxlength="40" aria-describedby="cw-name-error" value="${esc(S.name)}"><p class="dlg__err" id="cw-name-error" role="alert"></p></div>
         <div><span class="label">${esc(t('projects.convert-how'))}</span><div class="group__rows" role="radiogroup" aria-label="${esc(t('projects.convert-how'))}">
         ${modeRow('together', 'layers', 'together', 'projects.convert-default.loose')}${modeRow('pick', 'list-checks', 'pick', 'projects.convert-pick-hint')}${modeRow('ai', 'sparkles', 'ai', 'projects.convert-ai-hint')}
+        ${aiRows()}
         <div class="row cvextra"${projectConvertAuto() ? ' hidden' : ''}><p class="row__hint">${svg('info', ' icon--sm')}<span>${esc(t('projects.convert-auto-off'))} <button class="link" type="button" data-cw="settings">${esc(t('projects.convert-open-settings'))}</button></span></p></div>
         </div><p class="hint">${esc(t('projects.convert-default-note'))}</p></div></div>`;
       actions = button('btn--ghost', 'cancel', t('common.cancel')) + `<span class="cvfoot" id="cw-prim">${primary()}</span>`;
@@ -12239,8 +12247,17 @@ function convertWorkspaceDialog(item, opener) {
         const ids = chats.map((chat) => chat.session.id);
         const items = [];
         const batchSize = 300; // organizer.rs BATCH: topics_propose rejects more ids per call.
+        // Topics of earlier batches, so the group count holds for the whole run. organizer.rs rejects more than 300.
+        const known = () => {
+          const names = new Map([[item.name.trim().toLowerCase(), '']]);
+          for (const row of items) {
+            const topic = String(row.topic ?? '').trim();
+            if (!names.has(topic.toLowerCase())) names.set(topic.toLowerCase(), topic);
+          }
+          return [...names.values()].filter(Boolean).slice(0, 300);
+        };
         for (let at = 0; at < ids.length; at += batchSize) {
-          const reply = await window.__TAURI__.core.invoke('topics_propose', { name: item.name, ids: ids.slice(at, at + batchSize) });
+          const reply = await window.__TAURI__.core.invoke('topics_propose', { name: item.name, ids: ids.slice(at, at + batchSize), instructions: S.instructions.trim(), count: Number(S.count) || null, known: known() });
           if (!dialog.open || S.token !== token) return settled();
           if (reply?.error || !Array.isArray(reply?.items)) throw reply?.error ?? t('error.invalid-request');
           items.push(...reply.items);
@@ -12344,12 +12361,14 @@ function convertWorkspaceDialog(item, opener) {
     const target = event.target;
     if (target.name === 'convert-mode') {
       S.mode = target.value;
+      for (const row of form.querySelectorAll('.cvai')) row.hidden = S.mode !== 'ai';
       const slot = form.querySelector('#cw-prim');
       slot.innerHTML = primary();
       slot.classList.remove('cvfoot');
       void slot.offsetWidth;
       slot.classList.add('cvfoot');
     }
+    if (target.id === 'cw-count') S.count = target.value;
     if (target.matches('[data-pick]')) S.assign.set(Number(target.dataset.pick), target.value);
     if (target.matches('[data-move]')) {
       const index = Number(target.dataset.move);
@@ -12370,6 +12389,7 @@ function convertWorkspaceDialog(item, opener) {
   };
   form.oninput = (event) => {
     if (event.target.id === 'cw-name') S.name = event.target.value;
+    if (event.target.id === 'cw-instr') S.instructions = event.target.value;
     if (event.target.matches('[data-gname]')) S.review.groups.find((group) => group.id === event.target.dataset.gname).name = event.target.value;
     projectFormError(form, '');
   };

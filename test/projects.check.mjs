@@ -90,17 +90,23 @@ assert.equal(canPlace([items.get('chat:chain'), items.get('chat:loose')], items.
     classList: { add() {} },
   };
   const calls = [];
-  const invoke = async (command, { name, ids }) => {
+  const options = [];
+  let failNext = false;
+  const invoke = async (command, { name, ids, ...rest }) => {
     assert.equal(command, 'topics_propose');
     assert.equal(name, 'Source');
     calls.push(ids);
+    options.push(rest);
+    if (failNext) { failNext = false; return { error: 'Failed.' }; }
     if (!ids.length || ids.length > limit) return { error: 'Invalid request.' };
     return { items: ids.map((id) => ({ id, topic: 'Deployments' })) };
   };
+  let auto = true;
   const stubs = {
+    projectFormError: () => {},
     projectsFormDialog: dialog, projectBusy: false, node, projectIconButton: () => {},
     t: (key) => key, tp: (_, count) => String(count), ownerKey, nameError,
-    projectModel: { items: new Map() }, projectConvertAuto: () => true, projectConvertMode: () => 'ai',
+    projectModel: { items: new Map() }, projectConvertAuto: () => auto, projectConvertMode: () => 'ai',
     requestAnimationFrame: () => {}, window: { __TAURI__: { core: { invoke } } },
   };
   const convert = new Function(...Object.keys(stubs), flow + '\nreturn convertWorkspaceDialog;')(...Object.values(stubs));
@@ -114,6 +120,32 @@ assert.equal(canPlace([items.get('chat:chain'), items.get('chat:loose')], items.
   assert.deepEqual(calls.flat(), children.map(({ session }) => session.id));
   assert.match(dialog.form.children[1].innerHTML, /data-move="0"/);
   assert.match(dialog.form.children[1].innerHTML, new RegExp('data-move="' + limit + '"'));
+  assert.deepEqual(options, [
+    { instructions: '', count: null, known: [] },
+    { instructions: '', count: null, known: ['Deployments'] },
+  ]);
+
+  // Instructions and group count typed in the first step reach every batch and survive Back and Retry.
+  auto = false;
+  options.length = 0;
+  convert({ name: 'Source', children });
+  const { form } = dialog;
+  const body = () => form.children[1].innerHTML;
+  const field = (id, value) => ({ target: { id, value, matches: () => false } });
+  const press = async (cw) => {
+    form.onclick({ target: { matches: () => false, closest: () => ({ dataset: { cw } }) } });
+    await new Promise(setImmediate);
+  };
+  form.oninput(field('cw-instr', ' Split by <client> '));
+  form.onchange(field('cw-count', '3'));
+  const sent = { instructions: 'Split by <client>', count: 3, known: [] };
+  failNext = true;
+  await press('to-ai');
+  await press('to-ai');
+  assert.deepEqual(options, [sent, sent, { ...sent, known: ['Deployments'] }]);
+  await press('back-ai');
+  assert.match(body(), /> Split by &lt;client&gt; <\/textarea>/);
+  assert.match(body(), /<option value="3" selected>/);
 }
 
 console.log('projects check ok');
