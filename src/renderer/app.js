@@ -12817,6 +12817,7 @@ async function newProjectChat(item) {
   try {
     const result = await startChat(cwd, group, space, undefined, id);
     if (!result?.ok) throw result?.error || t('projects.error.chat-start');
+    if (settingsDialog.open) settingsDialog.close();
     await deck.setProjectMeta('chat', id, '', null, position);
   } catch (error) {
     projectStarts.delete(id);
