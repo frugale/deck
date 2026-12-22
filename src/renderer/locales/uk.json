@@ -2785,6 +2785,7 @@
   "projects.error.same-folder": "Ця папка вже використовується. Виберіть іншу.",
   "projects.error.same-name": "Це поточна назва. Введіть іншу.",
   "projects.error.save": "Не вдалося зберегти зміну проєкту. {error}",
+  "projects.error.snapshot-expired": "Цю зміну в розділі «Проєкти» більше не можна скасувати, оскільки термін зберігання знімка минув.",
   "projects.error.title": "Введіть заголовок.",
   "projects.expand": "Розгорнути «{label}»",
   "projects.expand-all": "Розгорнути все",

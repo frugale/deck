@@ -2584,6 +2584,7 @@
   "projects.error.same-folder": "当前已使用此文件夹，请选择其他文件夹。",
   "projects.error.same-name": "当前已使用此名称，请输入其他名称。",
   "projects.error.save": "无法保存项目更改。{error}",
+  "projects.error.snapshot-expired": "此项目更改的快照已过期，无法再撤销该更改。",
   "projects.error.title": "请输入标题。",
   "projects.expand": "展开 {label}",
   "projects.expand-all": "全部展开",

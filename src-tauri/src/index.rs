@@ -2419,6 +2419,37 @@ impl SidebarUpdate {
     }
 }
 
+#[derive(Default)]
+struct ProjectSnapshots {
+    last_id: u64,
+    snapshots: VecDeque<(String, Value)>,
+}
+
+impl ProjectSnapshots {
+    fn insert(&mut self, snapshot: Value) -> Result<String> {
+        self.last_id = self.last_id.checked_add(1).ok_or("Projects snapshot ID limit reached")?;
+        let id = self.last_id.to_string();
+        if self.snapshots.len() == 8 {
+            self.snapshots.pop_front();
+        }
+        self.snapshots.push_back((id.clone(), snapshot));
+        Ok(id)
+    }
+
+    fn get(&self, id: &str) -> std::result::Result<&Value, String> {
+        self.snapshots.iter().find(|(saved, _)| saved == id).map(|(_, snapshot)| snapshot)
+            .ok_or_else(|| crate::i18n::t("projects.error.snapshot-expired", &[]))
+    }
+
+    fn group_ids(&self, id: &str, group: &str) -> std::result::Result<Vec<String>, String> {
+        let group = group.to_lowercase();
+        Ok(self.get(id)?["session_group"].as_array().unwrap().iter()
+            .filter(|row| row["name"].as_str().is_some_and(|name| name.to_lowercase() == group))
+            .filter_map(|row| row["session_id"].as_str().map(str::to_owned))
+            .collect())
+    }
+}
+
 pub struct Index {
     state: Mutex<Value>,
     early: Mutex<Value>,
@@ -2427,6 +2458,7 @@ pub struct Index {
     sidebar_days: AtomicU64,
     // Undo can restore image references after they disappear from sidebar_icon.
     project_snapshot_images: Mutex<HashSet<String>>,
+    project_snapshots: Mutex<ProjectSnapshots>,
     sent: Mutex<SentSessions>,
 }
 
@@ -2469,7 +2501,7 @@ impl Default for Index {
             "workspaceParents": {}, "groupParents": {}, "projectMeta": {"workspace": {}, "group": {}, "chat": {}}, "modelWorkspaces": 0 });
         Index { state: Mutex::new(state), early: Mutex::default(), sidebar_update: Mutex::default(), jobs: Mutex::new(None),
             sidebar_days: AtomicU64::new(0), project_snapshot_images: Mutex::new(HashSet::new()),
-            sent: Mutex::default() }
+            project_snapshots: Mutex::default(), sent: Mutex::default() }
     }
 }
 
@@ -3160,7 +3192,7 @@ pub async fn projects_convert(app: AppHandle, kind: String, name: String, parent
 }
 
 #[tauri::command]
-pub async fn projects_snapshot(app: AppHandle) -> std::result::Result<Value, String> {
+pub async fn projects_snapshot(app: AppHandle) -> std::result::Result<String, String> {
     let keep_images = app.clone();
     project_job(&app, false, move |db| {
         let snapshot = snapshot_projects(db)?;
@@ -3172,14 +3204,25 @@ pub async fn projects_snapshot(app: AppHandle) -> std::result::Result<Value, Str
                 if let Some(file) = icon["value"].as_str() { images.insert(file.to_owned()); }
             }
         }
-        Ok(snapshot)
+        let mut snapshots = index.project_snapshots.lock().unwrap();
+        snapshots.insert(snapshot)
     }).await
 }
 
 #[tauri::command]
-pub async fn projects_restore(app: AppHandle, snapshot: Value) -> std::result::Result<(), String> {
+pub fn projects_snapshot_group_ids(index: State<'_, Index>, id: String, group: String) -> std::result::Result<Vec<String>, String> {
+    index.project_snapshots.lock().unwrap().group_ids(&id, &group)
+}
+
+#[tauri::command]
+pub async fn projects_restore(app: AppHandle, id: String) -> std::result::Result<(), String> {
     // Undo and rollback must wait behind queued writes.
-    wait_project_job(&app, true, None, move |db| restore_projects(db, &snapshot)).await
+    let restore_from = app.clone();
+    wait_project_job(&app, true, None, move |db| {
+        let index = restore_from.state::<Index>();
+        let snapshots = index.project_snapshots.lock().unwrap();
+        restore_projects(db, snapshots.get(&id)?)
+    }).await
 }
 
 #[tauri::command]
@@ -4733,6 +4776,41 @@ mod tests {
         let took = scanning.join().unwrap();
         assert!(took > Duration::from_millis(1800), "read too short to prove anything: {took:?}");
         assert_eq!(outcome, Ok(()));
+    }
+
+    #[test]
+    fn ninth_project_snapshot_evicts_the_first() {
+        let mut snapshots = ProjectSnapshots::default();
+        let ids: Vec<_> = (0..9).map(|n| snapshots.insert(json!(n)).unwrap()).collect();
+        assert_eq!(ids.iter().collect::<HashSet<_>>().len(), 9);
+        assert!(snapshots.snapshots.iter().all(|(id, _)| id != &ids[0]));
+        assert_eq!(snapshots.snapshots.len(), 8);
+        for (n, id) in ids.iter().enumerate().skip(1) {
+            assert_eq!(snapshots.get(id).unwrap(), &json!(n));
+        }
+    }
+
+    #[test]
+    fn expired_project_snapshot_errors() {
+        let mut snapshots = ProjectSnapshots::default();
+        let expired = snapshots.insert(json!({})).unwrap();
+        for _ in 0..8 {
+            snapshots.insert(json!({})).unwrap();
+        }
+        let error = crate::i18n::t("projects.error.snapshot-expired", &[]);
+        assert_eq!(snapshots.get(&expired).unwrap_err(), error);
+        assert_eq!(snapshots.group_ids(&expired, "Group").unwrap_err(), error);
+    }
+
+    #[test]
+    fn project_snapshot_matches_group_names_case_insensitively() {
+        let mut snapshots = ProjectSnapshots::default();
+        let snapshot = snapshots.insert(json!({"session_group": [
+            {"session_id": id(1), "name": "Équipe"},
+            {"session_id": id(2), "name": "Other"},
+        ]})).unwrap();
+        assert_eq!(snapshots.group_ids(&snapshot, "ÉQUIPE").unwrap(), vec![id(1)]);
+        assert_eq!(snapshots.group_ids(&snapshot, "équipe").unwrap(), vec![id(1)]);
     }
 
     #[test]

@@ -2651,6 +2651,7 @@
   "projects.error.same-folder": "Das ist bereits der zugewiesene Ordner. Wähle einen anderen.",
   "projects.error.same-name": "Das ist bereits der aktuelle Name. Gib einen anderen ein.",
   "projects.error.save": "Die Projektänderung konnte nicht gespeichert werden. {error}",
+  "projects.error.snapshot-expired": "Diese Änderung in „Projekte“ lässt sich nicht mehr rückgängig machen, weil der gespeicherte Stand abgelaufen ist.",
   "projects.error.title": "Gib einen Titel ein.",
   "projects.expand": "{label} ausklappen",
   "projects.expand-all": "Alle ausklappen",

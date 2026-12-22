@@ -2651,6 +2651,7 @@
   "projects.error.same-folder": "This is already its folder. Pick another one.",
   "projects.error.same-name": "This is already its name. Enter another one.",
   "projects.error.save": "Could not save the project change. {error}",
+  "projects.error.snapshot-expired": "This Projects change can no longer be undone because its snapshot has expired.",
   "projects.error.title": "Enter a title.",
   "projects.expand": "Expand {label}",
   "projects.expand-all": "Expand all",

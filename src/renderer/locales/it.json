@@ -2653,6 +2653,7 @@
   "projects.error.same-folder": "È già la sua cartella. Scegline un’altra.",
   "projects.error.same-name": "Ha già questo nome. Inseriscine un altro.",
   "projects.error.save": "Impossibile salvare la modifica al progetto. {error}",
+  "projects.error.snapshot-expired": "Questa modifica in Progetti non può più essere annullata perché la copia dello stato precedente è scaduta.",
   "projects.error.title": "Inserisci un titolo.",
   "projects.expand": "Espandi {label}",
   "projects.expand-all": "Espandi tutto",

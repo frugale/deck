@@ -2651,6 +2651,7 @@
   "projects.error.same-folder": "Öğe zaten bu klasörü kullanıyor. Başka bir klasör seçin.",
   "projects.error.same-name": "Zaten bu adı taşıyor. Başka bir ad girin.",
   "projects.error.save": "Proje değişikliği kaydedilemedi. {error}",
+  "projects.error.snapshot-expired": "Önceki durumun kopyasının süresi dolduğu için Projeler’deki bu değişiklik artık geri alınamaz.",
   "projects.error.title": "Bir başlık girin.",
   "projects.expand": "{label} öğesini genişlet",
   "projects.expand-all": "Tümünü genişlet",

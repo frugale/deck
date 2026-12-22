@@ -2785,6 +2785,7 @@
   "projects.error.same-folder": "Эта папка уже используется. Выберите другую.",
   "projects.error.same-name": "Это текущее имя. Введите другое.",
   "projects.error.save": "Не удалось сохранить изменение проекта. {error}",
+  "projects.error.snapshot-expired": "Это изменение в разделе «Проекты» больше нельзя отменить, так как срок хранения снимка истёк.",
   "projects.error.title": "Введите заголовок.",
   "projects.expand": "Развернуть «{label}»",
   "projects.expand-all": "Развернуть всё",

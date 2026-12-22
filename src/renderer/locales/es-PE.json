@@ -2,6 +2,7 @@
   "chat.status.compacted": "Compactado",
   "mcp-login.all-accounts": "Todas las cuentas",
   "mcp.sign-in.once": "Iniciar sesión una vez para todas las cuentas…",
+  "projects.error.snapshot-expired": "Ya no se puede deshacer este cambio en Proyectos porque la copia del estado anterior venció.",
   "settings.updates.seal": "Powered by InkaNode",
   "usage.config-until": "Archivo de configuración ilegible hasta {time}"
 }

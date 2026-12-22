@@ -328,6 +328,7 @@ fn main() {
             index::projects_convert,
             index::projects_convert_layout,
             index::projects_snapshot,
+            index::projects_snapshot_group_ids,
             index::projects_restore,
             index::workspaces_rename,
             index::workspaces_delete,

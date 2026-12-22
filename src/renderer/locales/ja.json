@@ -2584,6 +2584,7 @@
   "projects.error.same-folder": "このフォルダーはすでに使用されています。別のフォルダーを選んでください。",
   "projects.error.same-name": "この名前はすでに使用されています。別の名前を入力してください。",
   "projects.error.save": "プロジェクトの変更を保存できませんでした。{error}",
+  "projects.error.snapshot-expired": "以前の状態の保存期限が切れたため、プロジェクトでのこの変更は元に戻せません。",
   "projects.error.title": "タイトルを入力してください。",
   "projects.expand": "{label}を展開",
   "projects.expand-all": "すべて展開",

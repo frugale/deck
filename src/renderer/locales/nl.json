@@ -2651,6 +2651,7 @@
   "projects.error.same-folder": "Deze map is al toegewezen. Kies een andere.",
   "projects.error.same-name": "Dit is al de naam. Voer een andere in.",
   "projects.error.save": "De projectwijziging kon niet worden opgeslagen. {error}",
+  "projects.error.snapshot-expired": "Deze wijziging in Projecten kan niet meer ongedaan worden gemaakt omdat de momentopname is verlopen.",
   "projects.error.title": "Voer een titel in.",
   "projects.expand": "{label} uitklappen",
   "projects.expand-all": "Alles uitklappen",

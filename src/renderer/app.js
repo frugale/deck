@@ -11549,18 +11549,18 @@ async function refreshAfterProjectChange() {
 
 async function changeProject(message, write, { select = projectSelected, clearSelection = false, undoTitle } = {}) {
   const selected = projectSelected;
-  const snapshot = await deck.snapshotProjects();
+  const snapshotId = await deck.snapshotProjects();
   let wrote = false;
   const step = async (pending) => {
     await pending;
     wrote = true;
   };
   async function restore() {
-    await deck.restoreProjects(snapshot);
+    await deck.restoreProjects(snapshotId);
     if (undoTitle) await undoTitle();
   }
   try {
-    await write(step, snapshot);
+    await write(step, snapshotId);
   } catch (error) {
     if (wrote) {
       try {
@@ -12754,7 +12754,7 @@ function removeProjectDialog(item, opener, merge = false) {
       return async () => {
         revealProject(target);
         const select = projectSelected === item.id ? target?.id ?? null : projectSelected;
-        await changeProject(t(merge ? 'projects.merged' : 'projects.removed', { name: item.name, target: target?.name }), async (step, snapshot) => {
+        await changeProject(t(merge ? 'projects.merged' : 'projects.removed', { name: item.name, target: target?.name }), async (step, snapshotId) => {
           for (const child of children) {
             if (child.kind !== 'group') continue;
             await placeProjectGroup(child, target, step);
@@ -12766,12 +12766,12 @@ function removeProjectDialog(item, opener, merge = false) {
           if (workspace) await step(invoke('workspaces_delete', { name: item.name }));
           else {
             const indexed = new Set(direct.map((session) => session.id));
-            const unindexed = snapshot.session_group.filter((row) =>
-              row.name.toLowerCase() === item.name.toLowerCase() && !indexed.has(row.session_id));
-            const ids = [...indexed, ...unindexed.map((row) => row.session_id)];
+            const grouped = await deck.snapshotProjectGroupIds(snapshotId, item.name);
+            const unindexed = grouped.filter((id) => !indexed.has(id));
+            const ids = [...indexed, ...unindexed];
             await step(invoke('groups_delete', { group: item.name, ids }));
             if (merge) {
-              for (const row of unindexed) placements.push({ id: row.session_id, group: target.name });
+              for (const id of unindexed) placements.push({ id, group: target.name });
             }
           }
           collectProjectPlacements(placements, direct, target, true);

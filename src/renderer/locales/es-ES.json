@@ -13,6 +13,7 @@
   "mcp.add.submit.label": "Añadir a Deck",
   "mcp.add.title": "Añadir servidor",
   "mcp.sign-in.once": "Iniciar sesión una vez para todas las cuentas…",
+  "projects.error.snapshot-expired": "Este cambio en Proyectos ya no se puede deshacer porque la copia del estado anterior ha caducado.",
   "settings.accounts.add-kind": "Añadir cuenta de {kind}",
   "settings.debug.record.warn": "Usa algo de CPU y disco extra mientras está activo. El registro contiene rutas de carpetas y el inicio de los prompts; se queda en este ordenador.",
   "settings.handoff.note.label": "Añadir un cuadro de nota a los handoffs",

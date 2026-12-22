@@ -2653,6 +2653,7 @@
   "projects.error.same-folder": "C’est déjà son dossier. Choisissez-en un autre.",
   "projects.error.same-name": "C’est déjà son nom. Saisissez-en un autre.",
   "projects.error.save": "Impossible d’enregistrer la modification du projet. {error}",
+  "projects.error.snapshot-expired": "Cette modification dans Projets ne peut plus être annulée, car la copie de l’état précédent a expiré.",
   "projects.error.title": "Saisissez un titre.",
   "projects.expand": "Développer {label}",
   "projects.expand-all": "Tout développer",

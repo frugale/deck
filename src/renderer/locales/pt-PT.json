@@ -2653,6 +2653,7 @@
   "projects.error.same-folder": "Esta já é a pasta do item. Escolha outra.",
   "projects.error.same-name": "Este já é o nome atual. Introduza outro.",
   "projects.error.save": "Não foi possível guardar a alteração ao projeto. {error}",
+  "projects.error.snapshot-expired": "Já não é possível anular esta alteração em Projetos porque a cópia do estado anterior expirou.",
   "projects.error.title": "Introduza um título.",
   "projects.expand": "Expandir {label}",
   "projects.expand-all": "Expandir tudo",

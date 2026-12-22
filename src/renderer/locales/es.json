@@ -2653,6 +2653,7 @@
   "projects.error.same-folder": "Ya usa esta carpeta. Elige otra.",
   "projects.error.same-name": "Ya tiene ese nombre. Introduce otro.",
   "projects.error.save": "No se pudo guardar el cambio del proyecto. {error}",
+  "projects.error.snapshot-expired": "Este cambio en Proyectos ya no se puede deshacer porque la copia del estado anterior ha caducado.",
   "projects.error.title": "Introduce un título.",
   "projects.expand": "Expandir {label}",
   "projects.expand-all": "Expandir todo",

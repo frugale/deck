@@ -2785,6 +2785,7 @@
   "projects.error.same-folder": "Ten folder jest już przypisany. Wybierz inny.",
   "projects.error.same-name": "To już jest aktualna nazwa. Wpisz inną.",
   "projects.error.save": "Nie udało się zapisać zmiany w projekcie. {error}",
+  "projects.error.snapshot-expired": "Nie można już cofnąć tej zmiany w Projektach, ponieważ kopia poprzedniego stanu wygasła.",
   "projects.error.title": "Wpisz tytuł.",
   "projects.expand": "Rozwiń {label}",
   "projects.expand-all": "Rozwiń wszystko",
