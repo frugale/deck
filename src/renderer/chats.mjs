@@ -23,6 +23,15 @@ export function groupChats(sessions) {
   });
 }
 
+// The next session list from the one the page holds and what changed in it; `changed` is [position, session], ascending.
+export function applySessions(old, { removed, changed }) {
+  const out = new Set(removed);
+  for (const [, session] of changed) out.add(session.id);
+  const sessions = old.filter((session) => !out.has(session.id));
+  for (const [at, session] of changed) sessions.splice(at, 0, session);
+  return sessions;
+}
+
 // Sidebar snapshots can omit archived sessions. An incomplete path needs the full index.
 export function indexedHistory(sessions, id) {
   const seen = new Set([id]);

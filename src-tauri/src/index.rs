@@ -5,6 +5,7 @@ use rusqlite::{named_params, params, Connection, OptionalExtension, TransactionB
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -2262,6 +2263,40 @@ pub struct Index {
     sidebar_days: AtomicU64,
     // Undo can restore image references after they disappear from sidebar_icon.
     project_snapshot_images: Mutex<HashSet<String>>,
+    sent: Mutex<SentSessions>,
+}
+
+// The last session list the page got: each id with the hash of its whole session.
+#[derive(Default)]
+struct SentSessions {
+    rev: u64,
+    sessions: Vec<(String, u64)>,
+}
+
+// What turns `old` into `new`: the ids that are gone, and the positions in `new` to insert. The rest keep their order.
+fn session_delta<'a>(old: &'a [(String, u64)], new: &[(String, u64)]) -> (Vec<&'a str>, Vec<usize>) {
+    let before: HashMap<&str, u64> = old.iter().map(|(id, hash)| (id.as_str(), *hash)).collect();
+    let after: HashMap<&str, u64> = new.iter().map(|(id, hash)| (id.as_str(), *hash)).collect();
+    let removed = old.iter().map(|(id, _)| id.as_str()).filter(|id| !after.contains_key(id)).collect();
+    let mut moved = HashSet::new();
+    let mut changed = Vec::new();
+    let mut next = 0;
+    for (at, (id, hash)) in new.iter().enumerate() {
+        if before.get(id.as_str()) != Some(hash) {
+            changed.push(at);
+            continue;
+        }
+        while old.get(next).is_some_and(|(id, hash)| after.get(id.as_str()) != Some(hash) || moved.contains(id.as_str())) {
+            next += 1;
+        }
+        if old.get(next).is_some_and(|(kept, _)| kept == id) {
+            next += 1;
+        } else {
+            moved.insert(id.as_str());
+            changed.push(at);
+        }
+    }
+    (removed, changed)
 }
 
 impl Default for Index {
@@ -2269,7 +2304,8 @@ impl Default for Index {
         let state = json!({ "indexing": true, "sessions": [], "error": null, "ambiguous": [], "modelJoins": 0, "workspaces": {},
             "workspaceParents": {}, "groupParents": {}, "projectMeta": {"workspace": {}, "group": {}, "chat": {}}, "modelWorkspaces": 0 });
         Index { state: Mutex::new(state), early: Mutex::default(), sidebar_update: Mutex::default(), jobs: Mutex::new(None),
-            sidebar_days: AtomicU64::new(0), project_snapshot_images: Mutex::new(HashSet::new()) }
+            sidebar_days: AtomicU64::new(0), project_snapshot_images: Mutex::new(HashSet::new()),
+            sent: Mutex::default() }
     }
 }
 
@@ -2287,6 +2323,29 @@ impl Index {
     pub(crate) fn mark_opened(&self, id: &str) {
         let id = id.to_owned();
         self.run(move |db, _| { save_deck_sessions(db, &[id])?; Ok(false) });
+    }
+
+    // Numbers the list in `snapshot`; a page that holds the previous one gets only the difference.
+    fn send_sessions(&self, snapshot: &mut Value, base: Option<u64>) {
+        let list: Vec<(String, u64)> = snapshot["sessions"].as_array().into_iter().flatten().map(|session| {
+            let mut hash = DefaultHasher::new();
+            session.hash(&mut hash);
+            (session["id"].as_str().unwrap_or_default().to_owned(), hash.finish())
+        }).collect();
+        let mut sent = self.sent.lock().unwrap();
+        if base == Some(sent.rev) {
+            let (removed, changed) = session_delta(&sent.sessions, &list);
+            if changed.len() * 2 <= list.len() {
+                let changed: Vec<Value> = changed.into_iter().map(|at| json!([at, snapshot["sessions"][at].take()])).collect();
+                snapshot["delta"] = json!({ "removed": removed, "changed": changed });
+                if let Some(snapshot) = snapshot.as_object_mut() {
+                    snapshot.remove("sessions");
+                }
+            }
+        }
+        sent.rev += 1;
+        sent.sessions = list;
+        snapshot["rev"] = json!(sent.rev);
     }
 
     pub fn get(&self, key: &str) -> Value {
@@ -2688,7 +2747,9 @@ pub async fn sessions_get(app: AppHandle, days: u64, view: Option<crate::session
     tauri::async_runtime::spawn_blocking(move || {
         let mut snapshot = sidebar_of(&app);
         if let Some(view) = view {
+            let base = view.base;
             snapshot["sidebar"] = crate::session_views::sidebar(&mut snapshot, view);
+            app.state::<Index>().send_sessions(&mut snapshot, base);
         }
         snapshot
     }).await.map_err(|error| error.to_string())
@@ -2956,6 +3017,80 @@ pub fn sessions_undo_link(index: State<Index>) {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    fn hashed(sessions: &[(&str, u64)]) -> Vec<(String, u64)> {
+        sessions.iter().map(|&(id, hash)| (id.to_owned(), hash)).collect()
+    }
+
+    fn check_delta(old: &[(String, u64)], new: &[(String, u64)]) -> (Vec<String>, Vec<usize>) {
+        let (removed, changed) = session_delta(old, new);
+        let mut rebuilt: Vec<_> = old.iter()
+            .filter(|(id, _)| !removed.contains(&id.as_str()) && !changed.iter().any(|&at| new[at].0 == *id))
+            .cloned().collect();
+        for &at in &changed {
+            rebuilt.insert(at, new[at].clone());
+        }
+        assert_eq!(rebuilt, new, "from {old:?}");
+        (removed.into_iter().map(str::to_owned).collect(), changed)
+    }
+
+    #[test]
+    fn session_delta_marks_only_what_differs() {
+        let old = hashed(&[("a", 1), ("b", 1), ("c", 1)]);
+        let delta = |new: &[(&str, u64)]| check_delta(&old, &hashed(new));
+        let none: Vec<String> = Vec::new();
+        assert_eq!(delta(&[("a", 1), ("b", 1), ("c", 1)]), (none.clone(), vec![]));
+        assert_eq!(delta(&[("a", 1), ("b", 2), ("c", 1)]), (none.clone(), vec![1]));
+        assert_eq!(delta(&[("c", 1), ("a", 1), ("b", 1)]), (none.clone(), vec![0]));
+        assert_eq!(delta(&[("d", 1), ("a", 1), ("b", 1), ("c", 1)]), (none.clone(), vec![0]));
+        assert_eq!(delta(&[("a", 1), ("c", 1)]), (vec!["b".to_owned()], vec![]));
+        assert_eq!(delta(&[("b", 1), ("a", 1), ("c", 1)]), (none, vec![0]));
+    }
+
+    #[test]
+    fn session_delta_rebuilds_every_small_list() {
+        fn lists(ids: &[&str], hashes: u64) -> Vec<Vec<(String, u64)>> {
+            let mut all = vec![Vec::new()];
+            let mut at = 0;
+            while at < all.len() {
+                for id in ids {
+                    if all[at].iter().any(|(used, _)| used == id) {
+                        continue;
+                    }
+                    for hash in 0..hashes {
+                        let mut list = all[at].clone();
+                        list.push((id.to_string(), hash));
+                        all.push(list);
+                    }
+                }
+                at += 1;
+            }
+            all
+        }
+        let ids = ["a", "b", "c", "d"];
+        let next = lists(&ids, 2);
+        for old in lists(&ids, 1) {
+            for new in &next {
+                check_delta(&old, new);
+            }
+        }
+    }
+
+    #[test]
+    fn sessions_are_sent_as_a_delta_only_over_the_last_list() {
+        let index = Index::default();
+        let send = |base, title: &str| {
+            let mut snapshot = json!({ "sessions": [{ "id": "a", "title": title }, { "id": "b" }] });
+            index.send_sessions(&mut snapshot, base);
+            snapshot
+        };
+        assert_eq!(send(None, "one")["rev"], 1);
+        assert_eq!(send(Some(1), "one"), json!({ "rev": 2, "delta": { "removed": [], "changed": [] } }));
+        assert_eq!(send(Some(2), "two")["delta"]["changed"], json!([[0, { "id": "a", "title": "two" }]]));
+        let stale = send(Some(2), "two");
+        assert!(stale["delta"].is_null() && stale["sessions"].is_array());
+        assert_eq!(stale["rev"], 4);
+    }
 
     struct TempDir(PathBuf);
     impl TempDir {

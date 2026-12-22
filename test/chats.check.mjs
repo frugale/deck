@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { groupChats, indexedHistory } from '../src/renderer/chats.mjs';
+import { applySessions, groupChats, indexedHistory } from '../src/renderer/chats.mjs';
 import * as Split from '../src/renderer/split.mjs';
 
 const sessions = [
@@ -9,6 +9,14 @@ const sessions = [
   { id: 's2', chatId: 'c1', title: 'Second', lastAt: '2026-01-02', pinned: true, space: null, tags: ['b', 'a'], topic: null, parentId: 's1' },
   { id: 's3', chatId: 'c2', title: 'Third', lastAt: '2026-01-01', pinned: false, space: null, tags: [], topic: 'U', parentId: null },
 ];
+
+const [s1, s2, s3] = sessions;
+const renamed = { ...s2, title: 'Renamed' };
+const updated = applySessions(sessions, { removed: ['s1'], changed: [[0, s3], [1, renamed]] });
+assert.deepEqual(updated, [s3, renamed]);
+assert.equal(updated[0], s3);
+assert.equal(applySessions(sessions, { removed: [], changed: [] })[1], s2);
+assert.deepEqual(sessions, [s1, s2, s3]);
 
 const chats = groupChats(sessions);
 assert.equal(chats.length, 2);

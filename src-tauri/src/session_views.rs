@@ -479,6 +479,8 @@ pub(crate) struct SidebarOptions {
     group_order: Vec<Value>,
     signature: String,
     edits: Vec<(String, String, String)>,
+    // The `rev` of the session list the page holds; read by sessions_get.
+    pub(crate) base: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -684,7 +686,7 @@ fn sidebar_space<'a>(
 }
 
 pub(crate) fn sidebar(index: &mut Value, options: SidebarOptions) -> Value {
-    let SidebarOptions { topics, space_filter, group_order, signature: known, edits } = options;
+    let SidebarOptions { topics, space_filter, group_order, signature: known, edits, .. } = options;
     for (kind, key, value) in edits {
         if kind == "sessions" {
             for session in index["sessions"].as_array_mut().into_iter().flatten().filter(|s| s["chatId"] == key) {

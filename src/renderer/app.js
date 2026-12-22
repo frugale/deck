@@ -1,7 +1,7 @@
 import { Terminal } from '../../node_modules/@xterm/xterm/lib/xterm.mjs';
 import { FitAddon } from '../../node_modules/@xterm/addon-fit/lib/addon-fit.mjs';
 import { matchSessions } from './palette.mjs';
-import { groupChats, indexedHistory } from './chats.mjs';
+import { applySessions, groupChats, indexedHistory } from './chats.mjs';
 import { RULE_KEYS, effectiveSet, setActive, emptyDiff, hasRules, chainOf, rulesRoot } from './rules.mjs';
 import { parseMarkdown } from './markdown.mjs';
 import { catalog, shortModel, sortByScore, unavailableModels } from './opencode-models.mjs';
@@ -8939,6 +8939,7 @@ function setSideParent(key, workspace, edits) {
 function setSideChatSpace(chat, space, edits) {
   placeChat(chat, { workspace: space });
   for (const s of currentIndex.sessions) if (s.chatId === chat.chatId) s.space = space || undefined;
+  delete currentIndex.rev; // This copy no longer matches the list the backend sent.
   edits.push(['sessions', chat.chatId, space]);
 }
 
@@ -17890,12 +17891,17 @@ function queueSidebar(index) {
 }
 async function readSidebar(immediate, edits) {
   const update = ++sidebarUpdates;
+  const held = currentIndex;
   try {
     const index = await deck.getSessions(Number(sidebarDays()), {
       topics: sessionView === 'topics', spaceFilter, groupOrder: readGroupOrder(), edits,
-      signature: currentIndex?.sidebar?.signature,
+      signature: currentIndex?.sidebar?.signature, base: held?.rev,
     });
     if (update !== sidebarUpdates) return;
+    if (index.delta) {
+      index.sessions = applySessions(held.sessions, index.delta);
+      delete index.delta;
+    }
     if (immediate) renderSessions(index);
     else queueSidebar(index);
   } catch (error) {
