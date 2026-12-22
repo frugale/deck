@@ -1,4 +1,4 @@
-use super::{lexists, missing, one_line, relocated};
+use super::{lexists, missing, one_line, plain, relocated};
 use anyhow::{anyhow, ensure, Result};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -36,6 +36,10 @@ pub(crate) struct Signature {
 }
 
 impl Signature {
+    pub(super) fn is_directory(&self) -> bool {
+        self.kind == Kind::Directory
+    }
+
     pub(super) fn is_regular_file(&self) -> bool {
         self.kind == Kind::File
     }
@@ -58,8 +62,9 @@ pub(crate) struct FolderPlan {
 
 pub(crate) struct Link {
     destination: PathBuf,
-    junction: bool,
-    directory: bool,
+    pub(super) original: PathBuf,
+    pub(super) junction: bool,
+    pub(super) directory: bool,
     retarget: bool,
 }
 
@@ -317,8 +322,13 @@ pub(crate) fn check_windows_locks(path: &Path, entries: &Tree) -> Result<()> {
         } else {
             path.join(item)
         };
-        open_entry(&path, DELETE.0)
-            .map_err(|error| anyhow!("cannot move {}: {error}", path.display()))?;
+        open_entry(&path, DELETE.0).map_err(|error| {
+            anyhow!(
+                "cannot move {}: {}",
+                path.display(),
+                super::windows_error(&error)
+            )
+        })?;
     }
     #[cfg(not(windows))]
     let _ = (path, entries);
@@ -344,7 +354,8 @@ pub(crate) fn link_targets(
         }
         let path = source.join(item);
         let result = (|| -> Result<Link> {
-            let raw = local_link_target(&fs::read_link(&path)?);
+            let original = fs::read_link(&path)?;
+            let raw = local_link_target(&original);
             let old = absolute(&path.parent().unwrap().join(&raw))?;
             let destination = relocated(&old, source, target);
             let junction = info.kind == Kind::Junction;
@@ -360,6 +371,7 @@ pub(crate) fn link_targets(
                 || super::path_key(&absolute(&target.join(item).parent().unwrap().join(raw))?)
                     != super::path_key(&destination);
             Ok(Link {
+                original,
                 junction,
                 directory,
                 destination,
@@ -727,6 +739,15 @@ pub(crate) fn copy_across_drives(
     original: &Tree,
     links: &Links,
 ) -> Result<()> {
+    copy_project(source, target, original, links).map(|_| ())
+}
+
+fn copy_project(
+    source: &Path,
+    target: &Path,
+    original: &Tree,
+    links: &Links,
+) -> Result<([u128; 2], Tree)> {
     let temp = Scratch::new(target.parent().unwrap(), ".frugale-move-")?;
     let staged = temp.0.join("project");
     fs::create_dir(&staged)?;
@@ -770,8 +791,14 @@ pub(crate) fn copy_across_drives(
     }
     require_unchanged_tree(source, original)?;
     check_windows_locks(source, original)?;
+    let copied = tree(&staged, None)?;
+    ensure!(
+        copied.keys().eq(original.keys()),
+        "copy changed before publication"
+    );
+    let inode = signature(&staged)?.inode;
     rename(&staged, target)?;
-    Ok(())
+    Ok((inode, copied))
 }
 
 pub(crate) fn move_folder(
@@ -780,6 +807,24 @@ pub(crate) fn move_folder(
     entries: &Tree,
     links: &Links,
     mut published: impl FnMut(bool) -> Result<()>,
+    before_retarget: impl FnMut(&Path) -> Result<()>,
+) -> Result<bool> {
+    publish_folder(
+        source,
+        target,
+        entries,
+        links,
+        |copied| published(copied.is_some()),
+        before_retarget,
+    )
+}
+
+pub(super) fn publish_folder(
+    source: &Path,
+    target: &Path,
+    entries: &Tree,
+    links: &Links,
+    mut published: impl FnMut(Option<([u128; 2], Tree)>) -> Result<()>,
     mut before_retarget: impl FnMut(&Path) -> Result<()>,
 ) -> Result<bool> {
     fs::create_dir_all(target.parent().unwrap())?;
@@ -801,13 +846,13 @@ pub(crate) fn move_folder(
     };
     match rename(source, target) {
         Err(error) if cross_device(&error) => {
-            copy_across_drives(source, target, entries, links)?;
-            published(true)?;
+            let copied = copy_project(source, target, entries, links)?;
+            published(Some(copied))?;
             return Ok(true);
         }
         other => other?,
     }
-    published(false)?;
+    published(None)?;
     if let Some(stage) = staging {
         for (i, (item, link)) in retargets.into_iter().enumerate() {
             before_retarget(item)?;
@@ -839,7 +884,7 @@ fn remove_readonly(path: &Path, remove: fn(&Path) -> io::Result<()>) -> io::Resu
     }
 }
 
-fn remove_tree(path: &Path) -> io::Result<()> {
+pub(super) fn remove_tree(path: &Path) -> io::Result<()> {
     let info = fs::symlink_metadata(path)?;
     if linked(&info) {
         return remove_link(path);
@@ -848,6 +893,78 @@ fn remove_tree(path: &Path) -> io::Result<()> {
         return remove_readonly(path, |p| fs::remove_file(p));
     }
     fs::remove_dir_all(path)
+}
+
+pub(super) fn remove_copied(target: &Path, copied: &Tree) -> Vec<String> {
+    let mut kept = Vec::new();
+    if !plain(target, target, true).unwrap_or(false) {
+        if lexists(target) {
+            kept.push(format!(
+                "kept {}: it differs from the copy",
+                target.display()
+            ));
+        }
+        return kept;
+    }
+    let mut inventory_errors = Vec::new();
+    let live = match tree(target, Some(&mut inventory_errors)) {
+        Ok(live) => live,
+        Err(error) => return vec![one_line(error)],
+    };
+    kept.extend(inventory_errors);
+    let mut entries: Vec<_> = live.iter().collect();
+    entries.sort_by_key(|(item, _)| std::cmp::Reverse(item.components().count()));
+    for (item, info) in entries {
+        let path = target.join(item);
+        let Some(before) = copied.get(item) else {
+            if item
+                .parent()
+                .is_some_and(|p| p.as_os_str().is_empty() || copied.contains_key(p))
+            {
+                kept.push(format!(
+                    "kept {}: it was not part of the copy",
+                    path.display()
+                ));
+            }
+            continue;
+        };
+        let remove = || -> Result<()> {
+            ensure!(
+                plain(path.parent().unwrap(), target, true)?,
+                "its parent differs from the copy"
+            );
+            let current = signature(&path)?;
+            ensure!(
+                current.kind == before.kind
+                    && current.inode == before.inode
+                    && (info.kind == Kind::Directory || current == *before),
+                "it differs from the copy"
+            );
+            match current.kind {
+                Kind::Directory => fs::remove_dir(&path)?,
+                Kind::Symlink | Kind::Junction => remove_link(&path)?,
+                _ => remove_readonly(&path, |p| fs::remove_file(p))?,
+            }
+            Ok(())
+        };
+        if let Err(error) = remove() {
+            if !error
+                .downcast_ref::<io::Error>()
+                .is_some_and(super::missing)
+            {
+                kept.push(one_line(format!("kept {}: {error}", path.display())));
+            }
+        }
+    }
+    if let Err(error) = fs::remove_dir(target) {
+        if !super::missing(&error) {
+            kept.push(format!(
+                "kept {}: it holds files the move did not copy",
+                target.display()
+            ));
+        }
+    }
+    kept
 }
 
 pub(crate) fn cleanup_source(source: &Path, target: &Path, original: &Tree) -> Option<String> {
@@ -868,9 +985,13 @@ pub(crate) fn recreated_links(
     links: &Links,
     cross_drive: bool,
 ) -> Vec<RecreatedLink> {
-    links
+    let mut links: Vec<_> = links
         .iter()
         .filter(|(_, link)| cross_drive || link.retarget)
+        .collect();
+    links.sort_by_key(|(item, _)| PathBuf::from(super::path_key(item)));
+    links
+        .into_iter()
         .map(|(item, link)| RecreatedLink {
             path: target.join(item),
             target: link.destination.clone(),

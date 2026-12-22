@@ -16,9 +16,16 @@ mod xml;
 mod tests;
 
 use anyhow::{bail, Result};
+use apps::{category, move_item, AppPlan};
+use filesystem::{recreated_links, FolderPlan, RecreatedLink};
+use serde::Serialize;
+use serde_json::{json, Value};
+use sessions::SessionPlan;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 
 pub(crate) struct Locations {
     pub home: PathBuf,
@@ -195,6 +202,21 @@ fn one_line(error: impl std::fmt::Display) -> String {
     error.to_string().lines().collect::<Vec<_>>().join(" ")
 }
 
+#[cfg(windows)]
+fn windows_error(error: &io::Error) -> String {
+    let message = error.to_string();
+    error.raw_os_error().map_or_else(
+        || message.clone(),
+        |code| {
+            let suffix = format!(" (os error {code})");
+            format!(
+                "[WinError {code}] {}",
+                message.strip_suffix(&suffix).unwrap_or(&message)
+            )
+        },
+    )
+}
+
 fn excluded(path: &Path, home: &Path) -> bool {
     let parts = relative(path, home);
     let mut names = parts
@@ -321,6 +343,22 @@ pub(crate) fn prepare_folder(
     cwd: &Path,
     dry_run: bool,
 ) -> Result<filesystem::FolderPlan> {
+    let mut folder = inspect_folder(source, target, cwd, dry_run)?;
+    if dry_run {
+        if let Err(error) = filesystem::check_windows_locks(source, &folder.entries) {
+            folder.blockers.push(one_line(error));
+        }
+        inspect_volume(source, target, &mut folder);
+    } else {
+        if let Some(message) = folder.blockers.first() {
+            bail!("{message}");
+        }
+        filesystem::check_windows_locks(source, &folder.entries)?;
+    }
+    Ok(folder)
+}
+
+fn inspect_folder(source: &Path, target: &Path, cwd: &Path, dry_run: bool) -> Result<FolderPlan> {
     let mut blockers = Vec::new();
     if relative(&resolve(cwd)?, source).is_some() {
         blockers.push(format!(
@@ -330,29 +368,313 @@ pub(crate) fn prepare_folder(
     }
     let entries = filesystem::tree(source, dry_run.then_some(&mut blockers))?;
     let links = filesystem::link_targets(source, target, &entries, &mut blockers);
-    let mut cross_drive = false;
-    if dry_run {
-        if let Err(error) = filesystem::check_windows_locks(source, &entries) {
-            blockers.push(one_line(error));
-        }
-        if let Some(parent) = target.ancestors().skip(1).find(|p| p.exists()) {
-            match filesystem::different_volume(source, parent) {
-                Ok(different) => cross_drive = different,
-                Err(error) => blockers.push(one_line(format!(
-                    "cannot inspect destination filesystem: {error}"
-                ))),
-            }
-        }
-    } else {
-        if let Some(message) = blockers.first() {
-            bail!("{message}");
-        }
-        filesystem::check_windows_locks(source, &entries)?;
-    }
-    Ok(filesystem::FolderPlan {
+    Ok(FolderPlan {
         entries,
         links,
         blockers,
-        cross_drive,
+        cross_drive: false,
     })
+}
+
+fn inspect_volume(source: &Path, target: &Path, folder: &mut FolderPlan) {
+    if let Some(parent) = target.ancestors().skip(1).find(|p| p.exists()) {
+        match filesystem::different_volume(source, parent) {
+            Ok(different) => folder.cross_drive = different,
+            Err(error) => folder.blockers.push(one_line(format!(
+                "cannot inspect destination filesystem: {error}"
+            ))),
+        }
+    }
+}
+
+pub(crate) struct MoveRequest<'a> {
+    pub locations: &'a Locations,
+    pub path: &'a Path,
+    pub to: Option<&'a Path>,
+    pub cwd: &'a Path,
+    pub from_deck: bool,
+    pub close_apps: &'a [u32],
+    pub reopen: bool,
+}
+
+#[derive(Clone, Copy, Serialize)]
+pub(crate) struct MoveProgress {
+    pub done: usize,
+    pub total: usize,
+}
+
+#[derive(Default)]
+struct MoveReport {
+    index: Option<(PathBuf, usize)>,
+    copied_bytes: u64,
+    blockers: Vec<Value>,
+    links: Vec<RecreatedLink>,
+    worktrees: Vec<PathBuf>,
+}
+
+impl MoveReport {
+    fn json(self, plan: &mut AppPlan, sessions: &SessionPlan, backup: &Path) -> Value {
+        let mut changes = BTreeMap::new();
+        for (path, (count, transcript)) in &sessions.changes {
+            changes.insert(
+                PathBuf::from(path_key(path)),
+                (
+                    path,
+                    *count,
+                    if *transcript {
+                        "claude_transcripts"
+                    } else {
+                        "other"
+                    },
+                ),
+            );
+        }
+        for edit in &plan.edits {
+            changes.insert(
+                PathBuf::from(path_key(&edit.path)),
+                (&edit.path, edit.count, category(&edit.owner)),
+            );
+        }
+        if let Some((index, count)) = &self.index {
+            changes.insert(PathBuf::from(path_key(index)), (index, *count, "other"));
+        }
+        let mut summary = BTreeMap::from([
+            ("claude_transcripts", 0),
+            ("claude_config", 0),
+            ("deck", 0),
+            ("jetbrains", 0),
+            ("vscode", 0),
+            ("codex", 0),
+            ("git", 0),
+            ("other", 0),
+        ]);
+        let changed: Vec<_> = changes
+            .into_values()
+            .map(|(file, count, category)| {
+                *summary.get_mut(category).unwrap() += 1;
+                json!({"file": file, "count": count})
+            })
+            .collect();
+        plan.report_skips();
+        json!({
+            "from": plan.source, "to": plan.target, "changed": changed, "summary": summary,
+            "backup_copied_bytes": self.copied_bytes, "skipped": plan.skipped, "manual": plan.manual,
+            "backup": backup, "blockers": self.blockers, "recreated_links": self.links,
+            "repaired_worktrees": self.worktrees, "updates": plan.updates,
+        })
+    }
+}
+
+fn move_result(mut report: Value, ok: bool, rolled_back: bool, items: Vec<Value>) -> Value {
+    report["ok"] = json!(ok);
+    report["rolled_back"] = json!(rolled_back);
+    report["items"] = json!(items);
+    report
+}
+
+pub(crate) fn run(
+    request: MoveRequest<'_>,
+    dry_run: bool,
+    mut progress: impl FnMut(MoveProgress),
+) -> Result<Value> {
+    let locations = request.locations;
+    let mut data = registry::read_state(locations)?;
+    let (source, target) = validate_paths(
+        request.path,
+        request.to,
+        &data.root,
+        locations,
+        request.from_deck,
+        dry_run,
+    )?;
+    let time = registry::timestamp()?;
+    let mut backup_path = locations.plugin().join("move-backups").join(&time);
+    let mut status = MoveProgress {
+        done: 0,
+        total: if dry_run { 1 } else { 8 },
+    };
+    progress(status);
+    let mut advance = || {
+        status.done += 1;
+        progress(status);
+    };
+    let mut plan = AppPlan::new(&source, &target, &locations.home);
+    let mut sessions = SessionPlan::default();
+    let mut report = MoveReport::default();
+    let mut items = Vec::new();
+    let mut closed = Vec::new();
+
+    let mut processes = restart::process_list()
+        .map_err(|error| {
+            plan.skipped
+                .push(one_line(format!("could not list processes: {error}")));
+        })
+        .ok();
+    let empty = BTreeMap::new();
+    if !dry_run && !request.close_apps.is_empty() {
+        let Some(apps) = restart::close_for_move(
+            request.close_apps,
+            processes.as_ref().unwrap_or(&empty),
+            &source,
+            &mut items,
+        ) else {
+            return Ok(move_result(
+                report.json(&mut plan, &sessions, &backup_path),
+                false,
+                false,
+                items,
+            ));
+        };
+        closed = apps;
+    }
+
+    let result = (|| -> Result<Value> {
+        let _lock = if dry_run {
+            None
+        } else {
+            backup_path = registry::backup_root(locations)?.join(&time);
+            let lock = registry::lock_state(locations, Duration::from_secs(5))?;
+            data = registry::read_state(locations)?;
+            if !request.close_apps.is_empty() {
+                processes = Some(restart::process_list()?);
+            }
+            Some(lock)
+        };
+
+        let mut folder = inspect_folder(&source, &target, request.cwd, dry_run)?;
+        let worktrees = git::Worktrees::discover(&source, &locations.home, &mut folder.blockers)
+            .unwrap_or_else(|error| {
+                folder.blockers.push(one_line(error));
+                git::Worktrees {
+                    repo: source.clone(),
+                    paths: Vec::new(),
+                }
+            });
+        let planning = (|| -> Result<()> {
+            sessions = sessions::plan_sessions(&source, &target, locations)?;
+            plan.include_sessions(&sessions);
+            plan.inspect(locations, processes.as_ref().unwrap_or(&empty))
+        })();
+        if let Err(error) = planning {
+            if !dry_run {
+                return Err(error);
+            }
+            folder.blockers.push(one_line(error));
+        }
+        report.index = Some((
+            locations.index(),
+            registry::indexed_rows(&data, &source, &target).len().max(1),
+        ));
+        if processes.is_none() {
+            folder.blockers.push("could not list processes".into());
+        }
+        let diagnostics = restart::diagnostics(
+            &mut plan,
+            &sessions,
+            &folder.entries,
+            processes.as_ref().unwrap_or(&empty),
+            request.from_deck,
+            dry_run,
+        );
+        if dry_run {
+            inspect_volume(&source, &target, &mut folder);
+            report.blockers = diagnostics.blockers;
+            report.blockers.extend(
+                folder
+                    .blockers
+                    .iter()
+                    .map(|message| restart::message_blocker(message)),
+            );
+            report.links = recreated_links(&target, &folder.links, folder.cross_drive);
+            report.worktrees = worktrees.relocated(&source, &target).paths;
+            let mut value = std::mem::take(&mut report).json(&mut plan, &sessions, &backup_path);
+            value["transcripts"] = json!(sessions
+                .snapshots
+                .iter()
+                .filter(|path| sessions::is_transcript(path))
+                .count());
+            value["open_chats"] = json!(diagnostics.open_chats);
+            value["busy_chats"] = json!(diagnostics.busy);
+            advance();
+            return Ok(value);
+        }
+        if !folder.blockers.is_empty() {
+            report.blockers = folder
+                .blockers
+                .iter()
+                .map(|message| restart::message_blocker(message))
+                .collect();
+            bail!("{}", folder.blockers.join("\n"));
+        }
+        report.blockers = diagnostics.blockers;
+        if !report.blockers.is_empty() {
+            restart::record_running_apps(&report.blockers, &mut items);
+            restart::reopen_apps(&closed, &mut items, None, Some(&source));
+            return Ok(move_result(
+                std::mem::take(&mut report).json(&mut plan, &sessions, &backup_path),
+                false,
+                false,
+                std::mem::take(&mut items),
+            ));
+        }
+        filesystem::check_windows_locks(&source, &folder.entries)?;
+        advance();
+
+        let mut backup = backup::Backup::create_at(&source, &target, &data, backup_path.clone())?;
+        let (ok, rolled_back, cross_drive, copied_bytes) = backup.execute(
+            &mut plan,
+            &sessions,
+            &worktrees,
+            &folder,
+            data,
+            locations,
+            request.from_deck,
+            &mut items,
+            &mut advance,
+        );
+        report.copied_bytes = copied_bytes;
+        let rolled_back = if ok {
+            if let Some(warning) = registry::log_move(locations, &source, &target) {
+                plan.skipped.push(warning);
+            }
+            restart::finish_closed(&closed, &mut items, &plan, request.reopen);
+            plan.finish_updates(&mut items);
+            report.links = recreated_links(&target, &folder.links, cross_drive);
+            report.worktrees = worktrees.relocated(&source, &target).paths;
+            advance();
+            false
+        } else {
+            restart::reopen_apps(&closed, &mut items, None, Some(&source)) && rolled_back
+        };
+        Ok(move_result(
+            std::mem::take(&mut report).json(&mut plan, &sessions, &backup_path),
+            ok,
+            rolled_back,
+            std::mem::take(&mut items),
+        ))
+    })();
+
+    match result {
+        Ok(value) => Ok(value),
+        Err(error) if dry_run => Err(error),
+        Err(error) => {
+            restart::reopen_apps(&closed, &mut items, None, Some(&source));
+            if !request.from_deck {
+                return Err(error);
+            }
+            move_item(
+                &mut items,
+                "Project",
+                source.display(),
+                "failed",
+                json!({"error": one_line(error)}),
+            );
+            Ok(move_result(
+                report.json(&mut plan, &sessions, &backup_path),
+                false,
+                false,
+                items,
+            ))
+        }
+    }
 }

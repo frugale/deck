@@ -425,6 +425,8 @@ pub(crate) struct TranscriptEdit {
 pub(crate) struct SessionPlan {
     pub edits: Vec<TranscriptEdit>,
     pub snapshots: BTreeSet<PathBuf>,
+    pub changes: BTreeMap<PathBuf, (usize, bool)>,
+    pub transcript_updates: Vec<PathBuf>,
     pub renames: Vec<Vec<String>>,
     pub links: Vec<(PathBuf, PathBuf, PathBuf, PathBuf, bool)>,
     pub chats: BTreeMap<PathBuf, (String, String, SystemTime)>,
@@ -451,6 +453,15 @@ impl SessionPlan {
         for (path, info) in
             std::iter::once((from, info)).chain(children.iter().map(|(p, i)| (p.as_path(), i)))
         {
+            if !info.is_dir() || linked(info) {
+                let transcript = is_transcript(path);
+                self.changes
+                    .entry(path.to_owned())
+                    .or_insert((0, transcript));
+                if transcript && !self.transcript_updates.iter().any(|entry| entry == path) {
+                    self.transcript_updates.push(path.to_owned());
+                }
+            }
             if info.is_file() && !linked(info) {
                 self.snapshots.insert(path.to_owned());
             }
@@ -618,6 +629,8 @@ pub(crate) fn plan_sessions(
                 transform(&raw)
             };
             if count > 0 && is_real {
+                plan.changes.insert(file.clone(), (count, true));
+                plan.transcript_updates.push(file.clone());
                 plan.edits.push(TranscriptEdit {
                     path: file,
                     expected,
@@ -703,6 +716,7 @@ pub(crate) fn plan_sessions(
             }
         }
         if let Some(new) = physical_moves.get(&key) {
+            plan.changes.entry(alias.clone()).or_insert((0, false));
             plan.links.push((
                 alias.clone(),
                 target,

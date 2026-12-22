@@ -501,8 +501,8 @@ impl AppPlan {
     }
 
     pub(crate) fn include_sessions(&mut self, sessions: &SessionPlan) {
-        for edit in &sessions.edits {
-            self.update("Claude transcripts", "rewrite", &edit.path, false, "");
+        for path in &sessions.transcript_updates {
+            self.update("Claude transcripts", "rewrite", path, false, "");
         }
         self.skipped.extend(sessions.skipped.iter().cloned());
     }

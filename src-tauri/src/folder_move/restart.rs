@@ -567,7 +567,7 @@ mod platform {
         }
         bail!(
             "{operation}: {}",
-            std::io::Error::from_raw_os_error(code.0 as i32)
+            super::super::windows_error(&std::io::Error::from_raw_os_error(code.0 as i32))
         )
     }
 
