@@ -2,6 +2,7 @@
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use rusqlite::{named_params, params, Connection, OptionalExtension, TransactionBehavior};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
@@ -1608,6 +1609,45 @@ pub fn save_group(db: &Connection, id: &str, name: Option<&str>) -> Result<bool>
     Ok(true)
 }
 
+#[derive(Deserialize)]
+pub struct ProjectPlacement {
+    id: String,
+    space: Option<String>,
+    // Omitted keeps the override; null explicitly suppresses automatic grouping.
+    #[serde(default)]
+    group: PlacementGroup,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(untagged)]
+enum PlacementGroup {
+    Set(Option<String>),
+    #[default]
+    #[serde(skip)]
+    Keep,
+}
+
+fn apply_project_placements(db: &Connection, placements: &[ProjectPlacement]) -> Result<()> {
+    let mut space = db.prepare_cached("INSERT INTO session_org (session_id, pinned, space, tags)
+        SELECT id, 0, COALESCE((SELECT space FROM session_org WHERE space = ?2 COLLATE NOCASE LIMIT 1), ?2), '[]'
+        FROM sessions WHERE id = ?1
+        ON CONFLICT(session_id) DO UPDATE SET space = excluded.space")?;
+    for placement in placements {
+        if trim(&placement.id).is_empty() || (placement.space.is_none() && matches!(placement.group, PlacementGroup::Keep)) {
+            return Err(crate::i18n::t("error.invalid-request", &[]).into());
+        }
+        if let Some(value) = placement.space.as_deref().map(trim) {
+            space.execute(params![placement.id, Some(value).filter(|value| !value.is_empty())])?;
+        }
+        if let PlacementGroup::Set(group) = &placement.group {
+            if !save_group(db, &placement.id, group.as_deref())? {
+                return Err(crate::i18n::t("error.invalid-request", &[]).into());
+            }
+        }
+    }
+    Ok(())
+}
+
 fn valid_ids(ids: &Value) -> bool {
     ids.as_array().is_some_and(|a| !a.is_empty() && a.iter().all(|id| id.as_str().is_some_and(is_uuid)))
 }
@@ -1945,15 +1985,20 @@ pub fn rename_workspace(db: &Connection, from: &str, to: &str) -> Result<bool> {
     let (from, to) = (trim(from), trim(to));
     if from.is_empty() || to.is_empty() || from.encode_utf16().count() > 40 || to.encode_utf16().count() > 40 { return Ok(false); }
     let tx = db.unchecked_transaction()?;
-    tx.execute("UPDATE group_workspace SET workspace = ?, origin = 'user' WHERE workspace = ? COLLATE NOCASE", params![to, from])?;
-    tx.execute("UPDATE session_org SET space = ? WHERE space = ? COLLATE NOCASE", params![to, from])?;
-    tx.execute("UPDATE OR REPLACE workspace_parent SET name = ? WHERE name = ? COLLATE NOCASE", params![to, from])?;
-    tx.execute("UPDATE workspace_parent SET parent = ? WHERE parent = ? COLLATE NOCASE", params![to, from])?;
-    tx.execute("DELETE FROM workspace_parent WHERE name = parent COLLATE NOCASE", [])?;
-    rename_project_meta(&tx, "workspace", from, to)?;
-    rename_sidebar_icon(&tx, "workspace", from, to)?;
+    apply_workspace_rename(&tx, from, to)?;
     tx.commit()?;
     Ok(true)
+}
+
+fn apply_workspace_rename(db: &Connection, from: &str, to: &str) -> Result<()> {
+    db.execute("UPDATE group_workspace SET workspace = ?, origin = 'user' WHERE workspace = ? COLLATE NOCASE", params![to, from])?;
+    db.execute("UPDATE session_org SET space = ? WHERE space = ? COLLATE NOCASE", params![to, from])?;
+    db.execute("UPDATE OR REPLACE workspace_parent SET name = ? WHERE name = ? COLLATE NOCASE", params![to, from])?;
+    db.execute("UPDATE workspace_parent SET parent = ? WHERE parent = ? COLLATE NOCASE", params![to, from])?;
+    db.execute("DELETE FROM workspace_parent WHERE name = parent COLLATE NOCASE", [])?;
+    rename_project_meta(db, "workspace", from, to)?;
+    rename_sidebar_icon(db, "workspace", from, to)?;
+    Ok(())
 }
 
 pub fn delete_workspace(db: &Connection, name: &str) -> Result<bool> {
@@ -2081,6 +2126,13 @@ pub fn save_workspace(db: &Connection, group: Option<&str>, workspace: Option<&s
 }
 
 fn convert_project(db: &Connection, kind: &str, name: &str, parent: Option<&str>) -> Result<()> {
+    let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    apply_project_conversion(&tx, kind, name, parent)?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn apply_project_conversion(db: &Connection, kind: &str, name: &str, parent: Option<&str>) -> Result<()> {
     let name = trim(name);
     let target = match kind {
         "group" => "workspace",
@@ -2088,51 +2140,139 @@ fn convert_project(db: &Connection, kind: &str, name: &str, parent: Option<&str>
         _ => return Err("Invalid project kind".into()),
     };
     if name.is_empty() { return Err("Invalid project name".into()); }
-    let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
-    if project_exists(&tx, target, name)? { return Err(format!("A {target} named {name} already exists").into()); }
-    if !project_exists(&tx, kind, name)? { return Err(format!("No {kind} named {name} exists").into()); }
+    if project_exists(db, target, name)? { return Err(format!("A {target} named {name} already exists").into()); }
+    if !project_exists(db, kind, name)? { return Err(format!("No {kind} named {name} exists").into()); }
     if kind == "group" {
-        tx.execute("INSERT INTO session_org (session_id, pinned, space, tags)
+        db.execute("INSERT INTO session_org (session_id, pinned, space, tags)
             SELECT session_id, 0, ?1, '[]' FROM (
                 SELECT session_id FROM session_group WHERE name = ?1 COLLATE NOCASE
                 UNION SELECT a.session_id FROM session_auto a LEFT JOIN session_org o USING(session_id)
                     WHERE a.topic = ?1 COLLATE NOCASE AND NULLIF(o.space, '') IS NULL
                     AND NOT EXISTS(SELECT 1 FROM session_group g WHERE g.session_id = a.session_id)
             ) WHERE true ON CONFLICT(session_id) DO UPDATE SET space = excluded.space", [name])?;
-        tx.execute("DELETE FROM session_group WHERE name = ? COLLATE NOCASE", [name])?;
-        let children = all(&tx, "SELECT name FROM group_parent WHERE parent = ? COLLATE NOCASE", [name])?;
-        tx.execute("DELETE FROM group_parent WHERE name = ?1 OR parent = ?1 COLLATE NOCASE", [name])?;
+        db.execute("DELETE FROM session_group WHERE name = ? COLLATE NOCASE", [name])?;
+        let children = all(db, "SELECT name FROM group_parent WHERE parent = ? COLLATE NOCASE", [name])?;
+        db.execute("DELETE FROM group_parent WHERE name = ?1 OR parent = ?1 COLLATE NOCASE", [name])?;
         for child in children {
-            set_group_workspace_tree(&tx, child["name"].as_str().unwrap(), Some((name, "user")))?;
+            set_group_workspace_tree(db, child["name"].as_str().unwrap(), Some((name, "user")))?;
         }
-        tx.execute("DELETE FROM group_workspace WHERE name = ?", [name])?;
+        db.execute("DELETE FROM group_workspace WHERE name = ?", [name])?;
     } else {
         let placement = if let Some(parent) = parent.map(trim) {
             if parent.is_empty() || parent.eq_ignore_ascii_case(name) { return Err("Invalid parent group".into()); }
-            let path = group_lineage(&tx, parent)?;
-            let placement = group_workspace(&tx, path.last().unwrap())?;
+            let path = group_lineage(db, parent)?;
+            let placement = group_workspace(db, path.last().unwrap())?;
             if placement.as_ref().is_some_and(|(workspace, _)| workspace.eq_ignore_ascii_case(name)) {
                 return Err("Group nesting would create a cycle".into());
             }
-            tx.execute("INSERT INTO group_parent (name, parent) VALUES (?, ?)", params![name, parent])?;
+            db.execute("INSERT INTO group_parent (name, parent) VALUES (?, ?)", params![name, parent])?;
             placement
         } else { None };
-        tx.execute("INSERT OR REPLACE INTO session_group (session_id, name)
+        db.execute("INSERT OR REPLACE INTO session_group (session_id, name)
             SELECT session_id, ? FROM session_org WHERE space = ? COLLATE NOCASE", params![name, name])?;
-        tx.execute("UPDATE session_org SET space = NULL WHERE space = ? COLLATE NOCASE", [name])?;
-        tx.execute("INSERT INTO group_parent (name, parent)
+        db.execute("UPDATE session_org SET space = NULL WHERE space = ? COLLATE NOCASE", [name])?;
+        db.execute("INSERT INTO group_parent (name, parent)
             SELECT w.name, ?1 FROM group_workspace w WHERE w.workspace = ?1 COLLATE NOCASE
             AND NOT EXISTS(SELECT 1 FROM group_parent p WHERE p.name = w.name)", [name])?;
-        set_group_workspace_tree(&tx, name, placement.as_ref().map(|(workspace, origin)| (workspace.as_str(), origin.as_str())))?;
-        remove_workspace_parent(&tx, name)?;
+        set_group_workspace_tree(db, name, placement.as_ref().map(|(workspace, origin)| (workspace.as_str(), origin.as_str())))?;
+        remove_workspace_parent(db, name)?;
     }
-    tx.execute("UPDATE project_meta SET kind = ? WHERE kind = ? AND name = ?", params![target, kind, name])?;
-    tx.execute("UPDATE sidebar_icon SET kind = ? WHERE kind = ? AND name = ?", params![target, kind, name])?;
-    if !project_exists(&tx, target, name)? {
-        tx.execute("INSERT INTO project_meta (kind, name) VALUES (?, ?)", params![target, name])?;
+    db.execute("UPDATE project_meta SET kind = ? WHERE kind = ? AND name = ?", params![target, kind, name])?;
+    db.execute("UPDATE sidebar_icon SET kind = ? WHERE kind = ? AND name = ?", params![target, kind, name])?;
+    if !project_exists(db, target, name)? {
+        db.execute("INSERT INTO project_meta (kind, name) VALUES (?, ?)", params![target, name])?;
     }
-    tx.commit()?;
     Ok(())
+}
+
+#[derive(Deserialize)]
+pub struct ProjectPosition {
+    name: String,
+    description: String,
+    folder: Option<String>,
+    position: i64,
+}
+
+fn place_project_sessions(db: &Connection, placements: &[ProjectPlacement], positions: &[ProjectPosition]) -> Result<()> {
+    apply_project_placements(db, placements)?;
+    for entry in positions {
+        save_project_meta(db, "chat", &entry.name, &entry.description, entry.folder.as_deref(), Some(entry.position))?;
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct ConvertedGroup {
+    name: String,
+    position: i64,
+}
+
+#[derive(Deserialize)]
+pub struct ProjectConversion {
+    kind: String,
+    name: String,
+    rename: Option<String>,
+    parent: Option<String>,
+    workspace: Option<String>,
+    description: String,
+    folder: Option<String>,
+    position: i64,
+    #[serde(default)]
+    groups: Vec<ConvertedGroup>,
+    #[serde(default)]
+    placements: Vec<ProjectPlacement>,
+}
+
+fn convert_project_layout(db: &Connection, conversion: &ProjectConversion) -> Result<()> {
+    let ProjectConversion { kind, name, rename, parent, workspace, description, folder, position, groups, placements } = conversion;
+    let name = trim(name);
+    let invalid = || crate::i18n::t("error.invalid-request", &[]);
+    if kind == "group" {
+        let target = rename.as_deref().map(trim).unwrap_or(name);
+        if target.is_empty() || target.encode_utf16().count() > 40 || parent.is_some() || workspace.is_some() {
+            return Err(invalid().into());
+        }
+        if !target.eq_ignore_ascii_case(name) && project_exists(db, "workspace", target)? {
+            return Err(format!("A workspace named {target} already exists").into());
+        }
+        apply_project_conversion(db, kind, name, None)?;
+        if target != name {
+            apply_workspace_rename(db, name, target)?;
+        }
+        save_project_meta(db, "workspace", target, description, folder.as_deref(), Some(*position))?;
+        for group in groups {
+            let child = trim(&group.name);
+            if child.is_empty() || child.encode_utf16().count() > 500 || project_exists(db, "group", child)? {
+                return Err(invalid().into());
+            }
+            save_project_meta(db, "group", child, "", None, Some(group.position))?;
+            set_group_workspace_tree(db, child, Some((target, "user")))?;
+        }
+        apply_project_placements(db, placements)?;
+    } else {
+        if kind != "workspace" || rename.is_some() || !groups.is_empty() || !placements.is_empty()
+            || (parent.is_some() && workspace.is_some()) {
+            return Err(invalid().into());
+        }
+        apply_project_conversion(db, kind, name, parent.as_deref())?;
+        save_project_meta(db, "group", name, description, folder.as_deref(), Some(*position))?;
+        if let Some(workspace) = workspace.as_deref().map(trim) {
+            if workspace.is_empty() || workspace.encode_utf16().count() > 40 || workspace.eq_ignore_ascii_case(name)
+                || !project_exists(db, "workspace", workspace)? {
+                return Err(invalid().into());
+            }
+            set_group_workspace_tree(db, name, Some((workspace, "user")))?;
+        }
+    }
+    Ok(())
+}
+
+fn update_project_layout(db: &Connection, indexing: bool, update: impl FnOnce(&Connection) -> Result<()>) -> Result<Value> {
+    let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    update(&tx)?;
+    let next = listed(&tx, indexing)?;
+    tx.commit()?;
+    Ok(next)
 }
 
 const PROJECT_TABLES: &[(&str, &[&str])] = &[
@@ -2869,38 +3009,89 @@ pub fn workspaces_set_parent(index: State<Index>, name: String, parent: String) 
 // How long a Projects call waits for the index thread to take it, e.g. while another process holds deck.db.
 const JOB_START: Duration = Duration::from_secs(10);
 
+#[cfg(test)]
 fn queue_job<T: Send + 'static>(index: &Index, job: impl FnOnce(&Connection) -> Result<T> + Send + 'static) -> impl FnOnce(Duration) -> std::result::Result<T, String> {
+    let wait = enqueue_project_job(index, job, |_| {});
+    move |timeout| wait(Some(timeout))
+}
+
+fn enqueue_project_job<T: Send + 'static>(
+    index: &Index,
+    job: impl FnOnce(&Connection) -> Result<T> + Send + 'static,
+    publish: impl FnOnce(&Connection) + Send + 'static,
+) -> impl FnOnce(Option<Duration>) -> std::result::Result<T, String> {
     let (reply, result) = mpsc::channel();
     let claimed = Arc::new(AtomicBool::new(false));
     let taken = claimed.clone();
     index.run(move |db, _| {
         if taken.swap(true, Ordering::SeqCst) { return Ok(false); }
-        let _ = reply.send(job(db).map_err(|error| error.to_string()));
+        let outcome = job(db).map_err(|error| error.to_string());
+        if outcome.is_ok() { publish(db); }
+        let _ = reply.send(outcome);
         Ok(false)
     });
-    move |wait| {
-        let gone = |_| "Session index is unavailable".to_owned();
-        match result.recv_timeout(wait) {
+    move |timeout| {
+        let gone = || "Session index is unavailable".to_owned();
+        let Some(timeout) = timeout else { return result.recv().map_err(|_| gone())?; };
+        match result.recv_timeout(timeout) {
             Ok(outcome) => outcome,
-            Err(RecvTimeoutError::Disconnected) => Err(gone(())),
+            Err(RecvTimeoutError::Disconnected) => Err(gone()),
             // Claiming it here cancels it: a write reported as failed must not land later.
             Err(RecvTimeoutError::Timeout) if !claimed.swap(true, Ordering::SeqCst) => Err(crate::i18n::t("error.index-busy", &[])),
-            Err(RecvTimeoutError::Timeout) => result.recv().map_err(|_| gone(()))?,
+            Err(RecvTimeoutError::Timeout) => result.recv().map_err(|_| gone())?,
         }
     }
 }
 
 async fn project_job<T: Send + 'static>(app: &AppHandle, changed: bool, job: impl FnOnce(&Connection) -> Result<T> + Send + 'static) -> std::result::Result<T, String> {
+    wait_project_job(app, changed, Some(JOB_START), job).await
+}
+
+async fn wait_project_job<T: Send + 'static>(
+    app: &AppHandle, changed: bool, timeout: Option<Duration>,
+    job: impl FnOnce(&Connection) -> Result<T> + Send + 'static,
+) -> std::result::Result<T, String> {
     let publish_to = app.clone();
-    let wait = queue_job(&app.state::<Index>(), move |db| {
-        let outcome = job(db)?;
+    let wait = enqueue_project_job(&app.state::<Index>(), job, move |db| {
         if changed {
             let indexing = publish_to.state::<Index>().get("indexing") == true;
             report(&publish_to, listed(db, indexing));
         }
-        Ok(outcome)
     });
-    tauri::async_runtime::spawn_blocking(move || wait(JOB_START)).await.map_err(|error| error.to_string())?
+    tauri::async_runtime::spawn_blocking(move || wait(timeout)).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn sessions_place(app: AppHandle, placements: Vec<ProjectPlacement>, positions: Option<Vec<ProjectPosition>>) -> std::result::Result<(), String> {
+    let positions = positions.unwrap_or_default();
+    if placements.is_empty() && positions.is_empty() { return Ok(()); }
+    let publish_to = app.clone();
+    project_job(&app, false, move |db| {
+        let indexing = publish_to.state::<Index>().get("indexing") == true;
+        let next = update_project_layout(db, indexing, |tx| place_project_sessions(tx, &placements, &positions))?;
+        publish(&publish_to, next);
+        Ok(())
+    }).await
+}
+
+#[tauri::command]
+pub async fn projects_convert_layout(app: AppHandle, conversion: ProjectConversion) -> std::result::Result<(), String> {
+    let publish_to = app.clone();
+    project_job(&app, false, move |db| {
+        let indexing = publish_to.state::<Index>().get("indexing") == true;
+        let next = update_project_layout(db, indexing, |tx| convert_project_layout(tx, &conversion))?;
+        publish(&publish_to, next);
+        if let Some(to) = &conversion.rename {
+            // Account settings live outside SQLite. Only move their scope after the conversion commits.
+            let accounts = publish_to.state::<Mutex<crate::accounts::Accounts>>();
+            let mut accounts = accounts.lock().unwrap();
+            if let Err(error) = accounts.rename_mcp_scope("workspace", trim(&conversion.name), trim(to))
+                .and_then(|()| crate::accounts::publish(&publish_to, &mut accounts)) {
+                crate::debug_log!("index", "MCP scope rename failed after project conversion: {error}");
+            }
+        }
+        Ok(())
+    }).await
 }
 
 #[tauri::command]
@@ -2942,7 +3133,8 @@ pub async fn projects_snapshot(app: AppHandle) -> std::result::Result<Value, Str
 
 #[tauri::command]
 pub async fn projects_restore(app: AppHandle, snapshot: Value) -> std::result::Result<(), String> {
-    project_job(&app, true, move |db| restore_projects(db, &snapshot)).await
+    // Undo and rollback must wait behind queued writes.
+    wait_project_job(&app, true, None, move |db| restore_projects(db, &snapshot)).await
 }
 
 #[tauri::command]
@@ -4087,6 +4279,137 @@ mod tests {
         assert_eq!(f.index()["workspaces"], json!({"Parent": "Work"}));
     }
 
+    fn seed_project_chats(f: &Fixture, count: u64) -> Vec<String> {
+        let tx = f.db.unchecked_transaction().unwrap();
+        let ids: Vec<_> = (1..=count).map(|n| format!("00000000-0000-4000-8000-{n:012x}")).collect();
+        {
+            let mut insert = tx.prepare("INSERT INTO sessions (id, file, cwd, size, offset, turns, last_at)
+                VALUES (?1, ?1, ?2, 0, 0, 1, '2026-01-01T00:00:00Z')").unwrap();
+            for id in &ids { insert.execute(params![id, f.cwd]).unwrap(); }
+        }
+        tx.commit().unwrap();
+        ids
+    }
+
+    #[test]
+    fn project_placements_batch_publishes_once_and_can_be_undone() {
+        let f = Fixture::new();
+        let ids = seed_project_chats(&f, 2000);
+        let unindexed = id(0);
+        let tags = r##"["#keep", "KEEP"]"##;
+        f.db.execute("INSERT INTO session_org VALUES (?, 1, 'Work', ?)", params![ids[0], tags]).unwrap();
+        f.db.execute("INSERT INTO session_auto (session_id, topic) VALUES (?, 'Suggested')", [&ids[1]]).unwrap();
+        f.db.execute("INSERT INTO session_org VALUES (?, 0, 'Elsewhere', '[]')", [&unindexed]).unwrap();
+        let before = snapshot_projects(&f.db).unwrap();
+        let mut placements: Vec<ProjectPlacement> = ids.iter().map(|id|
+            serde_json::from_value(json!({"id": id, "space": "work", "group": null})).unwrap()).collect();
+        placements.push(serde_json::from_value(json!({"id": unindexed, "group": "Moved"})).unwrap());
+        let position = ProjectPosition { name: ids[0].clone(), description: "First".into(), folder: None, position: 1 };
+
+        let index = Index::default();
+        let (jobs, inbox) = mpsc::channel();
+        *index.jobs.lock().unwrap() = Some(jobs);
+        let (published, lists) = mpsc::channel();
+        let wait = queue_job(&index, move |db| {
+            let next = update_project_layout(db, false, |tx| place_project_sessions(tx, &placements, &[position]))?;
+            published.send(next).unwrap();
+            Ok(())
+        });
+        let started = Instant::now();
+        let (mut held, mut last_link) = (VecDeque::new(), None);
+        serve_jobs(&f.db, &inbox, &mut held, &mut last_link, |_| panic!("Unexpected second publication"));
+        wait(JOB_START).unwrap();
+        assert!(started.elapsed() < JOB_START, "Batch took {:?}", started.elapsed());
+        let list = lists.try_recv().unwrap();
+        assert_eq!(lists.try_iter().count(), 0);
+        let sessions = list["sessions"].as_array().unwrap();
+        assert_eq!(sessions.len(), 2000);
+        assert!(sessions.iter().all(|session| session["space"] == "Work" && session["noGroup"] == true));
+        assert_eq!(list["projectMeta"]["chat"][&ids[0]]["description"], "First");
+        assert_eq!(f.db.query_row("SELECT position FROM project_meta WHERE kind = 'chat' AND name = ?",
+            [&ids[0]], |row| row.get::<_, i64>(0)).unwrap(), 1);
+        assert_eq!(all(&f.db, "SELECT g.name, o.space FROM session_group g JOIN session_org o USING(session_id)
+            WHERE session_id = ?", [&unindexed]).unwrap()[0], json!({"name": "Moved", "space": "Elsewhere"}));
+        assert_eq!(all(&f.db, "SELECT pinned, tags FROM session_org WHERE session_id = ?", [&ids[0]]).unwrap()[0], json!({"pinned": 1, "tags": tags}));
+
+        let invalid: Vec<ProjectPlacement> = serde_json::from_value(json!([
+            {"id": ids[0], "space": "Changed"}, {"id": "", "space": "Changed", "group": null}
+        ])).unwrap();
+        let placed = snapshot_projects(&f.db).unwrap();
+        assert!(update_project_layout(&f.db, false, |tx| place_project_sessions(tx, &invalid, &[])).is_err());
+        assert_eq!(snapshot_projects(&f.db).unwrap(), placed);
+
+        let expected = before.clone();
+        let wait = enqueue_project_job(&index, move |db| restore_projects(db, &before), |_| {});
+        serve_jobs(&f.db, &inbox, &mut held, &mut last_link, |_| panic!("Unexpected publication"));
+        wait(None).unwrap();
+        assert_eq!(snapshot_projects(&f.db).unwrap(), expected);
+    }
+
+    #[test]
+    fn large_project_layout_conversion_rolls_back_and_restores_both_directions() {
+        let f = Fixture::new();
+        let ids = seed_project_chats(&f, 2000);
+        f.db.execute("INSERT INTO session_group SELECT id, 'Source' FROM sessions", []).unwrap();
+        save_group_parent(&f.db, "Child", Some("Source")).unwrap();
+        save_group_parent(&f.db, "Grandchild", Some("Child")).unwrap();
+        save_project_meta(&f.db, "group", "Source", "Before", Some("C:/old"), Some(2)).unwrap();
+        save_project_meta(&f.db, "workspace", "Outer", "", None, Some(1)).unwrap();
+        let icon = json!({"type": "icon", "value": "folder", "color": "blue"});
+        save_sidebar_icon(&f.db, &f.dir.0, "group", "Source", Some(icon.clone()), None).unwrap();
+        let before = snapshot_projects(&f.db).unwrap();
+        let conversion: ProjectConversion = serde_json::from_value(json!({
+            "kind": "group", "name": "Source", "rename": "Destination", "description": "After",
+            "folder": "C:/project", "position": 7, "groups": [{"name": "New", "position": 3}],
+            "placements": ids.iter().take(1000).map(|id| json!({"id": id, "space": "", "group": "New"})).collect::<Vec<_>>()
+        })).unwrap();
+
+        f.db.execute_batch(&format!("CREATE TEMP TRIGGER fail_placement BEFORE INSERT ON session_group
+            WHEN NEW.session_id = '{}' BEGIN SELECT RAISE(ABORT, 'placement blocked'); END", ids[500])).unwrap();
+        let result = update_project_layout(&f.db, false, |tx| convert_project_layout(tx, &conversion));
+        assert!(result.unwrap_err().to_string().contains("placement blocked"));
+        assert_eq!(snapshot_projects(&f.db).unwrap(), before);
+        f.db.execute_batch("DROP TRIGGER fail_placement").unwrap();
+
+        let list = update_project_layout(&f.db, false, |tx| convert_project_layout(tx, &conversion)).unwrap();
+        let converted = snapshot_projects(&f.db).unwrap();
+        assert_eq!(list["groupParents"], json!({"Grandchild": "Child"}));
+        assert_eq!(list["workspaces"], json!({"Child": "Destination", "Grandchild": "Destination", "New": "Destination"}));
+        assert_eq!(list["sidebarIcons"]["workspace"]["Destination"], icon);
+        assert_eq!(list["projectMeta"]["workspace"]["Destination"], json!({"description":"After", "folder":"C:/project", "position":7}));
+        assert_eq!(list["projectMeta"]["group"]["New"]["position"], 3);
+        let sessions = list["sessions"].as_array().unwrap();
+        assert_eq!(sessions.len(), 2000);
+        for session in sessions {
+            if ids[..1000].iter().any(|id| session["id"] == *id) {
+                assert_eq!(session["userGroup"], "New");
+                assert_eq!(session["space"], Value::Null);
+            } else {
+                assert_eq!(session["userGroup"], Value::Null);
+                assert_eq!(session["space"], "Destination");
+            }
+        }
+
+        let reverse = serde_json::from_value(json!({
+            "kind": "workspace", "name": "Destination", "workspace": "Outer",
+            "description": "After", "folder": "C:/project", "position": 4
+        })).unwrap();
+        let list = update_project_layout(&f.db, false, |tx| convert_project_layout(tx, &reverse)).unwrap();
+        assert_eq!(list["groupParents"], json!({"Child": "Destination", "Grandchild": "Child", "New": "Destination"}));
+        assert_eq!(list["workspaces"], json!({"Child": "Outer", "Destination": "Outer", "Grandchild": "Outer", "New": "Outer"}));
+        assert_eq!(list["sidebarIcons"]["group"]["Destination"], icon);
+        assert_eq!(list["projectMeta"]["group"]["Destination"]["position"], 4);
+        let sessions = list["sessions"].as_array().unwrap();
+        assert_eq!(sessions.len(), 2000);
+        assert!(sessions.iter().all(|session| session["space"].is_null()));
+        assert_eq!(sessions.iter().filter(|session| session["userGroup"] == "Destination").count(), 1000);
+        assert_eq!(sessions.iter().filter(|session| session["userGroup"] == "New").count(), 1000);
+        restore_projects(&f.db, &converted).unwrap();
+        assert_eq!(snapshot_projects(&f.db).unwrap(), converted);
+        restore_projects(&f.db, &before).unwrap();
+        assert_eq!(snapshot_projects(&f.db).unwrap(), before);
+    }
+
     #[test]
     fn empty_group_and_workspace_are_projects() {
         let f = Fixture::new();
@@ -4163,6 +4486,34 @@ mod tests {
         assert!(stuck(Duration::from_millis(10)).is_err());
         serve_jobs(&f.db, &inbox, &mut held, &mut last_link, |_| {});
         assert!(f.index()["projectMeta"]["group"]["Late"].is_null());
+    }
+
+    #[test]
+    fn project_job_waits_past_start_deadline_once_claimed() {
+        let f = Fixture::new();
+        let index = Index::default();
+        let (jobs, inbox) = mpsc::channel();
+        *index.jobs.lock().unwrap() = Some(jobs);
+        let (started, running) = mpsc::channel();
+        let (release, blocked) = mpsc::channel();
+        let wait = queue_job(&index, move |db| {
+            started.send(()).unwrap();
+            blocked.recv().unwrap();
+            save_project_meta(db, "group", "Claimed", "", None, Some(1))
+        });
+        let worker = thread::spawn(move || {
+            serve_jobs(&f.db, &inbox, &mut VecDeque::new(), &mut None, |_| {});
+            f
+        });
+        running.recv().unwrap();
+        let (reply, result) = mpsc::channel();
+        let caller = thread::spawn(move || reply.send(wait(Duration::ZERO)).unwrap());
+        let premature = result.recv_timeout(Duration::from_millis(20));
+        release.send(()).unwrap();
+        assert_eq!(premature, Err(RecvTimeoutError::Timeout));
+        assert_eq!(result.recv().unwrap(), Ok(()));
+        caller.join().unwrap();
+        assert_eq!(worker.join().unwrap().index()["projectMeta"]["group"]["Claimed"]["position"], 1);
     }
 
     #[test]

@@ -11811,17 +11811,20 @@ function projectSessionsFor(item) {
   return members.length ? members : [item.session];
 }
 
-async function placeProjectSession(session, parent, step, force = false) {
+function collectProjectPlacements(placements, sessions, parent, force = false) {
   const group = parent?.kind === 'group' ? parent.name : null;
   const space = parent?.kind === 'workspace' ? parent.name : '';
-  const invoke = window.__TAURI__.core.invoke;
-  if (force || (session.space ?? '') !== space) {
-    await step(invoke('sessions_organize', { id: session.id, organization: {
-      pinned: Boolean(session.pinned), tags: session.tags ?? [], space,
-    } }));
+  for (const session of sessions) {
+    const placement = { id: session.id };
+    if (force || (session.space ?? '') !== space) placement.space = space;
+    if (force || (group ? session.userGroup !== group : !session.noGroup)) placement.group = group;
+    if (placement.space !== undefined || placement.group !== undefined) placements.push(placement);
   }
-  if (force || (group ? session.userGroup !== group : !session.noGroup)) {
-    await step(invoke('sessions_set_group', { id: session.id, name: group }));
+}
+
+async function saveProjectPlacements(step, placements, positions = []) {
+  if (placements.length || positions.length) {
+    await step(window.__TAURI__.core.invoke('sessions_place', { placements, positions }));
   }
 }
 
@@ -11838,10 +11841,10 @@ function preservedProjectFolder(item, parent) {
   return item.folder ?? (projectPathKey(item.path) === projectPathKey(parent?.path ?? projectMainFolder()) ? null : item.path);
 }
 
-async function saveProjectPosition(item, folder, position, step) {
+function projectPosition(item, folder, position) {
   if (item.position === position && (item.folder ?? null) === folder) return;
   const name = item.kind === 'chat' ? item.session.id : item.name;
-  await step(deck.setProjectMeta(item.kind, name, item.description, folder, position));
+  return { name, description: item.description, folder, position };
 }
 
 function revealProjectList(item, parent, position) {
@@ -11890,10 +11893,12 @@ async function relocateProjects(items, parent, anchor = null, direction = 'after
   revealProjectList(first, parent, index);
   if (first.kind === 'chat' && index + items.length > 6) projectShowAll.add(parent?.id ?? 'root');
   await changeProject(message, async (step) => {
+    const placements = [];
+    const positions = [];
     for (const item of items) {
       if (item.parent === parent) continue;
       if (item.kind === 'chat') {
-        for (const session of projectSessionsFor(item)) await placeProjectSession(session, parent, step);
+        collectProjectPlacements(placements, projectSessionsFor(item), parent);
       } else if (item.kind === 'group') {
         await placeProjectGroup(item, parent, step);
       } else {
@@ -11902,8 +11907,12 @@ async function relocateProjects(items, parent, anchor = null, direction = 'after
     }
     for (const [position, item] of order.entries()) {
       const folder = item.kind === 'group' && item.parent !== parent ? preservedProjectFolder(item, parent) : item.folder ?? null;
-      await saveProjectPosition(item, folder, position + 1, step);
+      const update = projectPosition(item, folder, position + 1);
+      if (!update) continue;
+      if (item.kind === 'chat') positions.push(update);
+      else await step(deck.setProjectMeta(item.kind, update.name, update.description, update.folder, update.position));
     }
+    await saveProjectPlacements(step, placements, positions);
   }, { select: first.id });
   return true;
 }
@@ -11984,14 +11993,18 @@ async function removeProjectChats(items) {
     revealProjectList(item, parent, projectSiblings('chat', parent).length + grouped.length - 1);
   }
   await changeProject(t('projects.moved-out'), async (step) => {
-    const positions = new Map();
+    const nextPositions = new Map();
+    const placements = [];
+    const positions = [];
     for (const item of grouped) {
       const parent = projectWorkspace(item.parent);
-      const next = positions.get(parent) ?? projectSiblings('chat', parent).reduce((max, chat) => Math.max(max, chat.position ?? 0), 0) + 1;
-      for (const session of projectSessionsFor(item)) await placeProjectSession(session, parent, step);
-      await saveProjectPosition(item, null, next, step);
-      positions.set(parent, next + 1);
+      const next = nextPositions.get(parent) ?? projectSiblings('chat', parent).reduce((max, chat) => Math.max(max, chat.position ?? 0), 0) + 1;
+      collectProjectPlacements(placements, projectSessionsFor(item), parent);
+      const update = projectPosition(item, null, next);
+      if (update) positions.push(update);
+      nextPositions.set(parent, next + 1);
     }
+    await saveProjectPlacements(step, placements, positions);
   }, { select: items[0].id });
   focusProject(items[0].id);
 }
@@ -12098,10 +12111,10 @@ function newProjectDialog(kind, parent, opener, items = []) {
           if (pickedIcon) await step(window.__TAURI__.core.invoke('sidebar_icon_set', {
             kind, name, icon: pickedIcon, upload: null,
           }));
-          for (const [index, item] of items.entries()) {
-            for (const session of projectSessionsFor(item)) await placeProjectSession(session, owner, step);
-            await saveProjectPosition(item, null, index + 1, step);
-          }
+          const placements = [];
+          for (const item of items) collectProjectPlacements(placements, projectSessionsFor(item), owner);
+          const positions = items.map((item, index) => projectPosition(item, null, index + 1)).filter(Boolean);
+          await saveProjectPlacements(step, placements, positions);
         }, { select: id, clearSelection: true });
       };
     },
@@ -12128,10 +12141,11 @@ function convertProjectDialog(item, opener) {
         const position = projectSiblings('group', target).reduce((max, child) => Math.max(max, child.position ?? 0), 0) + 1;
         revealProject(converted, target);
         await changeProject(t('projects.converted-group', { name: item.name }), async (step) => {
-          // projects_convert accepts a parent group. Placement directly in a workspace is a separate write.
-          await step(deck.convertProject(item.kind, item.name, target?.kind === 'group' ? target.name : null));
-          await step(deck.setProjectMeta('group', item.name, item.description, item.path, position));
-          if (target?.kind === 'workspace') await placeProjectGroup(converted, target, step);
+          await step(window.__TAURI__.core.invoke('projects_convert_layout', { conversion: {
+            kind: item.kind, name: item.name, description: item.description, folder: item.path, position,
+            parent: target?.kind === 'group' ? target.name : null,
+            workspace: target?.kind === 'workspace' ? target.name : null,
+          } }));
         }, { select: id });
       };
     },
@@ -12331,19 +12345,17 @@ function convertWorkspaceDialog(item, opener) {
     const position = projectSiblings('workspace', null).reduce((max, child) => Math.max(max, child.position ?? 0), 0) + 1;
     revealProject(converted, null);
     await changeProject(t('projects.converted-workspace', { name }), async (step) => {
-      await step(deck.convertProject(item.kind, item.name, null));
-      if (name !== item.name) await step(window.__TAURI__.core.invoke('workspaces_rename', { from: item.name, to: name }));
-      await step(deck.setProjectMeta('workspace', name, item.description, item.path, position));
       let groupPosition = subgroups.reduce((max, child) => Math.max(max, child.position ?? 0), 0);
+      const groups = [];
+      const placements = [];
       for (const { group, created, chats: members } of layout) {
-        if (created) {
-          await step(deck.setProjectMeta('group', group.name, '', null, ++groupPosition));
-          await placeProjectGroup(group, converted, step);
-        }
-        for (const chat of members) {
-          for (const session of projectSessionsFor(chat)) await placeProjectSession(session, group, step, true);
-        }
+        if (created) groups.push({ name: group.name, position: ++groupPosition });
+        for (const chat of members) collectProjectPlacements(placements, projectSessionsFor(chat), group, true);
       }
+      await step(window.__TAURI__.core.invoke('projects_convert_layout', { conversion: {
+        kind: item.kind, name: item.name, rename: name !== item.name ? name : null,
+        description: item.description, folder: item.path, position, groups, placements,
+      } }));
     }, { select: id });
   };
   function addGroup() {
@@ -12751,6 +12763,7 @@ function removeProjectDialog(item, opener, merge = false) {
             if (folder !== child.folder) await step(setProjectMeta(child, child.name, child.description, folder));
           }
           const invoke = window.__TAURI__.core.invoke;
+          const placements = [];
           if (workspace) await step(invoke('workspaces_delete', { name: item.name }));
           else {
             const indexed = new Set(direct.map((session) => session.id));
@@ -12759,10 +12772,11 @@ function removeProjectDialog(item, opener, merge = false) {
             const ids = [...indexed, ...unindexed.map((row) => row.session_id)];
             await step(invoke('groups_delete', { group: item.name, ids }));
             if (merge) {
-              for (const row of unindexed) await step(invoke('sessions_set_group', { id: row.session_id, name: target.name }));
+              for (const row of unindexed) placements.push({ id: row.session_id, group: target.name });
             }
           }
-          for (const session of direct) await placeProjectSession(session, target, step, true);
+          collectProjectPlacements(placements, direct, target, true);
+          await saveProjectPlacements(step, placements);
         }, { select });
       };
     },
