@@ -2569,6 +2569,7 @@
   "notify.summary.body": "Близько {tokens} токенів на текст",
   "notify.chats.switch": "Перенесення чатів до {name}…",
   "notify.chats.restart": "Перезапуск чатів…",
+  "notify.projects.move": "Переміщення папки…",
   "notify.chat.done": "Чат «{name}» завершено",
   "notify.chat.waiting": "Чат «{name}» чекає вашої відповіді",
   "notify.chat.open": "Відкрити чат",

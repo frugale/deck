@@ -12584,9 +12584,15 @@ function newProjectChatDialog(item, opener) {
   });
 }
 
-// Folder moves: Where, then Review, then the plugin moves the folder. Deck stops and reopens its own chats around it.
+// Folder moves: Where, then Review, then Deck moves the folder and reopens its chats.
 const moveDialog = $('folder-move');
 let move = null;
+
+window.__TAURI__.event.listen('projects:move-progress', ({ payload: [progress] }) => {
+  const key = 'folder-move-progress';
+  if (progress) notifications.show({ key, kind: 'progress', title: t('notify.projects.move'), progress });
+  else notifications.closeKey(key);
+});
 
 function moveChats(from = move.from) {
   return [...chats.values()].filter((chat) => (chat.state === 'starting' || chat.state === 'running')
@@ -13081,7 +13087,9 @@ function drawMove(enter = false) {
   const foot = node('footer', 'foot');
   foot.append(...moveFooter());
   const scroll = enter ? 0 : moveDialog.querySelector('.body')?.scrollTop ?? 0;
-  moveDialog.replaceChildren(head, body, foot);
+  // The notice stack stays mounted when a modal redraws.
+  for (const child of [...moveDialog.children]) if (child !== notifyStack) child.remove();
+  moveDialog.prepend(head, body, foot);
   body.scrollTop = scroll;
   if (enter) {
     void view.offsetWidth;

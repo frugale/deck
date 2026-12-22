@@ -2439,6 +2439,7 @@
   "notify.summary.body": "Unos {tokens} tokens por texto",
   "notify.chats.switch": "Moviendo chats a {name}…",
   "notify.chats.restart": "Reiniciando chats…",
+  "notify.projects.move": "Moviendo carpeta…",
   "notify.chat.done": "El chat «{name}» terminó",
   "notify.chat.waiting": "El chat «{name}» espera tu respuesta",
   "notify.chat.open": "Abrir chat",

@@ -2437,6 +2437,7 @@
   "notify.summary.body": "Ongeveer {tokens} tokens per tekst",
   "notify.chats.switch": "Chats verplaatsen naar {name}…",
   "notify.chats.restart": "Chats opnieuw starten…",
+  "notify.projects.move": "Map verplaatsen…",
   "notify.chat.done": "Chat “{name}” is klaar",
   "notify.chat.waiting": "Chat “{name}” wacht op je antwoord",
   "notify.chat.open": "Chat openen",

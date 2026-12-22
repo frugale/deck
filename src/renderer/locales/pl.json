@@ -2569,6 +2569,7 @@
   "notify.summary.body": "Około {tokens} tokenów na tekst",
   "notify.chats.switch": "Przenoszenie czatów do {name}…",
   "notify.chats.restart": "Ponowne uruchamianie czatów…",
+  "notify.projects.move": "Przenoszenie folderu…",
   "notify.chat.done": "Czat „{name}” zakończony",
   "notify.chat.waiting": "Czat „{name}” czeka na odpowiedź",
   "notify.chat.open": "Otwórz czat",
