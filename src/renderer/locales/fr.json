@@ -2864,8 +2864,6 @@
   "move.conflict.example.report": "rapport",
   "move.conflict.example.budget": "budget",
   "move.conflict.replaces": "Fichiers à remplacer : {count}",
-  "move.backup.label": "Sauvegarder le dossier de destination avant toute modification",
-  "move.backup.replace": "Toujours activé avec Remplacer",
   "move.backup.saved": "Le dossier de destination est sauvegardé avant toute modification.",
   "move.backup.disabled": "La sauvegarde du dossier de destination est désactivée.",
   "move.backup.on": "sauvegarde activée",

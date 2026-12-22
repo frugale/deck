@@ -2862,8 +2862,6 @@
   "move.conflict.example.report": "rapor",
   "move.conflict.example.budget": "bütçe",
   "move.conflict.replaces": "Değiştirilecek dosya sayısı: {count}",
-  "move.backup.label": "Değişiklikten önce hedef klasörü yedekle",
-  "move.backup.replace": "Değiştir seçeneğinde her zaman açık",
   "move.backup.saved": "Herhangi bir değişiklik yapılmadan önce hedef klasör yedeklenir.",
   "move.backup.disabled": "Hedef klasörün yedeklenmesi kapalı.",
   "move.backup.on": "yedekleme açık",

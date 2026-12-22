@@ -2864,8 +2864,6 @@
   "move.conflict.example.report": "relatório",
   "move.conflict.example.budget": "orçamento",
   "move.conflict.replaces": "Arquivos a substituir: {count}",
-  "move.backup.label": "Fazer backup da pasta de destino antes de alterar qualquer coisa",
-  "move.backup.replace": "Sempre ativo com Substituir",
   "move.backup.saved": "É feito um backup da pasta de destino antes de qualquer alteração.",
   "move.backup.disabled": "O backup da pasta de destino está desativado.",
   "move.backup.on": "backup ativo",

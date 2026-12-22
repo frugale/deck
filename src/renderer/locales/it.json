@@ -2864,8 +2864,6 @@
   "move.conflict.example.report": "relazione",
   "move.conflict.example.budget": "budget",
   "move.conflict.replaces": "File da sostituire: {count}",
-  "move.backup.label": "Esegui il backup della cartella di destinazione prima di modificare i file",
-  "move.backup.replace": "Sempre attivo con Sostituisci",
   "move.backup.saved": "Viene eseguito il backup della cartella di destinazione prima di ogni modifica.",
   "move.backup.disabled": "Il backup della cartella di destinazione è disattivato.",
   "move.backup.on": "backup attivo",

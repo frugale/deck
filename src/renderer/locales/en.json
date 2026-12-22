@@ -2862,8 +2862,6 @@
   "move.conflict.example.report": "report",
   "move.conflict.example.budget": "budget",
   "move.conflict.replaces": "Files to replace: {count}",
-  "move.backup.label": "Back up the destination folder before changing anything",
-  "move.backup.replace": "Always on with Replace",
   "move.backup.saved": "The destination folder is backed up before anything changes.",
   "move.backup.disabled": "Destination folder backup is off.",
   "move.backup.on": "backup on",

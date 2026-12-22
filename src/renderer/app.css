@@ -2425,10 +2425,9 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 .mv .option input[type="checkbox"] { width: var(--size-check); height: var(--size-check); accent-color: var(--color-accent); cursor: inherit; }
 .mv .option input[type="checkbox"]:disabled { opacity: var(--opacity-disabled); }
 .mv .option__text { display: grid; gap: var(--space-3xs); }
-.mv .option--backup { margin-inline: calc(var(--space-xs) * -1); padding-block: var(--space-xs); }
-.mv .option--backup .option__text > span:first-child { font-size: var(--text-sm); }
+.mv .option--backup { display: flex; gap: var(--space-xs); align-items: start; margin: 0; padding-block: var(--space-xs); color: var(--color-ink-2); font-size: var(--text-sm); }
+.mv .option--backup[hidden] { display: none; }
 .mv .option--backup .hint { margin: 0; }
-.mv .option--backup [data-forced] { color: var(--color-ink-2); }
 
 .mv .tree-panel {
   padding: var(--space-2xs) var(--space-xs) var(--space-xs); border-radius: var(--radius-card);

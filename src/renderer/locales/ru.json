@@ -3002,8 +3002,6 @@
   "move.conflict.example.report": "отчёт",
   "move.conflict.example.budget": "бюджет",
   "move.conflict.replaces": "Файлов к замене: {count}",
-  "move.backup.label": "Сохранить резервную копию папки назначения перед изменениями",
-  "move.backup.replace": "Всегда включено при замене",
   "move.backup.saved": "Резервная копия папки назначения создаётся до внесения изменений.",
   "move.backup.disabled": "Резервное копирование папки назначения отключено.",
   "move.backup.on": "резервное копирование включено",

@@ -13104,20 +13104,15 @@ function moveConflicts() {
   return section;
 }
 
+// The backend always backs up a destination that has files, so this is a note, not a choice.
 function moveBackup() {
-  const label = node('label', 'option option--backup');
-  const input = Object.assign(node('input'), { type: 'checkbox', checked: moveHasBackup(), disabled: true });
+  const note = node('p', 'option--backup');
+  note.hidden = !moveHasBackup();
   const text = node('span', 'option__text');
-  const path = moveHasBackup() && move.model?.backup;
-  text.append(node('span', '', t('move.backup.label')));
-  if (path) text.append(node('code', 'hint', joinFolder(cleanPath(path), 'destination')));
-  if (move.conflict === 'replace') {
-    const forced = node('span', 'hint', t('move.backup.replace'));
-    forced.dataset.forced = '';
-    text.append(forced);
-  }
-  label.append(input, text);
-  return label;
+  text.append(node('span', '', t('move.backup.saved')));
+  if (move.model?.backup) text.append(node('code', 'hint', joinFolder(cleanPath(move.model.backup), 'destination')));
+  note.append(icon('archive'), text);
+  return note;
 }
 
 function moveWhere() {

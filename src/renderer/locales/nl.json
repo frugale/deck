@@ -2862,8 +2862,6 @@
   "move.conflict.example.report": "rapport",
   "move.conflict.example.budget": "begroting",
   "move.conflict.replaces": "Te vervangen bestanden: {count}",
-  "move.backup.label": "Een back-up van de doelmap maken vóór wijzigingen",
-  "move.backup.replace": "Altijd ingeschakeld bij Vervangen",
   "move.backup.saved": "Er wordt een back-up van de doelmap gemaakt voordat er iets verandert.",
   "move.backup.disabled": "De back-up van de doelmap staat uit.",
   "move.backup.on": "back-up aan",

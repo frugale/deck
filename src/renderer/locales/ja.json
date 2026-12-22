@@ -2792,8 +2792,6 @@
   "move.conflict.example.report": "報告書",
   "move.conflict.example.budget": "予算",
   "move.conflict.replaces": "置き換わるファイル：{count} 件",
-  "move.backup.label": "変更前に移動先のフォルダーをバックアップ",
-  "move.backup.replace": "「置き換え」では常に有効",
   "move.backup.saved": "変更前に移動先のフォルダーをバックアップします。",
   "move.backup.disabled": "移動先フォルダーのバックアップは無効です。",
   "move.backup.on": "バックアップあり",

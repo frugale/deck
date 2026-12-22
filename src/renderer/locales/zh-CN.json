@@ -2792,8 +2792,6 @@
   "move.conflict.example.report": "报告",
   "move.conflict.example.budget": "预算",
   "move.conflict.replaces": "将替换 {count} 个文件",
-  "move.backup.label": "更改前备份目标文件夹",
-  "move.backup.replace": "替换时始终开启",
   "move.backup.saved": "更改前会备份目标文件夹。",
   "move.backup.disabled": "目标文件夹备份已关闭。",
   "move.backup.on": "备份已开启",

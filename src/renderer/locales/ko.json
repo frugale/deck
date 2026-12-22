@@ -2792,8 +2792,6 @@
   "move.conflict.example.report": "보고서",
   "move.conflict.example.budget": "예산",
   "move.conflict.replaces": "교체할 파일: {count}개",
-  "move.backup.label": "변경하기 전에 대상 폴더 백업",
-  "move.backup.replace": "교체 시 항상 켜짐",
   "move.backup.saved": "변경하기 전에 대상 폴더를 백업합니다.",
   "move.backup.disabled": "대상 폴더 백업이 꺼져 있습니다.",
   "move.backup.on": "백업 켜짐",

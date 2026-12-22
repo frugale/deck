@@ -2864,8 +2864,6 @@
   "move.conflict.example.report": "informe",
   "move.conflict.example.budget": "presupuesto",
   "move.conflict.replaces": "Archivos que se reemplazarán: {count}",
-  "move.backup.label": "Respaldar la carpeta destino antes de cambiar nada",
-  "move.backup.replace": "Siempre activo con Reemplazar",
   "move.backup.saved": "Se respalda la carpeta destino antes de cambiar nada.",
   "move.backup.disabled": "Respaldo de la carpeta destino desactivado.",
   "move.backup.on": "respaldo activo",

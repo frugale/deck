@@ -2862,8 +2862,6 @@
   "move.conflict.example.report": "Bericht",
   "move.conflict.example.budget": "Budget",
   "move.conflict.replaces": "Zu ersetzende Dateien: {count}",
-  "move.backup.label": "Zielordner vor der Änderung sichern",
-  "move.backup.replace": "Beim Ersetzen immer aktiv",
   "move.backup.saved": "Der Zielordner wird vor jeder Änderung gesichert.",
   "move.backup.disabled": "Die Sicherung des Zielordners ist deaktiviert.",
   "move.backup.on": "Sicherung aktiv",
