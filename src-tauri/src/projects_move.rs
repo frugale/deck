@@ -1,8 +1,8 @@
-// Folder moves are the Frugale plugin's job (hooks/projects.py); Deck only runs it and hands back its JSON.
+use crate::folder_move::{self, Locations, MoveRequest};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 
 fn invalid() -> String {
     crate::i18n::t("error.invalid-request", &[])
@@ -70,17 +70,38 @@ pub(crate) fn run_script(script: &Path, home: &Path, args: &[String]) -> Result<
 
 #[tauri::command]
 pub async fn projects_move(app: AppHandle, from: String, to: String, dry_run: bool, close_apps: Vec<u32>, reopen: bool) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    const PROGRESS_EVENT: &str = "projects:move-progress";
+    let events = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
         let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).ok_or_else(|| crate::i18n::t("error.no-user-folder", &[]))?;
         let (Some(from), Some(to)) = (absolute(&from, &home), absolute(&to, &home)) else { return Err(invalid()) };
-        let script = crate::accounts::frugal_plugin_root(&app).map_err(|error| error.to_string())?.join("hooks/projects.py");
-        if !script.is_file() {
-            return Err(crate::i18n::t("error.update-frugal-for-move", &[]));
-        }
-        run_script(&script, &home, &move_args(&from, &to, dry_run, &close_apps, reopen))
+        let locations = Locations {
+            home,
+            appdata: std::env::var_os("APPDATA").map(PathBuf::from),
+            local_appdata: std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+        };
+        let request = MoveRequest {
+            locations: &locations,
+            path: &from,
+            to: Some(&to),
+            cwd: &locations.home,
+            from_deck: true,
+            close_apps: &close_apps,
+            reopen,
+        };
+        let result = folder_move::run(request, dry_run, |progress| {
+            if !dry_run {
+                let _ = events.emit(PROGRESS_EVENT, [progress]);
+            }
+        });
+        // An unexpected failure stays an Err, as a Python traceback did, so the renderer reports an unknown outcome.
+        result.map_err(|error| error.to_string().lines().collect::<Vec<_>>().join(" "))
     })
-    .await
-    .map_err(|error| error.to_string())?
+    .await;
+    if !dry_run {
+        let _ = app.emit(PROGRESS_EVENT, [Value::Null]);
+    }
+    result.map_err(|error| error.to_string())?
 }
 
 #[cfg(test)]
