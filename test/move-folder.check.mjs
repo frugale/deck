@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { closePlan, deckAccount, expandHome, groupMessages, ownerMoves, rebase, reviewModel, runOutcome, under } from '../src/renderer/move-folder.mjs';
+import { cleanPath } from '../src/renderer/projects.mjs';
+import { closePlan, deckAccount, expandHome, groupMessages, moveGroupOptions, moveGroupTree, ownerMoves, rebase, reviewModel, runOutcome, under } from '../src/renderer/move-folder.mjs';
 
 const dry = {
   from: 'C:\\work\\move me', to: 'D:\\moved', backup: 'C:\\backup', transcripts: 3,
@@ -26,7 +27,7 @@ assert.deepEqual(model.chats, [
   { session: 'running', busy: true, account: '.claude-claude-5x' },
 ]);
 assert.deepEqual(model.blockers, [{ app: 'Editor', pid: 71, exe: 'C:\\Editor.exe', restartable: true }]);
-assert.deepEqual(reviewModel({}), { from: '', to: '', backup: '', rewrites: [], chats: [], blockers: [], notes: [] });
+assert.deepEqual(reviewModel({}), { from: '', to: '', backup: '', destination: null, groupFolders: {}, rewrites: [], chats: [], blockers: [], notes: [] });
 
 assert.deepEqual(closePlan(model.blockers, new Set(['Editor'])), { pids: [71], unapproved: [] });
 assert.deepEqual(closePlan(model.blockers, new Set()), { pids: [], unapproved: ['Editor'] });
@@ -89,12 +90,15 @@ assert.deepEqual(groupMessages([]), []);
 // Undo, run for real from app.js with the app around it stubbed out.
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const app = read('../src/renderer/app.js');
-const flow = app.slice(app.indexOf('const movePause ='), app.indexOf("moveDialog.addEventListener('cancel'"));
-function undoHarness({ blockers = [], result = { ok: true, items: [] } } = {}) {
-  const calls = { moves: [], saved: [], recorded: [], steps: [], offers: [] };
+const view = (start, end) => app.slice(app.indexOf(start), app.indexOf(end));
+const optionsSource = view('const moveConflictModes', 'async function checkFolderMove');
+const checkSource = view('async function checkFolderMove', 'function moveTarget');
+const flow = optionsSource + view('const movePause =', "moveDialog.addEventListener('cancel'");
+function undoHarness({ blockers = [], result = { ok: true, items: [] }, preview = (from, to) => ({ from, to, blockers }) } = {}) {
+  const calls = { moves: [], options: [], saved: [], recorded: [], steps: [], offers: [] };
   const item = (id, kind, name) => [id, { id, kind, name, description: '' }];
   const context = vm.createContext({
-    closePlan, expandHome, ownerMoves, reviewModel, runOutcome, setTimeout,
+    cleanPath, closePlan, expandHome, moveGroupOptions, ownerMoves, reviewModel, runOutcome, setTimeout,
     move: null, projectBusy: false, projectSignature: '',
     moveDialog: { open: false, showModal() { this.open = true; } },
     projectModel: { items: new Map([item('workspace:app', 'workspace', 'App'), item('group:deploys', 'group', 'Deploys')]) },
@@ -108,8 +112,9 @@ function undoHarness({ blockers = [], result = { ok: true, items: [] } } = {}) {
       recordFolderMove: async (from, to) => calls.recorded.push([from, to]),
       moveFolder: async (from, to, options = {}) => {
         calls.moves.push([from, to, Boolean(options.dryRun), [...options.closeApps ?? []]]);
+        calls.options.push(JSON.parse(JSON.stringify(options)));
         calls.steps.push(vm.runInContext('move.steps[move.at]', context));
-        return options.dryRun ? { from, to, blockers } : result;
+        return options.dryRun ? preview(from, to, options) : result;
       },
     },
   });
@@ -176,10 +181,95 @@ assert.match(app, /deck\.exportChats\(state\.from, date\)/);
 assert.match(app, /await deck\.importChats\(\)/);
 assert.match(app, /if \(move\.phase === 'result'\) return \[moveButton\('undo', t\('common\.undo'\), \(\) => startFolderUndo\(move\.undoable\)/);
 assert.match(app, /if \(move\?\.phase === 'result' && move\.undoable\) offerFolderUndo\(move\.undoable\);/);
-const view = (start, end) => app.slice(app.indexOf(start), app.indexOf(end));
 for (const source of [view('function moveReview()', 'function moveWhere()'), view('function moveResult()', 'function moveButton(')]) {
   assert.match(source, /moveFileButton\('import', t\('move\.import'\), importMoveChats/);
 }
 assert.match(view('function moveReview()', 'function moveWhere()'), /moveFileButton\('export', t\('move\.export'\), exportMoveChats/);
+
+const from = 'C:/Work/App';
+const to = 'D:/App';
+const workspace = {
+  id: 'workspace:app', name: 'App', kind: 'workspace', path: from, children: [
+    { name: 'Team', kind: 'group', path: from, children: [
+      { name: 'Web', kind: 'group', path: from, children: [{ kind: 'chat' }] },
+    ] },
+    { name: 'External', kind: 'group', folder: 'E:/External', path: 'E:/External', children: [
+      { name: 'Inherited external', kind: 'group', path: 'E:/External' },
+    ] },
+    { kind: 'chat' },
+  ],
+};
+const selected = new Set(['Team', 'Web', 'External', 'Inherited external']);
+const groups = { workspace: 'App', groups: ['Team', 'Web'], moveFiles: true };
+assert.deepEqual(moveGroupOptions(workspace, selected, true), groups);
+assert.deepEqual(moveGroupOptions(workspace, selected, false), { ...groups, moveFiles: false });
+assert.equal(moveGroupOptions(workspace, new Set(['External']), false), null);
+assert.equal(moveGroupOptions(workspace.children[1], selected, false), null);
+const tree = moveGroupTree(workspace, from, to, '', selected, { Web: 'D:/App/Team/Web (2)' });
+assert.deepEqual(tree.eligible, ['Team', 'Web']);
+assert.equal(tree.root.count, 2);
+assert.equal(tree.root.loose, 1);
+assert.equal(tree.root.groups[0].candidate, 'D:/App/Team');
+assert.equal(tree.root.groups[0].groups[0].candidate, 'D:/App/Team/Web');
+assert.equal(tree.root.groups[0].groups[0].path, 'D:/App/Team/Web (2)');
+assert.equal(tree.root.groups[1].groups[0].path, 'E:/External');
+assert.deepEqual(closePlan([{ pid: null, app: 'Locked folder' }], new Set(['Locked folder'])),
+  { pids: [], unapproved: ['Locked folder'] });
+
+const destination = {
+  path: to, files: 37, folders: 4,
+  merge: { to, files_clashing: 2, backup: true },
+  replace: { to, files_clashing: 2, files_replaced: 37, backup: true },
+  separate: { to: to + '/App (2)', files_clashing: 0, backup: false },
+};
+const checkCalls = [];
+const state = { item: workspace, from, to, step: 1, check: 0, conflict: null, groups: selected, moveGroupFiles: true };
+const checks = vm.createContext({
+  move: state, moveInputError: () => '', paintMoveCheck: () => {}, t: (key) => key, reviewModel, moveGroupOptions,
+  deck: { moveFolder: async (from, to, options) => {
+    checkCalls.push(JSON.parse(JSON.stringify(options)));
+    if (!options.conflict) return { error: 'target already exists', from, to, destination };
+    return { from, to: destination[options.conflict].to, destination };
+  } },
+});
+vm.runInContext(optionsSource + checkSource, checks);
+await checks.checkFolderMove();
+assert.equal(state.conflict, 'merge');
+assert.deepEqual(checkCalls, [{ conflict: null, dryRun: true }, { conflict: 'merge', dryRun: true }]);
+
+for (const conflict of ['merge', 'replace', 'separate']) {
+  const target = destination[conflict].to;
+  state.conflict = conflict;
+  state.step = 3;
+  await checks.checkFolderMove();
+  assert.deepEqual(checkCalls.at(-1), { conflict, groupFolders: groups, dryRun: true });
+  assert.equal(state.model.to, target);
+  assert.equal(state.model.destination[conflict].backup, conflict !== 'separate');
+
+  const dry = { from, to: target, destination, group_folders: { Team: target + '/Team' } };
+  const { context, calls } = undoHarness({
+    preview: (source, target, options) => options.conflict ? dry : { from: source, to: target },
+    result: { ok: true, ...dry },
+  });
+  context.move = { ...state, phase: 'review', model: reviewModel(dry), approved: new Set(), reopen: true };
+  await context.runFolderMove();
+  assert.equal(context.move.phase, 'result');
+  assert.deepEqual(calls.moves.slice(0, 2), [[from, to, true, []], [from, to, false, []]]);
+  assert.deepEqual(calls.options, [
+    { conflict, groupFolders: groups, dryRun: true },
+    { conflict, groupFolders: groups, closeApps: [], reopen: false },
+  ]);
+  assert.deepEqual(calls.recorded, [[from, target]]);
+  assert.equal(context.move.undoable.to, target);
+  context.startFolderUndo(context.move.undoable);
+  await settle();
+  assert.deepEqual(calls.moves[2], [target, from, true, []]);
+  assert.deepEqual(calls.options[2], { conflict: null, groupFolders: null, dryRun: true });
+}
+
+assert.match(bridge, /invoke\('projects:move', \{ from, to, dryRun, closeApps, reopen, conflict, groupFolders \}\)/);
+assert.match(view('function moveGroups()', 'function moveSection('), /for \(const value of \['empty', 'files'\]\)/);
+assert.match(view('function moveFooter()', 'function moveTitle()'), /if \(move\.step === 3\) checkFolderMove\(\);/);
+assert.match(view('function drawMove(', 'const movePause'), /move\.step === 2 \? moveGroups\(\) : moveReview\(\)/);
 
 console.log('move folder check ok');

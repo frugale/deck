@@ -1,5 +1,5 @@
 // The pure part of the folder move dialog: paths, and the plugin's JSON mapped to what the dialog shows.
-import { cleanPath } from './projects.mjs';
+import { cleanPath, joinFolder } from './projects.mjs';
 
 const key = (path) => cleanPath(path ?? '').replace(/\/$/, '').toLowerCase();
 
@@ -36,6 +36,35 @@ export function ownerMoves(items, from, to, home) {
   return moves;
 }
 
+// Only groups inheriting the moved workspace folder can be assigned a new folder by the backend.
+export function moveGroupTree(item, from, target, home, selected, planned = {}) {
+  const eligible = [];
+  function branch(owner, parentTarget, inherits) {
+    const folder = owner === item ? null : owner.folder;
+    const canPick = owner !== item && inherits && !folder;
+    if (canPick) eligible.push(owner.name);
+    const candidate = joinFolder(parentTarget, owner.name);
+    const own = canPick && selected.has(owner.name);
+    const original = expandHome(owner.path || from, home);
+    const path = folder ? rebase(original, from, target)
+      : own ? cleanPath(Object.hasOwn(planned, owner.name) ? planned[owner.name] : candidate) : parentTarget;
+    const children = owner.children ?? [];
+    const groups = children.filter((child) => child.kind === 'group')
+      .map((child) => branch(child, path, inherits && !folder));
+    const loose = children.length - groups.length;
+    return { name: owner.name, folder, original, path, candidate, canPick, own, groups, loose,
+      count: loose + groups.reduce((count, group) => count + group.count, 0) };
+  }
+  return { root: branch(item, target, item.kind === 'workspace'), eligible };
+}
+
+export function moveGroupOptions(item, selected, moveFiles) {
+  if (!selected.size) return null;
+  const { eligible } = moveGroupTree(item, '', '', '', selected);
+  const groups = eligible.filter((name) => selected.has(name));
+  return groups.length ? { workspace: item.name, groups, moveFiles } : null;
+}
+
 const basename = (path) => cleanPath(path ?? '').split('/').filter(Boolean).pop()?.toLowerCase() ?? '';
 
 // busy_chats[].account is a frugal account id, or the name of a Claude config folder like .claude-claude-5x.
@@ -69,6 +98,7 @@ export function reviewModel(dry) {
   }
   return {
     from: dry.from ?? '', to: dry.to ?? '', backup: dry.backup ?? '',
+    destination: dry.destination ?? null, groupFolders: dry.group_folders ?? {},
     rewrites: [...rewrites.values()],
     chats: [...chats.values()],
     blockers: (dry.blockers ?? []).map((blocker) => ({
@@ -86,7 +116,7 @@ export function closePlan(blockers, approved) {
   const pids = [];
   const unapproved = [];
   for (const blocker of blockers) {
-    if (approved.has(blocker.app)) pids.push(blocker.pid);
+    if (Number.isInteger(blocker.pid) && blocker.pid > 0 && approved.has(blocker.app)) pids.push(blocker.pid);
     else unapproved.push(blocker.app);
   }
   return { pids, unapproved: [...new Set(unapproved)] };

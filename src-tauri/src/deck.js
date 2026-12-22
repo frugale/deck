@@ -269,7 +269,8 @@
     getAllSessions: (ids) => invoke('sessions:all', { ids }),
     getSavedSessions: (ids) => invoke('sessions:saved', { ids }),
     recordFolderMove: (from, to) => invoke('record:folder-move', { from, to }),
-    moveFolder: (from, to, { dryRun = false, closeApps = [], reopen = false } = {}) => invoke('projects:move', { from, to, dryRun, closeApps, reopen }),
+    moveFolder: (from, to, { dryRun = false, closeApps = [], reopen = false, conflict = null, groupFolders = null } = {}) =>
+      invoke('projects:move', { from, to, dryRun, closeApps, reopen, conflict, groupFolders }),
     exportChats: (from, date) => invoke('chats:export', { from, date }),
     importChats: () => invoke('chats:import'),
     importSessions: (ids) => invoke('import:sessions', { ids }),
