@@ -5,9 +5,9 @@ use super::sessions::PathRewrite;
 use anyhow::{ensure, Result};
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::types::Value;
-use rusqlite::{params, Connection, ErrorCode, OpenFlags, TransactionBehavior};
-use std::collections::BTreeSet;
-use std::path::Path;
+use rusqlite::{params, Connection, ErrorCode, OpenFlags, OptionalExtension, TransactionBehavior};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -35,6 +35,7 @@ impl SqlEdit {
         kind: Kind,
         rewrite: &PathRewrite,
         saved: &SavedPaths,
+        groups: &BTreeMap<String, PathBuf>,
         deadline: Option<Instant>,
         running: bool,
     ) -> Result<(Self, usize, Vec<String>)> {
@@ -44,7 +45,28 @@ impl SqlEdit {
             if let Some(deadline) = deadline {
                 db.progress_handler(1000, Some(move || Instant::now() >= deadline))?;
             }
-            let (updates, count, manual) = sql_updates(&db, kind, rewrite, saved)?;
+            let (mut updates, mut count, manual) = sql_updates(&db, kind, rewrite, saved)?;
+            if kind == Kind::Deck {
+                for (group, folder) in groups {
+                    updates.push((
+                        "INSERT INTO project_meta (kind, name, folder) VALUES ('group', ?, ?)
+                         ON CONFLICT(kind, name) DO UPDATE SET folder = excluded.folder
+                         WHERE project_meta.folder IS NULL OR project_meta.folder = ''"
+                            .into(),
+                        vec![
+                            Value::Text(group.clone()),
+                            Value::Text(
+                                folder
+                                    .to_str()
+                                    .ok_or_else(|| anyhow::anyhow!("group folder is not Unicode"))?
+                                    .into(),
+                            ),
+                        ],
+                        1,
+                    ));
+                    count += 1;
+                }
+            }
             if count > 0 && !running {
                 apply(&mut db, &updates, generic)?;
             }
@@ -259,5 +281,64 @@ fn apply_updates(db: &Connection, updates: &Updates) -> Result<()> {
         orphans(db)?.is_subset(&old),
         "database references would be orphaned by the migration"
     );
+    Ok(())
+}
+
+pub(super) fn undo_deck(
+    database: &Path,
+    snapshot: &Path,
+    source: &Path,
+    target: &Path,
+    home: &Path,
+    groups: &BTreeMap<String, PathBuf>,
+) -> Result<()> {
+    let old = Connection::open_with_flags(snapshot, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let mut live = Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    live.busy_timeout(Duration::from_millis(200))?;
+    let tx = live.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let rewrite = PathRewrite::new(source, target, home);
+    if old.table_exists(None, "sessions")? {
+        let key = if old.column_exists(None, "sessions", "id")? {
+            "id"
+        } else {
+            "rowid"
+        };
+        let mut past = old.prepare(&format!(
+            "SELECT {key}, cwd FROM sessions WHERE typeof(cwd) = 'text'"
+        ))?;
+        let mut restore = tx.prepare(&format!(
+            "UPDATE sessions SET cwd = ? WHERE {key} = ? AND cwd = ? COLLATE BINARY"
+        ))?;
+        for row in past.query_map([], |row| {
+            Ok((row.get::<_, Value>(0)?, row.get::<_, String>(1)?))
+        })? {
+            let (id, cwd) = row?;
+            let (moved, count) = translate_value(&cwd, &|text| rewrite.rewrite(text))?;
+            if count > 0 {
+                restore.execute(params![cwd, id, moved])?;
+            }
+        }
+    }
+    for (group, folder) in groups {
+        let previous = old
+            .query_row(
+                "SELECT folder FROM project_meta WHERE kind = 'group' AND name = ?",
+                [group],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?;
+        let folder = folder
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("group folder is not Unicode"))?;
+        if previous.is_none() {
+            tx.execute("DELETE FROM project_meta WHERE kind = 'group' AND name = ? AND folder = ? AND description = '' AND position IS NULL",
+                params![group, folder])?;
+        }
+        tx.execute(
+            "UPDATE project_meta SET folder = ? WHERE kind = 'group' AND name = ? AND folder = ?",
+            params![previous.flatten(), group, folder],
+        )?;
+    }
+    tx.commit()?;
     Ok(())
 }

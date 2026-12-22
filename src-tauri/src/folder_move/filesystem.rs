@@ -1,7 +1,8 @@
 use super::{lexists, missing, one_line, plain, relocated};
 use anyhow::{anyhow, ensure, Result};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fs::{self, File, FileTimes, Metadata, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -16,7 +17,7 @@ use std::os::windows::{
 #[cfg(windows)]
 use windows::Win32::{Foundation::HANDLE, Storage::FileSystem::*};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum Kind {
     File,
     Directory,
@@ -25,11 +26,11 @@ enum Kind {
     Other,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Signature {
     kind: Kind,
     mode: u32,
-    size: u64,
+    pub(super) size: u64,
     pub modified: SystemTime,
     changed: i128,
     pub inode: [u128; 2],
@@ -998,4 +999,399 @@ pub(crate) fn recreated_links(
             kind: if link.junction { "junction" } else { "symlink" },
         })
         .collect()
+}
+
+pub(super) struct Destination {
+    pub separate: PathBuf,
+    root: Signature,
+    entries: Tree,
+}
+
+fn occupied(path: &Path) -> Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(error) if missing(&error) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn numbered(
+    path: &Path,
+    directory: bool,
+    mut taken: impl FnMut(&Path) -> Result<bool>,
+) -> Result<PathBuf> {
+    if !taken(path)? {
+        return Ok(path.to_owned());
+    }
+    let name = if directory {
+        path.file_name()
+    } else {
+        path.file_stem()
+    }
+    .unwrap();
+    for number in 2.. {
+        let mut candidate = OsString::from(name);
+        candidate.push(format!(" ({number})"));
+        if let Some(extension) = path.extension().filter(|_| !directory) {
+            candidate.push(".");
+            candidate.push(extension);
+        }
+        let candidate = path.with_file_name(candidate);
+        if !taken(&candidate)? {
+            return Ok(candidate);
+        }
+    }
+    unreachable!()
+}
+
+impl Destination {
+    pub(super) fn inspect(
+        source: &Path,
+        target: &Path,
+        locations: &super::Locations,
+    ) -> Result<Option<Self>> {
+        if !occupied(target)? {
+            return Ok(None);
+        }
+        ensure!(
+            plain(target, target, true)?,
+            "destination is not a plain directory: {}",
+            target.display()
+        );
+        ensure!(
+            super::relative(source, target).is_none()
+                && super::relative(&locations.home, target).is_none()
+                && !super::excluded(target, &locations.home, true),
+            "unsafe existing destination: {}",
+            target.display()
+        );
+        let name = source
+            .file_name()
+            .ok_or_else(|| anyhow!("source has no folder name"))?;
+        Ok(Some(Self {
+            separate: numbered(&target.join(name), true, occupied)?,
+            root: signature(target)?,
+            entries: tree(target, None)?,
+        }))
+    }
+
+    pub(super) fn report(&self, source: &Path, target: &Path) -> Result<serde_json::Value> {
+        let entries = tree(source, None)?;
+        let destination: BTreeMap<_, _> = self
+            .entries
+            .iter()
+            .map(|(path, info)| (super::path_key(path), info))
+            .collect();
+        let clash = |path: &Path| {
+            destination.contains_key(&super::path_key(path))
+                || path.ancestors().skip(1).any(|parent| {
+                    destination
+                        .get(&super::path_key(parent))
+                        .is_some_and(|info| !info.is_directory())
+                })
+        };
+        let clashes = entries
+            .iter()
+            .filter(|(path, info)| !info.is_directory() && clash(path))
+            .count();
+        let files = self
+            .entries
+            .values()
+            .filter(|info| !info.is_directory())
+            .count();
+        Ok(serde_json::json!({
+            "path": target, "files": files, "folders": self.entries.len() - files,
+            "merge": {"to": target, "files_clashing": clashes, "backup": true},
+            "replace": {"to": target, "files_clashing": clashes, "files_replaced": files, "backup": true},
+            "separate": {"to": self.separate, "files_clashing": 0, "backup": false},
+        }))
+    }
+}
+
+pub(super) struct Layout {
+    pub destination: Option<Tree>,
+    destination_root: Option<Signature>,
+    merge: bool,
+    paths: BTreeMap<PathBuf, PathBuf>,
+    groups: Vec<PathBuf>,
+}
+
+impl Layout {
+    pub(super) fn plan(
+        source: &Path,
+        target: &Path,
+        entries: &Tree,
+        existing: Option<&Destination>,
+        mode: super::ConflictMode,
+        groups: &[super::registry::GroupFolder],
+    ) -> Result<Self> {
+        let merge = mode == super::ConflictMode::Merge && existing.is_some();
+        let mut used = BTreeMap::new();
+        if let Some(info) = existing.filter(|_| merge) {
+            used.extend(
+                info.entries
+                    .iter()
+                    .map(|(path, info)| (super::path_key(path), info.is_directory())),
+            );
+        }
+        let mut group_paths = Vec::new();
+        let mut move_groups = BTreeMap::new();
+        for group in groups {
+            let path = group.target.strip_prefix(target)?.to_owned();
+            ensure!(
+                used.insert(super::path_key(&path), true).is_none(),
+                "group folder already exists: {}",
+                group.target.display()
+            );
+            if let Some(old) = &group.source {
+                if let Some(info) = entries
+                    .iter()
+                    .find(|(path, _)| super::path_key(path) == super::path_key(old))
+                    .map(|(_, info)| info)
+                {
+                    ensure!(
+                        info.is_directory(),
+                        "group files path is not a directory: {}",
+                        source.join(old).display()
+                    );
+                    move_groups.insert(super::path_key(old), path.clone());
+                }
+            }
+            group_paths.push(path);
+        }
+        group_paths.sort();
+        let mut reserved = used.clone();
+        let mut reserved_groups = BTreeMap::new();
+        let mut paths = BTreeMap::<PathBuf, PathBuf>::new();
+        for (path, info) in entries {
+            let parent = path.parent().unwrap();
+            let destination = paths.get(parent).map_or_else(
+                || PathBuf::from(path.file_name().unwrap()),
+                |parent| parent.join(path.file_name().unwrap()),
+            );
+            let moved = move_groups.get(&super::path_key(path));
+            let new = moved.cloned().unwrap_or(destination);
+            if moved.is_some() {
+                reserved_groups.insert(path, new.clone());
+            }
+            reserved
+                .entry(super::path_key(&new))
+                .or_insert(info.is_directory());
+            paths.insert(path.clone(), new);
+        }
+        paths.clear();
+        for (path, info) in entries {
+            let parent = path.parent().unwrap();
+            let candidate = match reserved_groups.get(path) {
+                Some(group) => (*group).clone(),
+                None => paths.get(parent).map_or_else(
+                    || PathBuf::from(path.file_name().unwrap()),
+                    |parent| parent.join(path.file_name().unwrap()),
+                ),
+            };
+            let key = super::path_key(&candidate);
+            let joins = info.is_directory()
+                && used.get(&key) == Some(&true)
+                && (reserved_groups.contains_key(path)
+                    || !group_paths
+                        .iter()
+                        .any(|group| super::path_key(group) == key));
+            let new = if joins {
+                candidate
+            } else {
+                numbered(&candidate, info.is_directory(), |name| {
+                    let key = super::path_key(name);
+                    Ok(used.contains_key(&key)
+                        || (name != candidate && reserved.contains_key(&key)))
+                })?
+            };
+            used.insert(super::path_key(&new), info.is_directory());
+            paths.insert(path.clone(), new);
+        }
+        Ok(Self {
+            destination: existing.map(|info| info.entries.clone()),
+            destination_root: existing.map(|info| info.root.clone()),
+            merge,
+            paths,
+            groups: group_paths,
+        })
+    }
+
+    pub(super) fn relocate(&self, path: &Path, source: &Path, target: &Path) -> PathBuf {
+        if let Some(rest) = super::relative(path, source) {
+            for ancestor in rest.ancestors() {
+                if let Some(mapped) = self.paths.get(ancestor).or_else(|| {
+                    cfg!(windows)
+                        .then(|| {
+                            self.paths
+                                .iter()
+                                .find(|(p, _)| super::path_key(p) == super::path_key(ancestor))
+                                .map(|(_, p)| p)
+                        })
+                        .flatten()
+                }) {
+                    return target
+                        .join(mapped)
+                        .join(rest.strip_prefix(ancestor).unwrap());
+                }
+            }
+        }
+        relocated(path, source, target)
+    }
+
+    pub(super) fn check_worktrees(
+        &self,
+        worktrees: &super::git::Worktrees,
+        source: &Path,
+        target: &Path,
+    ) -> Result<()> {
+        if lexists(&source.join(".git")) {
+            ensure!(
+                !self.merge || !lexists(&target.join(".git")),
+                "cannot combine two Git repositories"
+            );
+            for path in std::iter::once(&worktrees.repo).chain(&worktrees.paths) {
+                ensure!(
+                    self.relocate(path, source, target) == relocated(path, source, target)
+                        && self.relocate(&path.join(".git"), source, target)
+                            == relocated(&path.join(".git"), source, target),
+                    "cannot rename a Git worktree during a folder merge: {}",
+                    path.display()
+                );
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_destination(&self, target: &Path) -> Result<()> {
+        match &self.destination_root {
+            Some(root) => ensure!(
+                plain(target, target, true)? && signature(target)? == *root,
+                "destination changed while preparing the move: {}",
+                target.display()
+            ),
+            None => ensure!(
+                !occupied(target)?,
+                "target already exists: {}",
+                target.display()
+            ),
+        }
+        Ok(())
+    }
+
+    pub(super) fn stage(
+        &self,
+        source: &Path,
+        target: &Path,
+        staged: &Path,
+        folder: &FolderPlan,
+    ) -> Result<()> {
+        fs::create_dir(staged)?;
+        if let Some(entries) = self.destination.as_ref().filter(|_| self.merge) {
+            copy_layout(target, staged, entries, None, false)?;
+        }
+        for group in &self.groups {
+            fs::create_dir(staged.join(group))?;
+        }
+        copy_layout(source, staged, &folder.entries, Some((self, target)), true)?;
+        if let Some(entries) = self.destination.as_ref().filter(|_| self.merge) {
+            for (path, _) in entries.iter().rev().filter(|(_, info)| info.is_directory()) {
+                set_stat(&target.join(path), &staged.join(path))?;
+            }
+            set_stat(target, staged)?;
+        } else {
+            set_stat(source, staged)?;
+        }
+        Ok(())
+    }
+}
+
+// Snapshot links as stored. For the published source, rebase links through the final layout.
+fn copy_layout(
+    source: &Path,
+    staged: &Path,
+    entries: &Tree,
+    layout: Option<(&Layout, &Path)>,
+    directory_stats: bool,
+) -> Result<()> {
+    let mut dirs = Vec::new();
+    let mut hardlinks = BTreeMap::new();
+    for (path, info) in entries {
+        let from = source.join(path);
+        let to = staged.join(layout.map_or(path, |(layout, _)| &layout.paths[path]));
+        ensure!(
+            signature(&from)? == *info,
+            "project changed during copy: {}",
+            from.display()
+        );
+        match info.kind {
+            Kind::Directory => match fs::create_dir(&to) {
+                Err(error)
+                    if error.kind() == io::ErrorKind::AlreadyExists
+                        && layout.is_some()
+                        && plain(&to, staged, true)? => {}
+                other => {
+                    other?;
+                    if directory_stats {
+                        dirs.push((from, to));
+                    }
+                }
+            },
+            Kind::Junction | Kind::Symlink => {
+                let raw = fs::read_link(&from)?;
+                let link = if let Some((layout, target)) = layout {
+                    let old = absolute(&from.parent().unwrap().join(local_link_target(&raw)))?;
+                    let new = layout.relocate(&old, source, target);
+                    let at = layout.relocate(&from, source, target);
+                    if super::path_key(&absolute(
+                        &at.parent().unwrap().join(local_link_target(&raw)),
+                    )?) == super::path_key(&new)
+                    {
+                        raw
+                    } else {
+                        new
+                    }
+                } else {
+                    raw
+                };
+                #[cfg(windows)]
+                let directory = info.kind == Kind::Junction
+                    || fs::symlink_metadata(&from)?.file_type().is_symlink_dir();
+                #[cfg(not(windows))]
+                let directory = false;
+                let junction = info.kind == Kind::Junction;
+                let link = if junction {
+                    local_link_target(&link)
+                } else {
+                    link
+                };
+                create_link(&to, &link, junction, directory, &from)?;
+            }
+            Kind::File => {
+                ensure!(!occupied(&to)?, "copy would overwrite {}", to.display());
+                if let Some(first) = hardlinks.get(&info.inode) {
+                    fs::hard_link(first, &to)?;
+                } else {
+                    copy_file(&from, &to)?;
+                    hardlinks.insert(info.inode, to.clone());
+                }
+                ensure!(
+                    equal_files(&from, &to)?,
+                    "copy verification failed: {}",
+                    from.display()
+                );
+            }
+            Kind::Other => anyhow::bail!("cannot copy special file: {}", from.display()),
+        }
+    }
+    for (from, to) in dirs.into_iter().rev() {
+        set_stat(&from, &to)?;
+    }
+    require_unchanged_tree(source, entries)
+}
+
+pub(super) fn snapshot_tree(source: &Path, target: &Path, entries: &Tree) -> Result<()> {
+    fs::create_dir(target)?;
+    copy_layout(source, target, entries, None, true)?;
+    set_stat(source, target)
 }

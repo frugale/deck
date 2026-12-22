@@ -34,6 +34,7 @@ pub(crate) struct AppPlan {
     pub(super) saved: SavedPaths,
     rewrite: PathRewrite,
     pub edits: Vec<Edit>,
+    pub group_folders: BTreeMap<String, PathBuf>,
     pub owners: BTreeSet<String>,
     pub skipped: Vec<String>,
     pub manual: Vec<Value>,
@@ -94,6 +95,7 @@ impl AppPlan {
             saved: SavedPaths::new(source, target, false),
             rewrite: PathRewrite::new(source, target, home),
             edits: Vec::new(),
+            group_folders: BTreeMap::new(),
             owners: BTreeSet::new(),
             skipped: Vec::new(),
             manual: Vec::new(),
@@ -434,8 +436,15 @@ impl AppPlan {
         deadline: Option<Instant>,
         running: bool,
     ) -> Result<()> {
-        let (edit, count, manual) =
-            SqlEdit::plan(path, kind, &self.rewrite, &self.saved, deadline, running)?;
+        let (edit, count, manual) = SqlEdit::plan(
+            path,
+            kind,
+            &self.rewrite,
+            &self.saved,
+            &self.group_folders,
+            deadline,
+            running,
+        )?;
         if !manual.is_empty() {
             self.manual_update(
                 owner,

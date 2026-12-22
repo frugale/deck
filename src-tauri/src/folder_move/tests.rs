@@ -1052,6 +1052,8 @@ fn coordinated_dry_run_matches_python() {
             from_deck: true,
             close_apps: &[],
             reopen: false,
+            conflict: ConflictMode::default(),
+            group_folders: None,
         },
         true,
         |step| progress.push((step.done, step.total)),
@@ -1139,6 +1141,8 @@ fn coordinated_move_and_undo_round_trip() {
             from_deck: true,
             close_apps: &[],
             reopen: false,
+            conflict: ConflictMode::default(),
+            group_folders: None,
         },
         false,
         |step| progress.push((step.done, step.total)),
@@ -1211,6 +1215,8 @@ fn coordinated_move_rolls_back_after_late_failure() {
             from_deck: true,
             close_apps: &[],
             reopen: false,
+            conflict: ConflictMode::default(),
+            group_folders: None,
         },
         false,
         |step| {
@@ -1266,4 +1272,307 @@ fn remove_copied_preserves_concurrent_destination_changes() {
     assert!(skipped
         .iter()
         .any(|message| message.ends_with("it was not part of the copy")));
+}
+
+fn planned_move<'a>(f: &'a Fixture, source: &'a Path, target: &'a Path) -> MoveRequest<'a> {
+    MoveRequest {
+        locations: &f.locations,
+        path: source,
+        to: Some(target),
+        cwd: &f.root,
+        from_deck: true,
+        close_apps: &[],
+        reopen: false,
+        conflict: ConflictMode::Refuse,
+        group_folders: None,
+    }
+}
+
+#[test]
+fn merge_keeps_both_names_and_reverse_restores_destination() {
+    let f = Fixture::new();
+    let source = f.locations.home.join("old");
+    let target = f.locations.home.join("new");
+    f.create(&source.join("nested/report.md"), "source");
+    f.create(&source.join("nested/report (2).md"), "source (2)");
+    f.create(&target.join("nested/report.md"), "destination");
+    f.create(&target.join("existing"), "destination only");
+    fs::create_dir(target.join("empty")).unwrap();
+    let request = || MoveRequest {
+        conflict: ConflictMode::Merge,
+        ..planned_move(&f, &source, &target)
+    };
+    let dry = run(planned_move(&f, &source, &target), true, |_| {}).unwrap();
+    assert_eq!(
+        dry["error"],
+        format!("target already exists: {}", target.display())
+    );
+    assert_eq!(dry["destination"]["files"], 2);
+    assert_eq!(dry["destination"]["folders"], 2);
+    assert_eq!(dry["destination"]["merge"]["files_clashing"], 1);
+    assert_eq!(dry["destination"]["replace"]["files_replaced"], 2);
+    assert_eq!(dry["destination"]["separate"]["files_clashing"], 0);
+    let original = filesystem::tree(&target, None).unwrap();
+    let moved = run(request(), false, |_| {}).unwrap();
+    assert_eq!(moved["ok"], true, "{moved:#}");
+    assert!(!source.exists());
+    assert_eq!(
+        fs::read(target.join("nested/report.md")).unwrap(),
+        b"destination"
+    );
+    assert_eq!(
+        fs::read(target.join("nested/report (2).md")).unwrap(),
+        b"source (2)"
+    );
+    assert_eq!(
+        fs::read(target.join("nested/report (3).md")).unwrap(),
+        b"source"
+    );
+    let before_undo = run(planned_move(&f, &target, &source), true, |_| {}).unwrap();
+    assert_eq!(before_undo["blockers"], json!([]), "{before_undo:#}");
+    let undone = run(planned_move(&f, &target, &source), false, |_| {}).unwrap();
+    assert_eq!(undone["ok"], true, "{undone:#}");
+    assert_eq!(
+        fs::read(source.join("nested/report.md")).unwrap(),
+        b"source"
+    );
+    let restored = filesystem::tree(&target, None).unwrap();
+    assert_eq!(
+        restored.keys().collect::<Vec<_>>(),
+        original.keys().collect::<Vec<_>>()
+    );
+    for (path, before) in original {
+        assert!(before.same_content_metadata(&restored[&path]));
+        assert_eq!(before.inode, restored[&path].inode);
+    }
+    assert_eq!(
+        fs::read(target.join("nested/report.md")).unwrap(),
+        b"destination"
+    );
+}
+
+#[test]
+fn replace_backs_up_destination_and_undo_restores_it() {
+    let f = Fixture::new();
+    let source = f.locations.home.join("old");
+    let target = f.locations.home.join("new");
+    f.create(&source.join("common.txt"), "original source");
+    f.create(&target.join("common.txt"), "original destination");
+    f.create(&target.join("extra/saved"), "saved");
+    let moved = run(
+        MoveRequest {
+            conflict: ConflictMode::Replace,
+            ..planned_move(&f, &source, &target)
+        },
+        false,
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(moved["ok"], true, "{moved:#}");
+    let backup = Path::new(moved["backup"].as_str().unwrap());
+    assert_eq!(
+        fs::read(backup.join("destination/extra/saved")).unwrap(),
+        b"saved"
+    );
+    assert_eq!(
+        fs::read(target.join("common.txt")).unwrap(),
+        b"original source"
+    );
+    assert!(!target.join("extra").exists());
+    let time = backup.file_name().unwrap().to_str().unwrap();
+    undo(&f.locations, time, &f.root, &mut Hooks).unwrap();
+    assert_eq!(
+        fs::read(source.join("common.txt")).unwrap(),
+        b"original source"
+    );
+    assert_eq!(
+        fs::read(target.join("common.txt")).unwrap(),
+        b"original destination"
+    );
+    assert_eq!(fs::read(target.join("extra/saved")).unwrap(), b"saved");
+}
+
+#[test]
+fn separate_uses_the_first_free_project_folder_in_the_destination() {
+    let f = Fixture::new();
+    let source = f.locations.home.join("Project");
+    let target = f.locations.home.join("Shared");
+    f.create(&source.join("project"), "moved");
+    f.create(&target.join("Project/other"), "keep");
+    let expected = target.join("Project (2)");
+    let request = || MoveRequest {
+        conflict: ConflictMode::Separate,
+        ..planned_move(&f, &source, &target)
+    };
+    let dry = run(request(), true, |_| {}).unwrap();
+    assert_eq!(dry["to"], json!(expected));
+    assert!(!expected.exists());
+    let moved = run(request(), false, |_| {}).unwrap();
+    assert_eq!(moved["ok"], true, "{moved:#}");
+    assert_eq!(fs::read(expected.join("project")).unwrap(), b"moved");
+    assert_eq!(fs::read(target.join("Project/other")).unwrap(), b"keep");
+}
+
+fn group_folder_fixture(move_files: bool) {
+    let f = Fixture::new();
+    let source = f.locations.home.join("old");
+    let target = f.locations.home.join("new");
+    f.create(&source.join("Dept/Team/report.txt"), "team files");
+    f.create(&source.join("Dept/shared.txt"), "workspace files");
+    let database = f.locations.deck().join("deck.db");
+    fs::create_dir_all(database.parent().unwrap()).unwrap();
+    let db = rusqlite::Connection::open(&database).unwrap();
+    db.execute_batch("CREATE TABLE sessions (id TEXT PRIMARY KEY, cwd TEXT);
+        CREATE TABLE group_workspace (name TEXT PRIMARY KEY COLLATE NOCASE, workspace TEXT);
+        CREATE TABLE group_parent (name TEXT PRIMARY KEY COLLATE NOCASE, parent TEXT);
+        CREATE TABLE project_meta (kind TEXT, name TEXT COLLATE NOCASE, folder TEXT,
+            description TEXT NOT NULL DEFAULT '', position INTEGER, PRIMARY KEY (kind, name));
+        INSERT INTO group_workspace VALUES ('Dept', 'Workspace');
+        INSERT INTO group_parent VALUES ('Team', 'Dept');
+        INSERT INTO project_meta (kind, name, description, position) VALUES ('group', 'Team', 'Team notes', 4);").unwrap();
+    db.execute(
+        "INSERT INTO sessions VALUES ('existing', ?)",
+        [source.to_str().unwrap()],
+    )
+    .unwrap();
+    drop(db);
+    let groups = GroupFolders {
+        workspace: "Workspace".into(),
+        groups: vec!["Team".into()],
+        move_files,
+    };
+    let request = || MoveRequest {
+        group_folders: Some(&groups),
+        ..planned_move(&f, &source, &target)
+    };
+    let dry = run(request(), true, |_| {}).unwrap();
+    assert_eq!(dry["group_folders"]["Team"], json!(target.join("Team")));
+    assert!(!target.exists());
+    let moved = run(request(), false, |_| {}).unwrap();
+    assert_eq!(moved["ok"], true, "{moved:#}");
+    assert!(target.join("Team").is_dir());
+    assert_eq!(target.join("Team/report.txt").exists(), move_files);
+    assert_eq!(target.join("Dept/Team/report.txt").exists(), !move_files);
+    assert_eq!(
+        fs::read(target.join("Dept/shared.txt")).unwrap(),
+        b"workspace files"
+    );
+    let db = rusqlite::Connection::open(&database).unwrap();
+    let meta = |db: &rusqlite::Connection| {
+        db.query_row(
+            "SELECT folder, description, position FROM project_meta WHERE name = 'Team'",
+            [],
+            |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            },
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        meta(&db),
+        (
+            Some(target.join("Team").to_str().unwrap().into()),
+            "Team notes".into(),
+            4
+        )
+    );
+    assert_eq!(
+        db.query_row("SELECT cwd FROM sessions", [], |row| row
+            .get::<_, String>(0))
+            .unwrap(),
+        target.to_str().unwrap()
+    );
+    db.execute(
+        "UPDATE project_meta SET description = 'Updated notes' WHERE name = 'Team'",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    let undone = run(planned_move(&f, &target, &source), false, |_| {}).unwrap();
+    assert_eq!(undone["ok"], true, "{undone:#}");
+    assert!(source.join("Dept/Team/report.txt").exists());
+    assert!(!target.exists());
+    let db = rusqlite::Connection::open(&database).unwrap();
+    assert_eq!(meta(&db), (None, "Updated notes".into(), 4));
+}
+
+#[test]
+fn group_folder_starts_empty() {
+    group_folder_fixture(false);
+}
+
+#[test]
+fn group_folder_can_receive_its_files() {
+    group_folder_fixture(true);
+}
+
+#[test]
+fn merge_rollback_restores_both_folders_after_late_failure() {
+    let f = Fixture::new();
+    let source = f.locations.home.join("Project");
+    let target = f.locations.home.join("Moved");
+    let (transcript, _, _, transcript_before) = coordinated_fixture(&f, &source);
+    f.create(&target.join("file.txt"), "destination");
+    let occupied = transcript
+        .parent()
+        .unwrap()
+        .with_file_name(encode_claude(&target));
+    let moved = run(
+        MoveRequest {
+            conflict: ConflictMode::Merge,
+            ..planned_move(&f, &source, &target)
+        },
+        false,
+        |step| {
+            if step.done == 5 {
+                f.create(&occupied.join("keep.txt"), "concurrent edit");
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(moved["ok"], false, "{moved:#}");
+    assert_eq!(moved["rolled_back"], true, "{moved:#}");
+    assert_eq!(
+        fs::read(source.join("file.txt")).unwrap(),
+        b"project contents"
+    );
+    assert_eq!(fs::read(target.join("file.txt")).unwrap(), b"destination");
+    assert!(!target.join("file (2).txt").exists());
+    assert_eq!(fs::read(transcript).unwrap(), transcript_before);
+    assert_eq!(
+        fs::read(occupied.join("keep.txt")).unwrap(),
+        b"concurrent edit"
+    );
+}
+
+#[test]
+fn undo_preserves_edits_made_after_a_conflict_move() {
+    let f = Fixture::new();
+    let source = f.locations.home.join("Project");
+    let target = f.locations.home.join("Moved");
+    f.create(&source.join("source.txt"), "source");
+    f.create(&target.join("destination.txt"), "destination");
+    let moved = run(
+        MoveRequest {
+            conflict: ConflictMode::Merge,
+            ..planned_move(&f, &source, &target)
+        },
+        false,
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(moved["ok"], true, "{moved:#}");
+    f.create(&target.join("source.txt"), "new edit");
+    let undone = run(planned_move(&f, &target, &source), false, |_| {}).unwrap();
+    assert_eq!(undone["ok"], false, "{undone:#}");
+    assert!(undone["items"][0]["error"]
+        .as_str()
+        .unwrap()
+        .contains("destination changed after the move"));
+    assert_eq!(fs::read(target.join("source.txt")).unwrap(), b"new edit");
+    assert!(!source.exists());
 }

@@ -18,7 +18,7 @@ mod tests;
 use anyhow::{bail, Result};
 use apps::{category, move_item, AppPlan};
 use filesystem::{recreated_links, FolderPlan, RecreatedLink};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sessions::SessionPlan;
 use std::collections::BTreeMap;
@@ -217,7 +217,7 @@ fn windows_error(error: &io::Error) -> String {
     )
 }
 
-fn excluded(path: &Path, home: &Path) -> bool {
+fn excluded(path: &Path, home: &Path, allow_temp: bool) -> bool {
     let parts = relative(path, home);
     let mut names = parts
         .unwrap_or(path)
@@ -240,6 +240,7 @@ fn excluded(path: &Path, home: &Path) -> bool {
     }
     names.any(|name| {
         name.starts_with("program files")
+            || (!allow_temp && matches!(name.as_str(), "temp" | "tmp"))
             || matches!(
                 name.as_str(),
                 ".git"
@@ -252,8 +253,6 @@ fn excluded(path: &Path, home: &Path) -> bool {
                     | "$recycle.bin"
                     | "system volume information"
                     | "windows"
-                    | "temp"
-                    | "tmp"
                     | ".scratchpad"
                     | "scratchpad"
                     | "scratchpads"
@@ -290,6 +289,26 @@ pub(crate) fn validate_paths(
     from_deck: bool,
     dry_run: bool,
 ) -> Result<(PathBuf, PathBuf)> {
+    validate_move_paths(
+        path,
+        to,
+        projects_root,
+        locations,
+        from_deck,
+        dry_run,
+        false,
+    )
+}
+
+fn validate_move_paths(
+    path: &Path,
+    to: Option<&Path>,
+    projects_root: &Path,
+    locations: &Locations,
+    from_deck: bool,
+    dry_run: bool,
+    allow_existing: bool,
+) -> Result<(PathBuf, PathBuf)> {
     let (mut source, target) = move_paths(path, to, projects_root, &locations.home)?;
     let info = match fs::symlink_metadata(&source) {
         Err(error) if missing(&error) => bail!("source is missing: {}", source.display()),
@@ -305,7 +324,7 @@ pub(crate) fn validate_paths(
             source.display()
         );
     }
-    if lexists(&target) {
+    if !allow_existing && lexists(&target) {
         bail!("target already exists: {}", target.display());
     }
     if relative(&target, &source).is_some() {
@@ -315,7 +334,7 @@ pub(crate) fn validate_paths(
         bail!("source is a junction or symlink: {}", source.display());
     }
     if !source.is_dir()
-        || excluded(&source, &locations.home)
+        || excluded(&source, &locations.home, false)
         || relative(&locations.home, &source).is_some()
     {
         let inside = relative(&source, &locations.home);
@@ -387,6 +406,25 @@ fn inspect_volume(source: &Path, target: &Path, folder: &mut FolderPlan) {
     }
 }
 
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ConflictMode {
+    #[default]
+    Refuse,
+    Merge,
+    Replace,
+    Separate,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GroupFolders {
+    pub workspace: String,
+    pub groups: Vec<String>,
+    #[serde(default)]
+    pub move_files: bool,
+}
+
 pub(crate) struct MoveRequest<'a> {
     pub locations: &'a Locations,
     pub path: &'a Path,
@@ -395,6 +433,8 @@ pub(crate) struct MoveRequest<'a> {
     pub from_deck: bool,
     pub close_apps: &'a [u32],
     pub reopen: bool,
+    pub conflict: ConflictMode,
+    pub group_folders: Option<&'a GroupFolders>,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -410,6 +450,8 @@ struct MoveReport {
     blockers: Vec<Value>,
     links: Vec<RecreatedLink>,
     worktrees: Vec<PathBuf>,
+    destination: Option<Value>,
+    group_folders: BTreeMap<String, PathBuf>,
 }
 
 impl MoveReport {
@@ -456,12 +498,19 @@ impl MoveReport {
             })
             .collect();
         plan.report_skips();
-        json!({
+        let mut value = json!({
             "from": plan.source, "to": plan.target, "changed": changed, "summary": summary,
             "backup_copied_bytes": self.copied_bytes, "skipped": plan.skipped, "manual": plan.manual,
             "backup": backup, "blockers": self.blockers, "recreated_links": self.links,
             "repaired_worktrees": self.worktrees, "updates": plan.updates,
-        })
+        });
+        if let Some(destination) = self.destination {
+            value["destination"] = destination;
+        }
+        if !self.group_folders.is_empty() {
+            value["group_folders"] = json!(self.group_folders);
+        }
+        value
     }
 }
 
@@ -479,14 +528,35 @@ pub(crate) fn run(
 ) -> Result<Value> {
     let locations = request.locations;
     let mut data = registry::read_state(locations)?;
-    let (source, target) = validate_paths(
+    let (from, to) = move_paths(request.path, request.to, &data.root, &locations.home)?;
+    if request.conflict == ConflictMode::Refuse && request.group_folders.is_none() {
+        if let Some(time) = backup::reverse_backup(locations, &from, &to)? {
+            return backup::reverse(request, &from, &to, &time, dry_run, progress);
+        }
+    }
+    let (source, requested_target) = validate_move_paths(
         request.path,
         request.to,
         &data.root,
         locations,
         request.from_deck,
         dry_run,
+        dry_run || request.conflict != ConflictMode::Refuse,
     )?;
+    let destination = filesystem::Destination::inspect(&source, &requested_target, locations)?;
+    if destination.is_some() && request.conflict == ConflictMode::Refuse && !dry_run {
+        bail!("target already exists: {}", requested_target.display());
+    }
+    let target = destination
+        .as_ref()
+        .filter(|_| request.conflict == ConflictMode::Separate)
+        .map_or_else(|| requested_target.clone(), |info| info.separate.clone());
+    let existing = destination.as_ref().filter(|_| {
+        matches!(
+            request.conflict,
+            ConflictMode::Merge | ConflictMode::Replace
+        )
+    });
     let time = registry::timestamp()?;
     let mut backup_path = locations.plugin().join("move-backups").join(&time);
     let mut status = MoveProgress {
@@ -501,6 +571,15 @@ pub(crate) fn run(
     let mut plan = AppPlan::new(&source, &target, &locations.home);
     let mut sessions = SessionPlan::default();
     let mut report = MoveReport::default();
+    if let Some(info) = &destination {
+        report.destination = Some(info.report(&source, &requested_target)?);
+        if request.conflict == ConflictMode::Refuse {
+            return Ok(json!({
+                "error": format!("target already exists: {}", requested_target.display()),
+                "blockers": [], "from": source, "to": target, "destination": report.destination,
+            }));
+        }
+    }
     let mut items = Vec::new();
     let mut closed = Vec::new();
 
@@ -542,6 +621,30 @@ pub(crate) fn run(
         };
 
         let mut folder = inspect_folder(&source, &target, request.cwd, dry_run)?;
+        let groups = registry::plan_groups(locations, request.group_folders, &target)?;
+        report.group_folders = groups
+            .iter()
+            .map(|group| (group.name.clone(), group.target.clone()))
+            .collect();
+        plan.group_folders = report.group_folders.clone();
+        let layout = if existing.is_some() || !groups.is_empty() {
+            if existing.is_some() && relative(&resolve(request.cwd)?, &target).is_some() {
+                bail!(
+                    "current directory is inside the destination: {}",
+                    target.display()
+                );
+            }
+            Some(filesystem::Layout::plan(
+                &source,
+                &target,
+                &folder.entries,
+                existing,
+                request.conflict,
+                &groups,
+            )?)
+        } else {
+            None
+        };
         let worktrees = git::Worktrees::discover(&source, &locations.home, &mut folder.blockers)
             .unwrap_or_else(|error| {
                 folder.blockers.push(one_line(error));
@@ -551,6 +654,9 @@ pub(crate) fn run(
                 }
             });
         let planning = (|| -> Result<()> {
+            if let Some(layout) = &layout {
+                layout.check_worktrees(&worktrees, &source, &target)?;
+            }
             sessions = sessions::plan_sessions(&source, &target, locations)?;
             plan.include_sessions(&sessions);
             plan.inspect(locations, processes.as_ref().unwrap_or(&empty))
@@ -626,6 +732,7 @@ pub(crate) fn run(
             &sessions,
             &worktrees,
             &folder,
+            layout.as_ref(),
             data,
             locations,
             request.from_deck,

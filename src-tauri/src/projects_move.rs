@@ -1,4 +1,4 @@
-use crate::folder_move::{self, Locations, MoveRequest};
+use crate::folder_move::{self, ConflictMode, GroupFolders, Locations, MoveRequest};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -69,7 +69,16 @@ pub(crate) fn run_script(script: &Path, home: &Path, args: &[String]) -> Result<
 }
 
 #[tauri::command]
-pub async fn projects_move(app: AppHandle, from: String, to: String, dry_run: bool, close_apps: Vec<u32>, reopen: bool) -> Result<Value, String> {
+pub async fn projects_move(
+    app: AppHandle,
+    from: String,
+    to: String,
+    dry_run: bool,
+    close_apps: Vec<u32>,
+    reopen: bool,
+    conflict: Option<ConflictMode>,
+    group_folders: Option<GroupFolders>,
+) -> Result<Value, String> {
     const PROGRESS_EVENT: &str = "projects:move-progress";
     let events = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
@@ -88,6 +97,8 @@ pub async fn projects_move(app: AppHandle, from: String, to: String, dry_run: bo
             from_deck: true,
             close_apps: &close_apps,
             reopen,
+            conflict: conflict.unwrap_or_default(),
+            group_folders: group_folders.as_ref(),
         };
         let result = folder_move::run(request, dry_run, |progress| {
             if !dry_run {

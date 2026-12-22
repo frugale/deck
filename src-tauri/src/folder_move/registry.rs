@@ -1,8 +1,12 @@
 use super::filesystem::atomic_write;
-use super::{lexists, missing, one_line, path_key, plain, relative, relocated, Locations};
+use super::{
+    lexists, missing, one_line, path_key, plain, relative, relocated, GroupFolders, Locations,
+};
 use anyhow::{bail, ensure, Result};
+use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -251,4 +255,133 @@ pub(crate) fn log_move(locations: &Locations, source: &Path, target: &Path) -> O
     result
         .err()
         .map(|e| one_line(format!("could not record the move for Frugale Deck: {e}")))
+}
+
+pub(super) struct GroupFolder {
+    pub name: String,
+    pub source: Option<PathBuf>,
+    pub target: PathBuf,
+}
+
+fn group_component(name: &str) -> Result<&Path> {
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || stem
+            .strip_prefix("COM")
+            .or_else(|| stem.strip_prefix("LPT"))
+            .is_some_and(|n| {
+                matches!(
+                    n,
+                    "1" | "2"
+                        | "3"
+                        | "4"
+                        | "5"
+                        | "6"
+                        | "7"
+                        | "8"
+                        | "9"
+                        | "\u{b9}"
+                        | "\u{b2}"
+                        | "\u{b3}"
+                )
+            });
+    ensure!(
+        !name.is_empty()
+            && !name.ends_with(['.', ' '])
+            && !device
+            && !name
+                .chars()
+                .any(|c| c.is_control() || r#"<>:"/\|?*"#.contains(c)),
+        "invalid group folder name: {name}"
+    );
+    Ok(Path::new(name))
+}
+
+pub(super) fn plan_groups(
+    locations: &Locations,
+    request: Option<&GroupFolders>,
+    target: &Path,
+) -> Result<Vec<GroupFolder>> {
+    let Some(request) = request.filter(|request| !request.groups.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let path = locations.deck().join("deck.db");
+    ensure!(
+        plain(&path, &locations.home, false)?,
+        "group index is missing or unsafe"
+    );
+    let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let db = db.transaction()?;
+    let pairs = |sql: &str| -> Result<BTreeMap<String, String>> {
+        let mut stmt = db.prepare(sql)?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?.to_ascii_lowercase(), row.get(1)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    };
+    let parents = pairs("SELECT name, parent FROM group_parent")?;
+    let workspaces = pairs("SELECT name, workspace FROM group_workspace")?;
+    let explicit =
+        pairs("SELECT name, folder FROM project_meta WHERE kind = 'group' AND folder <> ''")?;
+    let selected: BTreeSet<_> = request
+        .groups
+        .iter()
+        .map(|name| name.to_ascii_lowercase())
+        .collect();
+    ensure!(
+        selected.len() == request.groups.len(),
+        "duplicate group selection"
+    );
+    let mut result = Vec::new();
+    for name in &request.groups {
+        let mut chain = vec![name];
+        let mut seen = BTreeSet::new();
+        let mut workspace = None;
+        let mut key = name.to_ascii_lowercase();
+        loop {
+            ensure!(
+                seen.insert(key.clone()),
+                "cyclic group hierarchy for {name}"
+            );
+            ensure!(
+                !explicit.contains_key(&key),
+                "group already inherits a separate folder: {name}"
+            );
+            workspace = workspace.or_else(|| workspaces.get(&key));
+            let Some(parent) = parents.get(&key) else {
+                break;
+            };
+            chain.push(parent);
+            key = parent.to_ascii_lowercase();
+        }
+        ensure!(
+            workspace.is_some_and(|workspace| workspace.eq_ignore_ascii_case(&request.workspace)),
+            "group is not in workspace {}: {name}",
+            request.workspace
+        );
+        let mut inherited = target.to_owned();
+        let mut old = PathBuf::new();
+        for group in chain.into_iter().rev() {
+            let own = selected.contains(&group.to_ascii_lowercase());
+            if request.move_files || own {
+                let component = group_component(group)?;
+                if request.move_files {
+                    old.push(component);
+                }
+                if own {
+                    inherited.push(component);
+                }
+            }
+        }
+        result.push(GroupFolder {
+            name: name.clone(),
+            source: request.move_files.then_some(old),
+            target: inherited,
+        });
+    }
+    Ok(result)
 }
