@@ -430,7 +430,7 @@ pub(crate) fn projects(index: &Value, options: ProjectOptions) -> Value {
             if let Some(&start) = by_id.get(id) {
                 indexed.insert(name(&start["id"]));
                 let session = session.to_mut();
-                for field in ["title", "userGroup", "space", "projectPending"] {
+                for field in ["userGroup", "space", "projectPending"] {
                     session[field] = start[field].clone();
                 }
             }
@@ -1086,7 +1086,7 @@ mod tests {
         let opts = || ProjectOptions {
             open_ids: HashSet::from(["recent".into(), "start".into()]),
             starts: vec![
-                json!({"id":"recent","chatId":"recent","title":"Renamed","userGroup":"Group","space":null,"projectPending":true}),
+                json!({"id":"recent","chatId":"recent","title":"New chat","userGroup":"Group","space":null,"projectPending":true}),
                 json!({"id":"start","chatId":"start","title":"Starting","userGroup":null,"space":null,"projectPending":true}),
             ],
             main_folder: PROJECT_ROOT.into(),
@@ -1097,7 +1097,7 @@ mod tests {
         assert_eq!(view["model"]["count"], 2);
         let items = view["model"]["items"].as_array().unwrap();
         let chain = items.iter().find(|item| item["id"] == "chat:chain").unwrap();
-        assert_eq!(chain["name"], "Renamed");
+        assert_eq!(chain["name"], "Recent", "an indexed chat shows its own title");
         assert_eq!(chain["session"]["earlier"][0]["id"], "old");
         let start = items.iter().find(|item| item["id"] == "chat:start").unwrap();
         assert_eq!(start["session"]["projectPending"], true);

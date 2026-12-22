@@ -9530,7 +9530,7 @@ function renderSessions(index) {
     deck.organize(session.id, { pinned: Boolean(session.pinned), space: chat.pendingSpace, tags: session.tags ?? [] });
     delete chat.pendingSpace;
   }
-  saveNewProjectTitles(index.sessions);
+  dropIndexedStarts(index.sessions);
   if (!index.indexing && !index.error && localStorage.getItem('externalImported') === null) {
     localStorage.setItem('externalImported', 'true');
     if (localStorage.getItem('showExternal') !== 'false' && index.externalCount) {
@@ -10664,7 +10664,7 @@ function nodeMenu(item, anchor, x, y, session) {
   } else if (workspace) {
     items = [
       rename, separator,
-      action('projects.new-chat-menu', 'chat', () => newProjectChatDialog(item, anchor)),
+      action('bar.new.label', 'chat', () => runProjectAction(() => newProjectChat(item))),
       action('projects.new-group-inside', 'folder-plus', () => newProjectDialog('group', item, anchor)),
       look, aiLook, ...folder,
       action('projects.convert-group-menu', 'topic', () => convertProjectDialog(item, anchor)),
@@ -10677,7 +10677,7 @@ function nodeMenu(item, anchor, x, y, session) {
       rename,
       { ...moveMenu('menu.move-workspace', 'arrow-right', () => moveWorkspaceEntries([item])), disabled: !moveWorkspaceEntries([item]).length },
       separator,
-      action('projects.new-chat-menu', 'chat', () => newProjectChatDialog(item, anchor)),
+      action('bar.new.label', 'chat', () => runProjectAction(() => newProjectChat(item))),
       look, aiLook, ...folder,
       action('projects.convert-workspace-menu', 'layers', () => convertProjectDialog(item, anchor)),
       action('projects.merge-menu', 'merge', () => removeProjectDialog(item, anchor, true),
@@ -11035,7 +11035,7 @@ const refreshProjectSessions = coalesce(async () => {
     projectFolder = mainFolder;
     projectSessions = result.sessions;
     projectSessionsError = '';
-    saveNewProjectTitles(projectSessions);
+    dropIndexedStarts(projectSessions);
     paintProjectIndex(result);
   } catch (error) {
     projectSessionsError = String(error);
@@ -11547,7 +11547,7 @@ async function refreshAfterProjectChange() {
   }
 }
 
-async function changeProject(message, write, { select = projectSelected, clearSelection = false, undoTitle, beforeRestore } = {}) {
+async function changeProject(message, write, { select = projectSelected, clearSelection = false, undoTitle } = {}) {
   const selected = projectSelected;
   const snapshot = await deck.snapshotProjects();
   let wrote = false;
@@ -11556,7 +11556,6 @@ async function changeProject(message, write, { select = projectSelected, clearSe
     wrote = true;
   };
   async function restore() {
-    if (beforeRestore) await beforeRestore();
     await deck.restoreProjects(snapshot);
     if (undoTitle) await undoTitle();
   }
@@ -12783,74 +12782,48 @@ function removeProjectDialog(item, opener, merge = false) {
   });
 }
 
-function saveNewProjectTitles(sessions) {
+// A new chat's stand-in row goes once the index lists the chat in its workspace.
+function dropIndexedStarts(sessions) {
   for (const session of sessions ?? []) {
     const start = projectStarts.get(session.id);
-    if (!start || start.titleWrite || (start.space && session.space !== start.space)) continue;
-    start.titleWrite = deck.setSessionTitle(session.id, start.title).then(() => {
-      if (projectStarts.get(session.id) === start) projectStarts.delete(session.id);
-    }).catch((error) => {
-      delete start.titleWrite;
-      if (projectStarts.get(session.id) === start) {
-        projectUndo(t('projects.error.save', { error: String(error) }), null, 4500);
-      }
-    });
+    if (start && (!start.space || session.space === start.space)) projectStarts.delete(session.id);
   }
 }
 
-function newProjectChatDialog(item, opener) {
-  const { input, body } = projectDialogField('title', t('projects.field-title'));
-  openProjectDialog({
-    title: t('bar.new.label'), verb: t('projects.create-chat'), opener, body,
-    submit(form) {
-      const title = input.value.trim();
-      if (!title) return projectInvalid(form, 'projects.error.title', input);
-      const group = item.kind === 'group' ? item.name : null;
-      const id = crypto.randomUUID();
-      const chatId = 'chat:' + id;
-      const space = item.kind === 'workspace' ? item.name : null;
-      let started = false;
-      const start = { id, chatId: id, deck: true, projectPending: true, title, userGroup: group, space };
-      return async () => {
-        const defaultFolder = await deck.defaultFolder();
-        // The existing Deck sessions folder is <home>/Frugale Deck/Sessions.
-        const home = cleanPath(defaultFolder).split('/').slice(0, -2).join('/');
-        const expected = item.path.replace(/^~(?=\/|$)/, home);
-        const key = projectPathKey(expected);
-        const known = (currentIndex?.sessions ?? []).find((session) => session.cwd && projectPathKey(session.cwd) === key);
-        let cwd = known?.cwd ?? (projectPathKey(defaultFolder) === key ? defaultFolder : null);
-        if (!cwd) {
-          projectFormError(form, t('projects.error.chat-folder', { path: expected }));
-          cwd = await deck.pickFolder();
-          if (!cwd || projectPathKey(cwd) !== key) throw t('projects.error.chat-folder', { path: expected });
-        }
-        Object.assign(start, { cwd, lastAt: new Date().toISOString() });
-        revealProjectList({ id: chatId, kind: 'chat' }, item, projectSiblings('chat', item).length);
-        await changeProject(t('projects.chat-created'), async (step) => {
-          await step(startChat(cwd, group, space, title, id).then((result) => {
-            if (!result?.ok) throw result?.error || t('projects.error.chat-start');
-          }));
-          started = true;
-          projectStarts.set(id, start);
-          const position = projectSiblings('chat', item).reduce((max, chat) => Math.max(max, chat.position ?? 0), 0) + 1;
-          await step(deck.setProjectMeta('chat', id, '', null, position));
-        }, {
-          select: chatId, clearSelection: true,
-          beforeRestore: async () => {
-            projectStarts.delete(id);
-            const chat = chats.get(id);
-            if (chat) {
-              delete chat.pendingSpace;
-              chat.group = null;
-              chat.name = t('bar.new.label');
-            }
-            await start.titleWrite;
-          },
-          undoTitle: () => started ? deck.setSessionTitle(id, null) : undefined,
-        });
-      };
-    },
-  });
+// Opens a tab at once: Claude names the chat.
+async function newProjectChat(item) {
+  const defaultFolder = await deck.defaultFolder();
+  // The existing Deck sessions folder is <home>/Frugale Deck/Sessions.
+  const home = cleanPath(defaultFolder).split('/').slice(0, -2).join('/');
+  const expected = item.path.replace(/^~(?=\/|$)/, home);
+  const key = projectPathKey(expected);
+  let cwd = (currentIndex?.sessions ?? []).find((session) => session.cwd && projectPathKey(session.cwd) === key)?.cwd;
+  if (!cwd) {
+    let owner = item;
+    while (owner && !owner.folder) owner = owner.parent;
+    // The backend only opens folders it knows: a chosen folder without chats is confirmed once.
+    cwd = owner && projectPathKey(defaultFolder) !== key ? await deck.pickFolder() : defaultFolder;
+    if (!cwd) return;
+    if (owner && projectPathKey(cwd) !== key) throw t('projects.error.chat-folder', { path: expected });
+  }
+  const id = crypto.randomUUID();
+  const group = item.kind === 'group' ? item.name : null;
+  const space = item.kind === 'workspace' ? item.name : null;
+  const siblings = projectSiblings('chat', item);
+  const position = siblings.reduce((max, chat) => Math.max(max, chat.position ?? 0), 0) + 1;
+  revealProjectList({ id: 'chat:' + id, kind: 'chat' }, item, siblings.length);
+  projectStarts.set(id, { id, chatId: id, deck: true, projectPending: true, title: t('bar.new.label'), userGroup: group, space,
+    cwd, lastAt: new Date().toISOString() });
+  try {
+    const result = await startChat(cwd, group, space, undefined, id);
+    if (!result?.ok) throw result?.error || t('projects.error.chat-start');
+    await deck.setProjectMeta('chat', id, '', null, position);
+  } catch (error) {
+    projectStarts.delete(id);
+    throw error;
+  } finally {
+    await refreshAfterProjectChange();
+  }
 }
 
 // Folder moves: choose a destination, plan group folders, then review the move.
