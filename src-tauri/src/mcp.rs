@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 use tauri::{AppHandle, Manager, State};
-use crate::accounts::{mcp_entry, mcp_scope, object, read_json, read_strict, run, write_json, Accounts};
+use crate::accounts::{array, is_frugal, mcp_entry, mcp_scope, object, read_json, read_strict, run, write_json, Accounts};
 use crate::chat::{account_env, find_claude};
 
 const CHECKING: &str = "Checking MCP server health";
@@ -421,7 +421,75 @@ pub fn list(accounts: &Mutex<Accounts>, scope: &Value) -> Value {
     }
     if let (true, Some(error)) = (servers.is_empty(), error) { return json!({ "error": error }); }
     let _ = accounts.lock().unwrap().learn_mcp_targets(learned);
-    json!({ "servers": servers, "off": off, "on": on, "global": all, "deck": deck, "accounts": count, "removed": removed, "accountsOff": accounts_off, "noDelegate": no_delegate, "kinds": kinds, "delegateOnly": delegate_only, "auto": auto, "signedIn": signed, "needsAuth": needs })
+    for server in &mut servers { server["health"] = health(server); }
+    let mut result = json!({ "servers": servers, "off": off, "on": on, "global": all, "deck": deck, "accounts": count, "removed": removed, "accountsOff": accounts_off, "noDelegate": no_delegate, "kinds": kinds, "delegateOnly": delegate_only, "auto": auto, "signedIn": signed, "needsAuth": needs });
+    result["items"] = json!(items(&result));
+    result
+}
+
+// "√ Connected" or "✗ Failed to connect - ECONNREFUSED…": the words without the mark, and their first part.
+fn status_words(status: &Value) -> (&str, &str) {
+    let full = status.as_str().unwrap_or_default().trim_start_matches(|c: char| !c.is_alphabetic());
+    let end = [" — ", " - ", ": "].iter().filter_map(|mark| full.find(mark)).min().unwrap_or(full.len());
+    (full, &full[..end])
+}
+
+// Connected only when every account that has it connects; otherwise the first failing account's status, and where it fails.
+fn health(server: &Value) -> Value {
+    let failing: Vec<_> = server["statuses"].as_object().into_iter().flatten().filter(|(_, status)| !status_words(status).1.eq_ignore_ascii_case("connected")).collect();
+    let (full, short) = status_words(failing.first().map_or(&server["status"], |(_, status)| *status));
+    let connected = short.eq_ignore_ascii_case("connected");
+    let auth = !connected && full.to_ascii_lowercase().contains("auth");
+    let tone = if connected { "ok" } else if auth { "warn" } else { "bad" };
+    json!({ "full": full, "short": short, "failingAccounts": failing.iter().map(|(account, _)| *account).collect::<Vec<_>>(), "connected": connected, "auth": auth, "tone": tone })
+}
+
+// A server's name as rows show it: without the plugin: or claude.ai prefix.
+fn label(name: &str) -> &str {
+    let name = name.strip_prefix("plugin:").and_then(|rest| rest.split_once(':')).filter(|(plugin, _)| !plugin.is_empty()).map_or(name, |(_, rest)| rest);
+    name.strip_prefix("claude.ai ").unwrap_or(name)
+}
+
+// A row's state: a locale key for the renderer, or the short status as text, and who can sign in.
+fn state(result: &Value, name: &str) -> Value {
+    let listed = |field: &str| array(&result[field]).iter().any(|each| each == name);
+    let row = |tone: &str, key: Option<&str>, text: Option<&Value>, sign_in: Option<Value>| json!({ "tone": tone, "key": key, "text": text, "signIn": sign_in });
+    if let Some(config) = result["deck"].get(name) {
+        if config["type"] == "stdio" { return row("ok", Some("mcp.status.local"), None, None); }
+        if listed("needsAuth") { return row("warn", Some("mcp.status.needs-sign-in"), None, Some(json!({ "deck": true, "on": [] }))); }
+        return row("ok", Some(if listed("signedIn") { "mcp.status.signed-in" } else { "mcp.status.checked" }), None, None);
+    }
+    let Some(server) = array(&result["servers"]).iter().find(|server| server["name"] == name) else {
+        return row("off", Some("mcp.status.not-listed"), None, None);
+    };
+    let health = health(server);
+    let tone = health["tone"].as_str().unwrap_or_default();
+    if health["connected"] == true { return row(tone, Some("rules.status.connected"), None, None); }
+    if health["auth"] != true { return row(tone, None, Some(&health["short"]), None); }
+    let on = if array(&health["failingAccounts"]).is_empty() { &server["accounts"] } else { &health["failingAccounts"] };
+    row(tone, Some("mcp.status.needs-sign-in"), None, Some(json!({ "deck": false, "on": on })))
+}
+
+// The servers a scope can show: everything the accounts and the Deck list, less Frugale's own, the removed and the connectors moved to the Deck.
+fn items(result: &Value) -> Vec<Value> {
+    let deck: Vec<(&String, &Value)> = result["deck"].as_object().into_iter().flatten().collect();
+    let urls: Vec<&str> = deck.iter().filter_map(|(_, config)| config["url"].as_str()).filter(|url| !url.is_empty()).collect();
+    let listed: Vec<&Value> = array(&result["servers"]).iter()
+        .filter(|server| !(server["name"].as_str().is_some_and(|name| name.starts_with("claude.ai ")) && server["target"].as_str().is_some_and(|target| urls.contains(&target))))
+        .collect();
+    let gone: Vec<&Value> = array(&result["removed"]).iter().map(|entry| &entry["name"]).collect();
+    let scoped = ["global", "on", "off"].into_iter().flat_map(|field| array(&result[field])).filter(|name| !gone.contains(name));
+    let mut names: Vec<&str> = Vec::new();
+    for name in listed.iter().filter_map(|server| server["name"].as_str()).chain(deck.iter().map(|(name, _)| name.as_str())).chain(scoped.filter_map(Value::as_str)) {
+        if !is_frugal(name) && !names.contains(&name) { names.push(name); }
+    }
+    names.into_iter().map(|name| {
+        let hint = match result["deck"].get(name) {
+            Some(config) => Some(config["url"].as_str().map_or_else(|| std::iter::once(&config["command"]).chain(array(&config["args"])).filter_map(Value::as_str).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" "), str::to_owned)),
+            None => listed.iter().find(|server| server["name"] == name).map(|server| status_words(&server["status"]).1.to_owned()),
+        };
+        json!({ "id": name, "name": label(name), "hint": hint, "parentOn": array(&result["global"]).iter().any(|each| each == name), "state": state(result, name) })
+    }).collect()
 }
 
 // Windows prints "√ Connected" and others "✓ Connected"; a failure says "Failed to connect".
@@ -525,6 +593,58 @@ mod tests {
         write_json(&main, &json!({ "claudeAiOauth": claude_oauth, "mcpOAuth": { "pylon|a": token(10) } })).unwrap();
         share_tokens(&accounts);
         assert_eq!(read_strict(&store, Value::Null).unwrap(), json!({ "claudeAiOauth": store_oauth, "mcpOAuth": { "pylon|a": token(10), "old|b": empty_token } }));
+    }
+
+    #[test]
+    fn health_takes_the_first_failing_account() {
+        let both = |a: &str, b: &str| health(&json!({ "status": a, "statuses": { "Main": a, "Side": b } }));
+        for connected in ["√ Connected", "✓ Connected"] {
+            assert_eq!(both(connected, connected), json!({ "full": "Connected", "short": "Connected", "failingAccounts": [], "connected": true, "auth": false, "tone": "ok" }));
+        }
+        assert_eq!(both("✓ Connected", "✗ Failed to connect - ECONNREFUSED: x"), json!({
+            "full": "Failed to connect - ECONNREFUSED: x", "short": "Failed to connect", "failingAccounts": ["Side"], "connected": false, "auth": false, "tone": "bad",
+        }));
+        let auth = health(&json!({ "status": "! Needs Authentication — run /mcp" }));
+        assert_eq!((&auth["short"], &auth["auth"], &auth["tone"]), (&json!("Needs Authentication"), &json!(true), &json!("warn")));
+        assert_eq!(health(&json!({ "status": "⏸ Échec: x" }))["short"], "Échec");
+    }
+
+    #[test]
+    fn items_list_what_a_scope_can_show() {
+        let result = json!({
+            "servers": [
+                { "name": "claude.ai Linear", "status": "✓ Connected", "target": "https://l", "accounts": ["Main"] },
+                { "name": "claude.ai Notion", "status": "✓ Connected", "target": "https://n", "accounts": ["Main"] },
+                { "name": "plugin:frugal:accounts", "status": "✓ Connected", "target": "py" },
+                { "name": "plugin:design:figma", "status": "! Needs authentication", "target": "https://f", "accounts": ["Main", "Side"] },
+                { "name": "pylon", "status": "✓ Connected", "target": "https://p", "accounts": ["Main", "Side"], "statuses": { "Main": "✓ Connected", "Side": "! Needs authentication" } },
+                { "name": "drift", "status": "✗ Failed to connect - ECONNREFUSED", "target": "npx drift", "accounts": ["Main"] },
+            ],
+            "deck": {
+                "linear": { "type": "http", "url": "https://l" }, "air": { "type": "stdio", "command": "npx", "args": ["-y", "", "air"] },
+                "sentry": { "type": "http", "url": "https://s" }, "asana": { "type": "sse", "url": "https://a" }, "slack": { "type": "http", "url": "https://k" },
+            },
+            "global": ["pylon", "old"], "on": ["ghost", "drift"], "off": ["claude.ai Linear", "plugin:frugale:accounts"],
+            "removed": [{ "name": "old" }, { "name": "drift" }], "needsAuth": ["sentry"], "signedIn": ["asana"],
+        });
+        let rows = items(&result);
+        let ids: Vec<_> = rows.iter().map(|row| row["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["claude.ai Notion", "plugin:design:figma", "pylon", "drift", "linear", "air", "sentry", "asana", "slack", "ghost", "claude.ai Linear"]);
+        let row = |id: &str| rows.iter().find(|row| row["id"] == id).unwrap().clone();
+        let state = |tone: &str, key: &str| json!({ "tone": tone, "key": key, "text": null, "signIn": null });
+        assert_eq!(row("claude.ai Notion"), json!({ "id": "claude.ai Notion", "name": "Notion", "hint": "Connected", "parentOn": false, "state": state("ok", "rules.status.connected") }));
+        assert_eq!(row("plugin:design:figma")["name"], "figma");
+        assert_eq!(row("plugin:design:figma")["state"], json!({ "tone": "warn", "key": "mcp.status.needs-sign-in", "text": null, "signIn": { "deck": false, "on": ["Main", "Side"] } }));
+        assert_eq!(row("pylon")["state"]["signIn"], json!({ "deck": false, "on": ["Side"] }));
+        assert_eq!((&row("pylon")["hint"], &row("pylon")["parentOn"]), (&json!("Connected"), &json!(true)));
+        assert_eq!(row("drift")["state"], json!({ "tone": "bad", "key": null, "text": "Failed to connect", "signIn": null }));
+        assert_eq!(row("linear")["state"], state("ok", "mcp.status.checked"));
+        assert_eq!((&row("air")["hint"], &row("air")["state"]), (&json!("npx -y air"), &state("ok", "mcp.status.local")));
+        assert_eq!(row("sentry")["state"], json!({ "tone": "warn", "key": "mcp.status.needs-sign-in", "text": null, "signIn": { "deck": true, "on": [] } }));
+        assert_eq!((&row("asana")["hint"], &row("asana")["state"]), (&json!("https://a"), &state("ok", "mcp.status.signed-in")));
+        assert_eq!((&row("ghost")["hint"], &row("ghost")["state"]), (&Value::Null, &state("off", "mcp.status.not-listed")));
+        // A moved connector an off list still names shows as not listed, with the status its listing has.
+        assert_eq!((&row("claude.ai Linear")["hint"], &row("claude.ai Linear")["state"]), (&Value::Null, &state("ok", "rules.status.connected")));
     }
 
     // mcp.check.js:5-18: 1 assertion ported.

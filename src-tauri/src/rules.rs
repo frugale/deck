@@ -124,7 +124,26 @@ pub fn chain_rules_list(accounts: State<'_, Mutex<Accounts>>) -> Value {
     json!(settings["chainRules"].as_object().into_iter().flatten().map(|(root, _)| json!({ "root": root, "diff": chain_diff(&settings, root) })).collect::<Vec<_>>())
 }
 
-// What a chat's popover draws: its chain, the chain's diff, and the rules it inherits as lists (the global servers, each scope's on and off lists, the plugins turned off).
+// The global names plus every scope's on list, less every scope's off list: an off wins over every on, as chats launch today.
+fn effective(global: &Value, scopes: &[Value]) -> Vec<String> {
+    let mut on: Vec<&str> = Vec::new();
+    for name in array(global).iter().chain(scopes.iter().flat_map(|scope| array(&scope["on"]))).filter_map(Value::as_str) {
+        if !on.contains(&name) { on.push(name); }
+    }
+    on.retain(|name| !scopes.iter().any(|scope| array(&scope["off"]).contains(&json!(name))));
+    on.into_iter().map(str::to_owned).collect()
+}
+
+// The installed plugins as the popover lists them, and the ids of those not turned off.
+fn plugin_rows(installed: &Value, states: &Value) -> Value {
+    let ids: Vec<&str> = array(installed).iter().filter_map(|plugin| plugin["id"].as_str()).collect();
+    json!({
+        "items": ids.iter().map(|id| json!({ "id": id, "name": id.split('@').next() })).collect::<Vec<_>>(),
+        "inherited": ids.iter().filter(|id| states[**id] != "off").collect::<Vec<_>>(),
+    })
+}
+
+// What a chat's popover draws: its chain, the chain's diff, the servers it inherits, and the installed plugins with those it inherits.
 // id is the session whose chat places it: for a handoff not indexed yet, the session it came from.
 #[tauri::command]
 pub fn chat_rules(accounts: State<'_, Mutex<Accounts>>, index: State<'_, Index>, id: String, folder: String, group: Value, space: Value) -> Value {
@@ -139,14 +158,11 @@ pub fn chat_rules(accounts: State<'_, Mutex<Accounts>>, index: State<'_, Index>,
     scopes.extend(workspaces.iter().map(|workspace| json!({"workspace": workspace})));
     let lists = |scope: &Value| json!({ "on": accounts.mcp_on(scope).unwrap_or_else(|_| json!([])), "off": accounts.mcp_off(scope).unwrap_or_else(|_| json!([])) });
     let states = crate::plugins::scoped_states(&settings, topic.as_deref(), &workspaces);
-    let plugins_off: Vec<_> = states.as_object().into_iter().flatten().filter(|(_, state)| *state == "off").map(|(id, _)| id.clone()).collect();
     json!({
         "root": chain_root(&index, &settings, &id),
         "diff": chain_diff(&settings, &chain_root(&index, &settings, &id)),
-        "group": topic,
-        "workspace": workspaces.first(),
-        "mcp": { "global": accounts.mcp_global(), "scopes": scopes.iter().map(lists).collect::<Vec<_>>() },
-        "pluginsOff": plugins_off,
+        "mcp": { "inherited": effective(&accounts.mcp_global(), &scopes.iter().map(lists).collect::<Vec<_>>()) },
+        "plugins": plugin_rows(&crate::plugins::list(&accounts)["plugins"], &states),
     })
 }
 
@@ -202,6 +218,26 @@ mod tests {
         assert_eq!(walk_root(&json!({"rulesRoots": ["b"]}), "b", parents), "b");
         assert_eq!(walk_root(&json!({"rulesRoots": ["b"]}), "a", parents), "a");
         assert_eq!(walk_root(&json!({}), "new", parents), "new");
+    }
+
+    #[test]
+    fn a_scope_off_wins_over_every_on() {
+        let global = json!(["github", "postgres", "sentry"]);
+        let workspace = json!({"on": ["figma"], "off": ["sentry"]});
+        let group = json!({"on": ["linear"], "off": ["postgres"]});
+        assert_eq!(effective(&global, &[]), ["github", "postgres", "sentry"]);
+        assert_eq!(effective(&global, std::slice::from_ref(&workspace)), ["github", "postgres", "figma"]);
+        assert_eq!(effective(&global, &[workspace, group]), ["github", "figma", "linear"]);
+        assert_eq!(effective(&json!(["a"]), &[json!({"on": ["b", "a"], "off": []}), json!({"on": [], "off": ["b"]})]), ["a"]);
+    }
+
+    #[test]
+    fn plugin_rows_inherit_what_is_not_off() {
+        let installed = json!([{"id": "a@m"}, {"id": "b@m"}, {"id": "c@m"}]);
+        assert_eq!(plugin_rows(&installed, &json!({"b@m": "off", "c@m": "auto"})), json!({
+            "items": [{"id": "a@m", "name": "a"}, {"id": "b@m", "name": "b"}, {"id": "c@m", "name": "c"}],
+            "inherited": ["a@m", "c@m"],
+        }));
     }
 
     #[test]

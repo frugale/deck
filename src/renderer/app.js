@@ -2,7 +2,7 @@ import { Terminal } from '../../node_modules/@xterm/xterm/lib/xterm.mjs';
 import { FitAddon } from '../../node_modules/@xterm/addon-fit/lib/addon-fit.mjs';
 import { matchSessions } from './palette.mjs';
 import { applySessions, groupChats, indexedHistory } from './chats.mjs';
-import { RULE_KEYS, effectiveSet, setActive, emptyDiff, hasRules, chainOf, rulesRoot } from './rules.mjs';
+import { RULE_KEYS, withChain, setActive, emptyDiff, hasRules, chainOf, rulesRoot } from './rules.mjs';
 import { parseMarkdown } from './markdown.mjs';
 import { catalog, shortModel, sortByScore, unavailableModels } from './opencode-models.mjs';
 import { nextTrustAnswer, terminalTrustPromptKey } from './trust.mjs';
@@ -15293,23 +15293,8 @@ function mcpKnown(scope) {
   if (last || !scope.global) return last ?? null;
   try {
     const stored = JSON.parse(localStorage.getItem(MCP_STORED));
-    return Array.isArray(stored?.servers) ? stored : null;
+    return Array.isArray(stored?.items) ? stored : null;
   } catch { return null; }
-}
-
-// "√ Connected" or "✗ Failed to connect - ECONNREFUSED…": the words without the mark, and their first part.
-// Connected only when every account that has it connects; otherwise the first failing account's status, and where it fails.
-function serverHealth({ status, statuses = {} }) {
-  const failing = Object.entries(statuses).filter(([, each]) => !/^connected$/i.test(mcpStatus(each).short));
-  const { full, short } = mcpStatus(failing[0]?.[1] ?? status);
-  const connected = /^connected$/i.test(short);
-  const auth = !connected && /auth/i.test(full);
-  return { full, short, failingAccounts: failing.map(([account]) => account), connected, auth, tone: connected ? 'ok' : auth ? 'warn' : 'bad' };
-}
-
-function mcpStatus(status) {
-  const full = status.replace(/^[^\p{L}]+/u, '');
-  return { full, short: full.split(/ [—-] |: /)[0] };
 }
 
 // Checked means on in the chats this dialog applies to.
@@ -15802,8 +15787,8 @@ function drawMcp(result) {
   // A claude.ai connector moved to the Deck shows only as its Deck copy, and comes back when that copy is removed.
   const deckUrls = new Set(deckServers.map(([, config]) => config.url).filter(Boolean));
   const moved = (result.servers ?? []).filter(({ name, target }) => /^claude\.ai /.test(name) && deckUrls.has(target)).map(({ name }) => name);
-  const rows = (result.servers ?? []).filter(({ name }) => !result.deck?.[name] && !moved.includes(name)).map(({ name, status, target, transport, accounts, accountIds, statuses = {} }) => {
-    const { full, short, failingAccounts, connected, auth, tone } = serverHealth({ status, statuses });
+  const rows = (result.servers ?? []).filter(({ name }) => !result.deck?.[name] && !moved.includes(name)).map(({ name, target, transport, accounts, accountIds, health }) => {
+    const { full, short, failingAccounts, connected, auth, tone } = health;
     const withAccounts = (status) => failingAccounts.length && failingAccounts.length < accounts.length
       ? t('mcp.status.in-accounts', { status, accounts: failingAccounts.join(', ') }) : status;
     // A plain account server missing from some account can become a Deck server; claude.ai connectors and plugin servers cannot.
@@ -15813,7 +15798,7 @@ function drawMcp(result) {
     const everywhere = /^claude\.ai /.test(name) && /^https?:\/\/\S+$/.test(target) && copy && !result.deck?.[copy] && accounts.length < result.accounts
       ? { name: copy, transport, target } : null;
     return { name, accounts, tone, status: withAccounts(short), title: t('mcp.status.details', { status: withAccounts(full), target, accounts: accounts.join(', ') }), checked: checked(name),
-      connected, auth, source: mcpSource(name), removable: own, access: !isFrugalServer(name), delegable: own, accountIds, everywhere, import: portable ? { name, transport, target } : null, signIn: connected ? null : /auth/i.test(full) ? t('account.steps.sign-in') : t('mcp.reconnect'), signInAccent: /auth/i.test(full),
+      connected, auth, source: mcpSource(name), removable: own, access: !isFrugalServer(name), delegable: own, accountIds, everywhere, import: portable ? { name, transport, target } : null, signIn: connected ? null : auth ? t('account.steps.sign-in') : t('mcp.reconnect'), signInAccent: auth,
       signInOn: failingAccounts.length ? failingAccounts : accounts };
   });
   const listed = new Set([...rows.map((row) => row.name), ...deckServers.map(([name]) => name), ...moved]);
@@ -16397,7 +16382,7 @@ $('plugins-recommend').onclick = async () => {
 const rulesPop = $('chat-pop');
 const rulesIsOpen = () => rulesPop.matches(':popover-open');
 // The v3 Tools popover: the active chat's MCP servers and plugins. One chain diff covers both kinds:
-// { chat, root, diff, saveError, mcp: { status, items, inherited, health, error }, plugins: { ... } }.
+// { chat, root, diff, saveError, mcp: { status, items, inherited, error }, plugins: { ... } }.
 let rules = null;
 let rulesTrigger = null;
 let rulesVisit = 0;
@@ -16447,22 +16432,6 @@ const rulesSession = (chat) => chat.detach || rulesRoots.has(chat.id) ? chat.id 
 const chainRoot = (chat) => rulesRoot((id) => currentIndex?.sessions.find((s) => s.id === id)?.parentId, rulesRoots, rulesSession(chat));
 const chatsOfChain = (root) => [...chats.values()].filter((chat) => chainRoot(chat) === root);
 
-function mcpHealth(result) {
-  const health = new Map();
-  for (const [name, config] of Object.entries(result.deck ?? {})) {
-    const remote = config.type !== 'stdio';
-    if (remote && (result.needsAuth ?? []).includes(name)) health.set(name, { tone: 'warn', label: t('mcp.status.needs-sign-in'), row: { name, deck: true, signInOn: [] } });
-    else health.set(name, { tone: 'ok', label: t(!remote ? 'mcp.status.local' : (result.signedIn ?? []).includes(name) ? 'mcp.status.signed-in' : 'mcp.status.checked') });
-  }
-  for (const server of result.servers ?? []) {
-    if (health.has(server.name)) continue;
-    const { short, failingAccounts, connected, auth, tone } = serverHealth(server);
-    health.set(server.name, { tone, label: connected ? t('rules.status.connected') : auth ? t('mcp.status.needs-sign-in') : short,
-      row: auth ? { name: server.name, deck: false, signInOn: failingAccounts.length ? failingAccounts : server.accounts } : undefined });
-  }
-  return health;
-}
-
 // fresh: a listing newer than the last 30 seconds, after a sign-in.
 async function loadRules(fresh = false) {
   const visit = ++rulesVisit;
@@ -16492,15 +16461,11 @@ async function loadRules(fresh = false) {
   }
   state.root = data.root;
   state.diff = data.diff;
-  deck.pluginsList().then((list) => {
-    const off = new Set(data.pluginsOff);
-    const items = list.plugins.map((plugin) => ({ id: plugin.id, name: plugin.id.split('@')[0], full: plugin.id }));
-    ready('plugins', { items, inherited: new Set(items.map((item) => item.id).filter((id) => !off.has(id))), health: new Map() });
-  }, (error) => fail('plugins', error));
+  ready('plugins', { items: data.plugins.items.map((item) => ({ ...item, full: item.id })), inherited: new Set(data.plugins.inherited) });
   try {
     const param = chatMcpScope(chat, place);
-    const inherited = effectiveSet(data.mcp.global, data.mcp.scopes);
-    const show = (result) => ready('mcp', { items: extMcpData({ type: 'folder', name: chat.cwd, folder: chat.cwd }, result).items, inherited, health: mcpHealth(result) });
+    const inherited = new Set(data.mcp.inherited);
+    const show = (result) => ready('mcp', { items: extMcpData({ type: 'folder', name: chat.cwd, folder: chat.cwd }, result).items, inherited });
     // The last listing shows at once and a fresh one replaces it when it arrives.
     const cached = fresh ? null : mcpKnown(param);
     if (cached) show(cached);
@@ -16514,15 +16479,16 @@ async function loadRules(fresh = false) {
 
 // A v3 tools row: mark, name, its state as meta, a sign-in when the server asks for one, and the switch.
 function rulesRow(kind, item, active) {
-  const state = rules[kind].health.get(item.id) ?? { tone: kind === 'plugins' ? 'ok' : 'off', label: t(kind === 'plugins' ? 'rules.status.loaded' : 'mcp.status.not-listed') };
+  const state = item.state ?? { key: 'rules.status.loaded' }; // Plugins have no state of their own.
   const row = node('div', 'navrow');
   const name = node('span', 'navrow__t', item.name);
   if (item.full !== item.name) name.dataset.tip = item.full;
-  const meta = node('span', 'navrow__meta', active ? state.label : t('mcp.status.off'));
+  const meta = node('span', 'navrow__meta', active ? (state.key ? t(state.key) : state.text) : t('mcp.status.off'));
   row.append(icon(kind === 'mcp' ? 'plug' : 'puzzle'), name, meta);
-  if (active && state.row) {
-    row.append(extAction('sign-in', state.row.deck ? 'mcp.sign-in.once' : 'account.steps.sign-in', item,
-      () => openMcpLogin(state.row, rules.chat.cwd, () => { if (rulesIsOpen()) loadRules(true); })));
+  if (active && state.signIn) {
+    const { deck: inDeck, on } = state.signIn;
+    row.append(extAction('sign-in', inDeck ? 'mcp.sign-in.once' : 'account.steps.sign-in', item,
+      () => openMcpLogin({ name: item.id, deck: inDeck, signInOn: on }, rules.chat.cwd, () => { if (rulesIsOpen()) loadRules(true); })));
   }
   const toggle = node('input', 'switch');
   toggle.type = 'checkbox';
@@ -16560,7 +16526,7 @@ function drawRules() {
       box.append(message, retry);
       list.replaceChildren(box);
     } else {
-      const active = effectiveSet(view.inherited, [], chainOf(rules.diff, kind));
+      const active = withChain(view.inherited, chainOf(rules.diff, kind));
       label.textContent = t('tools.section', { name: title, count: view.items.filter((item) => active.has(item.id)).length });
       list.replaceChildren(...(view.items.length ? view.items.map((item) => rulesRow(kind, item, active.has(item.id)))
         : [node('p', 'pop-state', t(`rules.empty.${kind}`))]));
@@ -16712,28 +16678,12 @@ extSelect.onchange = () => {
 
 const extMcpScope = ({ type, name, folder }) => ({ [type]: name, folder });
 
-// The servers a scope can show: everything the accounts and the Deck list, less Frugale's own, the removed and the connectors moved to the Deck.
+// The listing's items are the servers a scope can show.
 function extMcpData(scope, result) {
   const param = extMcpScope(scope);
-  const deckServers = result.deck ?? {};
-  const deckUrls = new Set(Object.values(deckServers).map((config) => config.url).filter(Boolean));
-  const listed = (result.servers ?? []).filter(({ name, target }) => !(/^claude\.ai /.test(name) && deckUrls.has(target)));
-  const gone = new Set((result.removed ?? []).map((entry) => entry.name));
-  const names = [...new Set([
-    ...listed.map(({ name }) => name),
-    ...Object.keys(deckServers),
-    ...[...(result.global ?? []), ...(result.on ?? []), ...(result.off ?? [])].filter((name) => !gone.has(name)),
-  ])].filter((name) => !isFrugalServer(name));
-  const global = new Set(result.global ?? []);
-  const hint = (name) => {
-    const config = deckServers[name];
-    if (config) return config.url ?? [config.command, ...(config.args ?? [])].filter(Boolean).join(' ');
-    const server = listed.find((each) => each.name === name);
-    return server ? mcpStatus(server.status).short : t('mcp.status.not-listed');
-  };
   return {
     scope, kind: 'mcp',
-    items: names.map((name) => ({ id: name, name: mcpLabel(name), full: name, hint: hint(name), parentOn: global.has(name) })),
+    items: result.items.map((item) => ({ ...item, full: item.id, hint: item.hint ?? t('mcp.status.not-listed') })),
     on: new Set(result.on ?? []),
     off: new Set(result.off ?? []),
     async save(on, off) {

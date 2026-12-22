@@ -193,7 +193,7 @@ pub fn auto_picks_clear(accounts: State<'_, Mutex<Accounts>>) -> Result<()> {
     accounts.save(&settings).map_err(|e| e.to_string())
 }
 
-fn list(accounts: &Accounts) -> Value {
+pub(crate) fn list(accounts: &Accounts) -> Value {
     let dir = accounts.store_dir();
     let installed = read_json(&dir.join("plugins/installed_plugins.json"), json!({}));
     let settings = read_json(&dir.join("settings.json"), json!({}));
