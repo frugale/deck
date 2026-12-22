@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-const PROJECT_ROOT: &str = "~/Frugale Deck/Projects";
+const PROJECT_ROOT: &str = "~/.frugale/deck/Projects";
 const NO_TOPIC: &str = "No topic";
 
 fn rows(index: &Value) -> &[Value] {

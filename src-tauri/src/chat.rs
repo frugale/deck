@@ -328,7 +328,8 @@ pub fn folder_default(chats: tauri::State<Chats>) -> Result<PathBuf, String> {
 }
 
 fn sessions_folder() -> Result<PathBuf, String> {
-    let folder = std::env::var_os("USERPROFILE").map(PathBuf::from).ok_or_else(|| crate::i18n::t("error.no-user-folder", &[]))?.join("Frugale Deck").join("Sessions");
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from).ok_or_else(|| crate::i18n::t("error.no-user-folder", &[]))?;
+    let folder = crate::compat::deck_dir(&home).join("Sessions");
     std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
     Ok(folder)
 }

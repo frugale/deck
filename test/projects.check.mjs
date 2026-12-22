@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { coalesce, PROJECT_ROOT, canPlace, cleanPath, duplicate, effectiveFolder, folderChange, folderNameError, nameError, ownerKey, ownsFolder, pathError } from '../src/renderer/projects.mjs';
+import { coalesce, PROJECT_ROOT, canPlace, cleanPath, duplicate, effectiveFolder, folderChange, folderNameError, nameError, ownerKey, ownsFolder, pathError, sessionsHome } from '../src/renderer/projects.mjs';
+
+assert.equal(PROJECT_ROOT, '~/.frugale/deck/Projects');
+for (const folder of ['.frugale/deck', '.Frugale/Deck', 'Frugale Deck', 'Frugal Deck', '.frugal-deck']) {
+  assert.equal(sessionsHome(`C:\\Users\\a\\${folder.replace('/', '\\')}\\Sessions`), 'C:/Users/a', folder);
+}
 
 const owners = new Map([['group:infra', {}], ['workspace:deck', {}]]);
 assert.equal(nameError('   ', 'chat', owners), 'projects.error.title');

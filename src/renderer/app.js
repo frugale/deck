@@ -16,7 +16,7 @@ import { capPassed, capReached, passCap, switchTarget } from './caps.mjs';
 import { deckFrugalItems, fallbackFrugalRows, frugalItem, isFrugalServer, isFrugalSettingsCommand, itemText, optionEntry, parseFrugalValue, projectFolders, projectName, serializeFrugalValue } from './frugal-settings.mjs';
 
 import { deckAccount, expandHome, groupMessages, moveGroupOptions, moveGroupTree, rebase, under } from './move-folder.mjs';
-import { PROJECT_ROOT, canPlace, cleanPath, coalesce, effectiveFolder, folderChange, folderNameError, iconAbout, joinFolder, nameError, ownerKey, ownsFolder, pathError, replacedCount } from './projects.mjs';
+import { PROJECT_ROOT, canPlace, cleanPath, coalesce, effectiveFolder, folderChange, folderNameError, iconAbout, joinFolder, nameError, ownerKey, ownsFolder, pathError, replacedCount, sessionsHome } from './projects.mjs';
 import * as Split from './split.mjs';
 import { treeDrag } from './tree-drag.mjs';
 
@@ -12800,8 +12800,7 @@ function dropIndexedStarts(sessions) {
 // Opens a tab at once: Claude names the chat.
 async function newProjectChat(item) {
   const defaultFolder = await deck.defaultFolder();
-  // The existing Deck sessions folder is <home>/Frugale Deck/Sessions.
-  const home = cleanPath(defaultFolder).split('/').slice(0, -2).join('/');
+  const home = sessionsHome(defaultFolder);
   const expected = item.path.replace(/^~(?=\/|$)/, home);
   const key = projectPathKey(expected);
   let cwd = (currentIndex?.sessions ?? []).find((session) => session.cwd && projectPathKey(session.cwd) === key)?.cwd;
@@ -13995,8 +13994,7 @@ function openFolderMove(node, from, to, { rename, defaultTo = '' }) {
     moveDialog.showModal();
     moveDialog.querySelector('#folder-move-to')?.focus();
     try {
-      // The Deck sessions folder is <home>/Frugale Deck/Sessions.
-      state.home = cleanPath(await deck.defaultFolder()).split('/').slice(0, -2).join('/');
+      state.home = sessionsHome(await deck.defaultFolder());
     } catch (error) {
       if (move !== state) return;
       Object.assign(state, { loading: false, error: t('move.error.check', { error: String(error) }) });

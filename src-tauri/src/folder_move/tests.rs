@@ -1880,3 +1880,45 @@ fn undo_preserves_edits_made_after_a_conflict_move() {
     assert_eq!(fs::read(target.join("source.txt")).unwrap(), b"new edit");
     assert!(!source.exists());
 }
+
+#[test]
+fn only_the_user_folders_inside_the_deck_data_can_move() {
+    let f = Fixture::new();
+    let home = &f.locations.home;
+    let check = |path: &str| excluded(&crate::compat::under(home, path), home, true);
+    for path in [
+        ".frugale/deck/Projects",
+        ".frugale/deck/Projects/x",
+        ".frugale/deck/Sessions",
+        ".Frugale/Deck/PROJECTS/x",
+    ] {
+        assert!(!check(path), "{path}");
+    }
+    for path in [
+        ".frugale",
+        ".frugale/deck",
+        ".frugale/deck/store",
+        ".frugale/deck/archive",
+        ".frugale/deck/Projects-old",
+        ".frugale/plugin",
+        ".frugale/plugin/Projects",
+        ".frugale/deck/Projects/x/node_modules",
+    ] {
+        assert!(check(path), "{path}");
+    }
+}
+
+#[test]
+fn default_root_keeps_an_existing_old_projects_folder() {
+    let f = Fixture::new();
+    let home = &f.locations.home;
+    let at = |path: &str| crate::compat::under(home, path);
+    assert_eq!(f.locations.default_root(), at("Frugale/Projects"));
+    fs::create_dir_all(at("Frugale Deck/Sessions")).unwrap();
+    fs::create_dir_all(at(".frugale/deck")).unwrap();
+    assert_eq!(f.locations.default_root(), at(".frugale/deck/Projects"));
+    fs::create_dir_all(at("Frugal Deck/Projects")).unwrap();
+    assert_eq!(f.locations.default_root(), at("Frugal Deck/Projects"));
+    fs::create_dir_all(at("Frugale Deck/Projects")).unwrap();
+    assert_eq!(f.locations.default_root(), at("Frugale Deck/Projects"));
+}

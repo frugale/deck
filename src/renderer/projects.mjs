@@ -1,4 +1,6 @@
-export const PROJECT_ROOT = '~/Frugale Deck/Projects';
+export const PROJECT_ROOT = '~/.frugale/deck/Projects';
+// The user's home, from the Deck sessions folder: <home>/.frugale/deck/Sessions, or an older <home>/Frugale Deck/Sessions.
+export const sessionsHome = (folder) => cleanPath(folder).replace(/\/(\.frugale\/deck|\.frugale?-deck|Frugale? Deck)\/Sessions$/i, '');
 
 export const ownerKey = (kind, name) => kind + ':' + name.trim().toLowerCase();
 const invalidName = /[/\\:*?"<>|\x00-\x1f]|^\.\.?$/;

@@ -70,7 +70,15 @@ impl Locations {
     }
 
     fn default_root(&self) -> PathBuf {
-        let deck = data_path(&self.home, &["Frugale Deck", "Frugal Deck"]);
+        // An existing projects folder from before the move into ~/.frugale/deck stays the default.
+        let old = ["Frugale Deck/Projects", "Frugal Deck/Projects"]
+            .iter()
+            .map(|name| crate::compat::under(&self.home, name))
+            .find(|path| path.is_dir());
+        if let Some(old) = old {
+            return old;
+        }
+        let deck = crate::compat::under(&self.home, ".frugale/deck");
         let base = if deck.is_dir() {
             deck
         } else {
@@ -229,7 +237,13 @@ fn excluded(path: &Path, home: &Path, allow_temp: bool) -> bool {
         .unwrap_or(path)
         .components()
         .map(|c| c.as_os_str().to_string_lossy().to_lowercase());
+    // The user's own folders sit inside the Deck's data folder.
+    let mut head = names.clone();
+    let user = head.next().as_deref() == Some(".frugale")
+        && head.next().as_deref() == Some("deck")
+        && matches!(head.next().as_deref(), Some("projects" | "sessions"));
     if parts.is_some()
+        && !user
         && names
             .clone()
             .next()
