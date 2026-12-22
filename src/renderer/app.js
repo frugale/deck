@@ -7291,6 +7291,8 @@ async function openChat({ id, cwd, name, resume, group, space, handoff, chain, l
 
 // From this context size on, every turn re-sends enough that a fresh session is worth starting unasked.
 const HANDOFF_AUTO_TOKENS = 150000;
+// The plugin's own threshold, or its default while the list is missing or not read yet.
+const handoffTokens = () => frugalItem(frugalSettingsData, 'handoff.tokens', 'number')?.value ?? HANDOFF_AUTO_TOKENS;
 const handoffAuto = () => localStorage.getItem('handoffAuto') !== 'false';
 const handoffDelay = () => {
   const seconds = Number(localStorage.getItem('handoffDelay') ?? 10);
@@ -7517,7 +7519,7 @@ async function continueHandoff(chat) {
 }
 
 deck.onHandoff(offerHandoff);
-function offerHandoff(id, { prompt, tokens }) {
+async function offerHandoff(id, { prompt, tokens }) {
   const chat = chats.get(id);
   if (!chat) {
     deck.debugLog('handoff', `${id}: no tab for this chat, handoff dropped`);
@@ -7525,10 +7527,15 @@ function offerHandoff(id, { prompt, tokens }) {
   }
   savePendingHandoff(id, { prompt, tokens });
   chat.handoffWait = null; // The notice went out: nothing is held back any more.
+  if (!frugalSettingsData && !frugalSettingsError) {
+    await loadFrugalSettings();
+    if (chats.get(id) !== chat) return;
+  }
   if (chat.handoff) stopCountdown(chat);
   const delay = handoffDelay();
-  const auto = handoffAuto() && tokens >= HANDOFF_AUTO_TOKENS;
-  deck.debugLog('handoff', `${id}: ${tokens} tokens, auto ${auto} (setting ${handoffAuto()}, from ${HANDOFF_AUTO_TOKENS}), delay ${delay} s, on screen ${activeId === id}`);
+  const from = handoffTokens();
+  const auto = handoffAuto() && tokens >= from;
+  deck.debugLog('handoff', `${id}: ${tokens} tokens, auto ${auto} (setting ${handoffAuto()}, from ${from}), delay ${delay} s, on screen ${activeId === id}`);
   chat.handoff = { prompt, note: '', files: [], tokens, left: delay, total: delay, timer: null, paused: false, instant: auto && delay === 0, rules: null };
   loadHandoffRules(chat, chat.handoff);
   if (auto && delay === 0 && activeId === id) {
@@ -15019,9 +15026,8 @@ function drawFrugalRows() {
   }
 }
 
-// The plugin's own threshold, or its default while the list is missing or not read yet.
 function drawHandoffAutoHint() {
-  const tokens = frugalItem(frugalSettingsData, 'handoff.tokens', 'number')?.value ?? HANDOFF_AUTO_TOKENS;
+  const tokens = handoffTokens();
   const hint = $('settings-handoff-auto-hint');
   const text = t('settings.handoff.auto.hint', { tokens: compact.format(tokens) });
   if (hint.textContent !== text) hint.textContent = text;
