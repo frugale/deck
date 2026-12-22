@@ -12707,10 +12707,12 @@ function moveValidity() {
     if (!moveInputError()) out.push(projectButton(t('common.retry'), checkFolderMove, 'btn btn--xs'));
     return out;
   }
-  if (move.loading && (move.step === 3 || !move.destination)) return [node('span', 'spin'), node('span', '', t('move.checking'))];
+  const checking = move.loading ? [node('span', 'spin'), node('span', '', t('move.checking'))] : [];
+  if (move.loading && (move.step === 3 || !move.destination)) return checking;
   if (move.destination) {
     const { files, folders } = move.destination;
-    if (files || folders) return [icon('info'), node('span', '', t('move.destination.exists', { files, folders }))];
+    // A folder with files is checked again for the chosen mode; Next waits for it.
+    if (files || folders) return [icon('info'), node('span', '', t('move.destination.exists', { files, folders })), ...checking];
   }
   return [icon('check'), node('span', '', t('move.free'))];
 }
