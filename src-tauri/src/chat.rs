@@ -128,6 +128,10 @@ impl Chats {
         Some(self.live.lock().unwrap().get(id)?.info.as_ref()?.account.clone())
     }
 
+    pub(crate) fn knows_cwd(&self, index: &Index, cwd: &str) -> bool {
+        self.picked.lock().unwrap().contains(Path::new(cwd)) || index.has_cwd(cwd)
+    }
+
     pub fn pick(&self, folder: PathBuf) {
         self.picked.lock().unwrap().insert(folder);
     }
@@ -648,7 +652,7 @@ fn start(app: &AppHandle, options: StartOptions, always_trust: bool, output: Cha
     let folder = if resume {
         index.session(&options.id).and_then(|session| session["cwd"].as_str().map(PathBuf::from))
     } else {
-        options.cwd.filter(|cwd| chats.picked.lock().unwrap().contains(Path::new(cwd)) || index.has_cwd(cwd)).map(PathBuf::from)
+        options.cwd.filter(|cwd| chats.knows_cwd(&index, cwd)).map(PathBuf::from)
     };
     let (Some(folder), true, false, true, true) = (folder, is_uuid(&options.id), chats.is_live(&options.id), is_size(options.cols), is_size(options.rows)) else {
         return invalid();

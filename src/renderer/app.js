@@ -15,7 +15,7 @@ import { mountNotifications, noticeDuration, readSettings as readNotifySettings 
 import { capPassed, capReached, passCap, switchTarget } from './caps.mjs';
 import { deckFrugalItems, fallbackFrugalRows, frugalItem, isFrugalServer, isFrugalSettingsCommand, itemText, optionEntry, parseFrugalValue, projectFolders, projectName, serializeFrugalValue } from './frugal-settings.mjs';
 
-import { deckAccount, expandHome, groupMessages, moveGroupOptions, moveGroupTree, under } from './move-folder.mjs';
+import { deckAccount, expandHome, groupMessages, moveGroupOptions, moveGroupTree, rebase, under } from './move-folder.mjs';
 import { PROJECT_ROOT, canPlace, cleanPath, coalesce, effectiveFolder, folderChange, folderNameError, iconAbout, joinFolder, nameError, ownerKey, ownsFolder, pathError, replacedCount } from './projects.mjs';
 import * as Split from './split.mjs';
 import { treeDrag } from './tree-drag.mjs';
@@ -6218,8 +6218,8 @@ deck.onOpen((_id, target) => {
 });
 
 // A workspace is saved on the chat's session once the index lists it (renderSessions).
-function startChat(cwd, group, space, name = t('bar.new.label'), id = crypto.randomUUID()) {
-  if (cwd) return openChat({ id, cwd, name, resume: false, group, space });
+function startChat(cwd, group, space, name = t('bar.new.label'), id = crypto.randomUUID(), tab) {
+  if (cwd) return openChat({ id, cwd, name, resume: false, group, space, tab });
 }
 
 const sessionsById = (sessions) => new Map(sessions?.map((session) => [session.id, session]));
@@ -13650,20 +13650,39 @@ async function stopMoveChats(stopped) {
       if (tries >= 40) throw t('move.error.chat-close', { name: chat.name });
       await movePause(200);
     }
-    stopped.push({ id: chat.id, chain: chat.chain ?? [] });
+    const { id, chain, cwd, name, messaged, pinned } = chat;
+    stopped.push({ id, chain: chain ?? [], cwd, name, messaged, pinned, ...chatPlace(chat) });
     // Its session can still be listed as busy by the plugin for a while; it is not a chat outside Deck.
     move.own.add(chat.id);
     await closeChat(chat.id, true);
   }
 }
 
-async function reopenMoveChats(stopped) {
+async function reopenMoveChats(stopped, tabs, destination) {
   let reopened = 0;
-  for (const { id, chain } of stopped.splice(0)) {
+  for (const chat of stopped.splice(0)) {
+    const { id, chain, group, space, name } = chat;
     try {
       const [session] = await deck.getAllSessions([id]);
-      if (!session) throw new Error(`no session ${id}`);
-      resumeSession(session, chain);
+      if (session) {
+        resumeSession(session, chain);
+      } else if (chat.messaged) {
+        deck.debugLog('move', `${id}: no session to reopen`);
+        move.warning ||= t('move.error.reopen');
+        continue;
+      } else {
+        const cwd = destination ? rebase(chat.cwd, expandHome(move.from, move.home), destination) : chat.cwd;
+        const tab = tabElement(chat);
+        tab.classList.toggle('is-pinned', Boolean(chat.pinned));
+        const open = tabOrder();
+        const next = open[restoreTabPosition(id, tabs, open)];
+        if (next === undefined) $('tabs').append(tab);
+        else chats.get(next).tab.before(tab);
+        const result = await startChat(cwd, group, space, name, id, tab);
+        if (!result?.ok) throw result?.error || t('projects.error.chat-start');
+        const start = projectStarts.get(id);
+        if (start) start.cwd = cwd;
+      }
       reopened++;
     } catch (error) {
       deck.debugLog('move', `${id}: could not reopen: ${error}`);
@@ -13679,6 +13698,7 @@ async function runFolderMove() {
   if (projectBusy || (!undoing && !move.model)) return;
   projectBusy = true;
   const stopped = [];
+  let tabs;
   const options = moveOptions(move);
   const reviewed = move.model;
   const closing = !undoing && reviewed.blockers.some((blocker) => blocker.pid);
@@ -13702,15 +13722,16 @@ async function runFolderMove() {
     const owners = undoing ? [] : [...projectModel.items.values()].filter((item) => item.kind !== 'chat')
       .map(({ id, kind, name, path, folder }) => ({ id, kind, name, path, folder }));
     moveStep(undoing ? 'undo-chats' : 'chats');
+    tabs = tabOrder();
     await stopMoveChats(stopped);
     if (undoing) moveStep('undo-restore');
     const result = await deck.runFolderMove({
       from: move.from, to: move.to, ...options, owners, reopen: move.reopen, approved: [...move.approved],
       reviewed: undoing ? null : { destination: reviewed.destination, to: reviewed.to, groupFolders: reviewed.groupFolders },
-      undo: move.undo?.owners ?? null,
+      undo: move.undo?.owners ?? null, chatFolders: stopped.filter((chat) => !chat.messaged).map((chat) => chat.cwd),
     });
     if (result.status === 'destinationChanged') {
-      await reopenMoveChats(stopped);
+      await reopenMoveChats(stopped, tabs);
       Object.assign(move, { phase: 'review', step: 1, destination: result.destination,
         conflict: result.destination ? options.conflict ?? 'merge' : null, model: null, error: t('move.destination.changed') });
       return;
@@ -13718,7 +13739,7 @@ async function runFolderMove() {
     if (result.status === 'unapproved') {
       // An undo only closes the apps the user already let the move close.
       if (undoing) throw t('move.error.undo-apps', { apps: result.apps.join(', ') });
-      await reopenMoveChats(stopped);
+      await reopenMoveChats(stopped, tabs);
       const notice = result.allHavePids ? t('move.apps.new') : '';
       Object.assign(move, { phase: 'review', step: 3, model: result.review, notice });
       return;
@@ -13730,7 +13751,7 @@ async function runFolderMove() {
     move.model = result.review;
     move.outcome = result.outcome;
     if (!move.outcome.ok) {
-      await reopenMoveChats(stopped);
+      await reopenMoveChats(stopped, tabs);
       move.phase = 'failed';
       return;
     }
@@ -13742,11 +13763,11 @@ async function runFolderMove() {
     move.to = to;
     if (result.saveError !== null) move.warning = t('move.error.deck', { error: result.saveError });
     if (!undoing) moveStep('reopen');
-    move.reopened = await reopenMoveChats(stopped);
+    move.reopened = await reopenMoveChats(stopped, tabs, to);
     move.phase = move.undo ? 'undone' : 'result';
   } catch (error) {
     move.outcome = { ok: false, rolledBack: false, app: '', error: String(error), restored: [], skipped: [], notes: [], backup: '', unknown };
-    await reopenMoveChats(stopped);
+    await reopenMoveChats(stopped, tabs);
     move.phase = 'failed';
   } finally {
     projectBusy = false;

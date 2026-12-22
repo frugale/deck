@@ -97,7 +97,7 @@ fn path_key(path: &Path) -> String {
 }
 
 // pathlib compares Windows paths case-insensitively and regards the base itself as relative.
-fn relative<'a>(path: &'a Path, base: &Path) -> Option<&'a Path> {
+pub(crate) fn relative<'a>(path: &'a Path, base: &Path) -> Option<&'a Path> {
     let mut parts = path.components();
     for expected in base.components() {
         let actual = parts.next()?;

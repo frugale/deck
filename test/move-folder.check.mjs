@@ -52,12 +52,28 @@ const optionsSource = view('const moveConflictModes', 'async function checkFolde
 const checkSource = view('async function checkFolderMove', 'function moveTarget');
 const flow = optionsSource + view('const movePause =', "moveDialog.addEventListener('cancel'");
 const stepSource = view("window.__TAURI__.event.listen('projects:move-step'", 'function moveChats');
-function moveHarness({ reply, result = { ok: true }, owners = [] } = {}) {
-  const calls = { moves: [], steps: [], offers: [] };
+const chatSource = view('function startChat(', 'const sessionsById') + view('function restoreTabPosition(', '// Tabs that come back');
+function moveHarness({ reply, result = { ok: true }, owners = [], openChats = [] } = {}) {
+  const calls = { moves: [], steps: [], offers: [], opened: [] };
+  const chats = new Map(openChats.map((chat) => [chat.id, { ...chat, state: 'running' }]));
+  const projectStarts = new Map(openChats.filter((chat) => !chat.messaged).map(({ id, cwd }) => [id, { cwd }]));
   const item = (id, kind, name) => [id, { id, kind, name, description: 'Keep this local', path: 'C:/Work/App', folder: null }];
   let emitStep;
   const context = vm.createContext({
-    moveGroupOptions, setTimeout,
+    moveGroupOptions, setTimeout, rebase, expandHome, chats, projectStarts,
+    $: () => ({ append() {} }),
+    tabOrder: () => [...chats.keys()],
+    tabElement: () => ({
+      before() {},
+      classList: { toggle(_name, pinned) { this.pinned = pinned; } },
+    }),
+    chatPlace: ({ group, space }) => ({ group, space }),
+    closeChat: async (id) => chats.delete(id),
+    openChat: async ({ tab, ...chat }) => {
+      calls.opened.push({ ...chat, pinned: tab.classList.pinned });
+      chats.set(chat.id, { ...chat, state: 'running', pinned: tab.classList.pinned, tab });
+      return { ok: true };
+    },
     window: { __TAURI__: { event: { listen: (event, callback) => {
       assert.equal(event, 'projects:move-step');
       emitStep = (step) => callback({ payload: [step] });
@@ -68,7 +84,7 @@ function moveHarness({ reply, result = { ok: true }, owners = [] } = {}) {
       item('workspace:app', 'workspace', 'App'), item('group:deploys', 'group', 'Deploys'), item('chat:one', 'chat', 'Chat'),
     ]) },
     t: (key) => key,
-    moveChats: () => [],
+    moveChats: () => [...chats.values()],
     drawMove: () => {
       const step = vm.runInContext('move.steps?.[move.at]', context);
       if (step === 'apps') calls.steps.push(step);
@@ -76,6 +92,9 @@ function moveHarness({ reply, result = { ok: true }, owners = [] } = {}) {
     refreshAfterProjectChange: async () => {},
     projectUndo: (message, undo) => calls.offers.push({ message, undo }),
     deck: {
+      kill: (id) => { chats.get(id).state = 'exited'; },
+      getAllSessions: async () => [],
+      debugLog: () => {},
       runFolderMove: async (request) => {
         calls.moves.push(JSON.parse(JSON.stringify(request)));
         const step = () => vm.runInContext('move.steps[move.at]', context);
@@ -92,7 +111,7 @@ function moveHarness({ reply, result = { ok: true }, owners = [] } = {}) {
       },
     },
   });
-  vm.runInContext(flow + stepSource, context);
+  vm.runInContext(flow + stepSource + chatSource, context);
   const done = {
     id: 'workspace:app', name: 'App', rename: false, home: 'C:/Users/a', from: 'C:/Work/App', to: 'D:/App', approved: ['Editor'],
     owners: [{ id: 'workspace:app', previous: null, folder: 'D:/App' }, { id: 'group:deploys', previous: 'C:/Work/App/Deploys', folder: 'D:/App/Deploys' }],
@@ -111,7 +130,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(context.move.phase, 'undone');
   assert.deepEqual(calls.moves, [{
     from: 'D:/App', to: 'C:/Work/App', conflict: null, groupFolders: null,
-    owners: [], reopen: true, approved: ['Editor'], reviewed: null, undo: done.owners,
+    owners: [], reopen: true, approved: ['Editor'], reviewed: null, undo: done.owners, chatFolders: [],
   }]);
   assert.deepEqual(calls.steps, ['undo-restore', 'undo-move', 'undo-reopen']);
   assert.equal(context.move.to, 'C:/Work/App');
@@ -227,7 +246,7 @@ for (const conflict of ['merge', 'replace', 'separate']) {
   await context.runFolderMove();
   assert.equal(context.move.phase, 'result');
   assert.deepEqual(calls.moves, [{
-    from, to, conflict, groupFolders: groups, reopen: true, approved: ['Editor'], undo: null,
+    from, to, conflict, groupFolders: groups, reopen: true, approved: ['Editor'], undo: null, chatFolders: [],
     reviewed: { destination, to: target, groupFolders: dry.group_folders },
     owners: [
       { id: 'workspace:app', kind: 'workspace', name: 'App', path: from, folder: null },
@@ -240,17 +259,17 @@ for (const conflict of ['merge', 'replace', 'separate']) {
   await settle();
   assert.deepEqual(calls.moves[1], {
     from: target, to: from, conflict: null, groupFolders: null, reopen: true, approved: ['Editor'],
-    reviewed: null, undo: owners, owners: [],
+    reviewed: null, undo: owners, owners: [], chatFolders: [],
   });
 }
 
 const fresh = reviewed({ from, to, blockers: [{ app: 'Rider', pid: 9 }] }).review;
 async function runReview(options, model = fresh) {
   const { context, calls } = moveHarness(options);
-  context.move = { ...state, phase: 'review', model, approved: new Set(['Editor']), reopen: true };
+  context.move = { ...state, phase: 'review', model, home: 'C:/Users/a', approved: new Set(['Editor']), wait: new Set(), own: new Set(), reopen: true };
   await context.runFolderMove();
   assert.equal(calls.moves.length, 1);
-  return { move: context.move, calls };
+  return { move: context.move, calls, context };
 }
 {
   const { move, calls } = await runReview({ reply: { status: 'destinationChanged', destination } });
@@ -286,6 +305,31 @@ for (const unknown of [false, true]) {
   assert.equal(move.phase, 'failed');
   assert.equal(move.outcome.rolledBack, true);
   assert.deepEqual(calls.steps, ['chats', 'apps', 'run']);
+}
+
+const draft = { id: 'empty', cwd: 'C:\\Work\\App\\src', name: 'Draft', group: 'Deploys', space: 'App', pinned: true };
+const { move: moved, calls: movedCalls, context: movedContext } = await runReview({ openChats: [draft] });
+assert.deepEqual(movedCalls.moves[0].chatFolders, [draft.cwd]);
+assert.deepEqual(movedCalls.opened, [{ ...draft, cwd: 'D:/App/src', resume: false }]);
+assert.equal(moved.reopened, 1);
+assert.equal(moved.warning, '');
+assert.equal(movedContext.projectStarts.get(draft.id).cwd, 'D:/App/src');
+movedContext.startFolderUndo(moved.undoable);
+await settle();
+assert.equal(movedContext.move.phase, 'undone');
+assert.deepEqual(movedCalls.opened.at(-1), { ...draft, cwd: 'C:/Work/App/src', resume: false });
+assert.equal(movedContext.move.warning, '');
+
+for (const result of [{ ok: false }, { ok: false, rolled_back: true }]) {
+  const { move, calls } = await runReview({ openChats: [draft], result });
+  assert.equal(move.phase, 'failed');
+  assert.deepEqual(calls.opened, [{ ...draft, resume: false }]);
+  assert.equal(move.warning, '');
+}
+{
+  const { move, calls } = await runReview({ openChats: [{ ...draft, messaged: true }] });
+  assert.deepEqual(calls.opened, []);
+  assert.equal(move.warning, 'move.error.reopen');
 }
 
 assert.match(bridge, /runFolderMove: \(movement\) => invoke\('projects:move-run', \{ movement \}\)/);

@@ -2,9 +2,9 @@ use crate::folder_move::{self, ConflictMode, GroupFolders, Locations, MoveProgre
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 fn invalid() -> String {
     crate::i18n::t("error.invalid-request", &[])
@@ -113,6 +113,8 @@ pub(crate) struct MoveRun {
     reopen: bool,
     owners: Vec<Owner>,
     undo: Option<Vec<OwnerMove>>,
+    #[serde(default)]
+    chat_folders: HashSet<String>,
 }
 
 #[derive(Deserialize)]
@@ -265,6 +267,13 @@ pub async fn projects_move_run(app: AppHandle, movement: MoveRun) -> MoveRunResu
     let undoing = movement.undo.is_some();
     let result = tauri::async_runtime::spawn_blocking(move || {
         with_move_request(&movement.from, &movement.to, |request| {
+            let chats = events.state::<crate::chat::Chats>();
+            let index = events.state::<crate::index::Index>();
+            let chat_folders: Vec<_> = movement.chat_folders.iter()
+                .filter(|cwd| chats.knows_cwd(&index, cwd) && Path::new(cwd).is_dir())
+                .filter_map(|cwd| folder_move::relative(Path::new(cwd), request.path))
+                .filter(|path| path.components().all(|part| matches!(part, Component::Normal(_))))
+                .collect();
             let request = MoveRequest {
                 conflict: movement.conflict.unwrap_or_default(),
                 group_folders: movement.group_folders.as_ref(),
@@ -302,6 +311,11 @@ pub async fn projects_move_run(app: AppHandle, movement: MoveRun) -> MoveRunResu
             let from = path("from", &movement.from);
             let to = path("to", &movement.to);
             let owners = if outcome["ok"] == true {
+                // Carry over only known chat folders that the move put under its actual destination.
+                for folder in chat_folders {
+                    let moved = Path::new(&to).join(folder);
+                    if moved.is_dir() { chats.pick(moved); }
+                }
                 movement.undo.unwrap_or_else(|| owner_moves(movement.owners, &from, &to, &home))
             } else {
                 Vec::new()
