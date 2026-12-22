@@ -2844,6 +2844,7 @@
   "error.update-frugal-for-move": "Mettez à jour le plugin Frugale pour déplacer les dossiers de projet.",
   "move.title.change": "Changer de dossier",
   "move.destination": "Destination",
+  "move.default-folder": "Dossier par défaut",
   "move.groups": "Groupes",
   "move.step.review": "Vérification",
   "move.steps": "Étapes du changement",

@@ -2982,6 +2982,7 @@
   "error.update-frugal-for-move": "Zaktualizuj wtyczkę Frugale, aby przenosić foldery projektów.",
   "move.title.change": "Zmień folder",
   "move.destination": "Folder docelowy",
+  "move.default-folder": "Folder domyślny",
   "move.groups": "Grupy",
   "move.step.review": "Sprawdź",
   "move.steps": "Etapy zmiany folderu",

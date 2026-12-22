@@ -2844,6 +2844,7 @@
   "error.update-frugal-for-move": "Aggiorna il plugin Frugale per spostare le cartelle dei progetti.",
   "move.title.change": "Cambia cartella",
   "move.destination": "Destinazione",
+  "move.default-folder": "Cartella predefinita",
   "move.groups": "Gruppi",
   "move.step.review": "Verifica",
   "move.steps": "Passaggi del cambio di cartella",

@@ -2842,6 +2842,7 @@
   "error.update-frugal-for-move": "Proje klasörlerini taşımak için Frugale eklentisini güncelleyin.",
   "move.title.change": "Klasörü değiştir",
   "move.destination": "Hedef",
+  "move.default-folder": "Varsayılan klasör",
   "move.groups": "Gruplar",
   "move.step.review": "İncele",
   "move.steps": "Klasör değiştirme adımları",

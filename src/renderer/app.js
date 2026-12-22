@@ -13148,6 +13148,13 @@ function moveWhere() {
   }, 'btn btn--ghost');
   const field = node('div', 'field field--lg to');
   field.append(icon('folder'), input, browse);
+  if (move.defaultTo) {
+    field.append(projectButton(t('move.default-folder'), () => {
+      input.value = move.defaultTo;
+      update();
+      input.focus({ preventScroll: true });
+    }, 'btn btn--ghost'));
+  }
   const status = node('p', 'valid');
   status.id = 'folder-move-valid';
   status.role = 'status';
@@ -13579,14 +13586,14 @@ function inheritedFolderDialog(item, from, to) {
   });
 }
 
-function openFolderMove(node, from, to, { rename }) {
+function openFolderMove(node, from, to, { rename, defaultTo = '' }) {
   const item = node;
   // The caller may still hold the project form open; this dialog opens once that one has closed.
   setTimeout(async () => {
     if (move || moveDialog.open) return;
     if (item.kind === 'group' && !item.folder) return inheritedFolderDialog(item, from, to);
     move = {
-      item, id: item.id, name: item.name, from, to, rename, home: '', phase: 'review', step: 1, check: 0,
+      item, id: item.id, name: item.name, from, to, rename, defaultTo, home: '', phase: 'review', step: 1, check: 0,
       destination: null, conflict: null, groups: new Set(), moveGroupFiles: false, groupDetails: false,
       loading: true, error: '', model: null, approved: new Set(), wait: new Set(), own: new Set(), reopen: true,
       notice: '', warning: '', undo: null, filing: null, status: { text: '', bad: false },
@@ -13610,6 +13617,11 @@ function openFolderMove(node, from, to, { rename }) {
 }
 
 function projectFolderDialog(item, opener) {
+  // A group on an inherited folder only picks its own folder; everything else goes straight to the move steps.
+  if (item.kind !== 'group' || item.folder) {
+    const defaultTo = effectiveFolder({ ...item, folder: null, chatFolder: null }, projectParentPath(item), projectMainFolder());
+    return openFolderMove(item, item.path, item.path, { rename: false, defaultTo: folderChange(item, item.path, defaultTo, null) === 'move' ? defaultTo : '' });
+  }
   const folder = projectFolderOptions(item.kind, projectOwnsFolder(item) ? 'custom' : 'default', item.path,
     () => effectiveFolder({ ...item, folder: null, chatFolder: null }, projectParentPath(item), projectMainFolder()));
   folder.wire(openProjectDialog({

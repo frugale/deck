@@ -2842,6 +2842,7 @@
   "error.update-frugal-for-move": "Aktualisiere das Frugale-Plugin, um Projektordner zu verschieben.",
   "move.title.change": "Ordner wechseln",
   "move.destination": "Ziel",
+  "move.default-folder": "Standardordner",
   "move.groups": "Gruppen",
   "move.step.review": "Prüfen",
   "move.steps": "Schritte des Ordnerwechsels",

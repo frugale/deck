@@ -2842,6 +2842,7 @@
   "error.update-frugal-for-move": "Werk de Frugale-plugin bij om projectmappen te verplaatsen.",
   "move.title.change": "Map wijzigen",
   "move.destination": "Bestemming",
+  "move.default-folder": "Standaardmap",
   "move.groups": "Groepen",
   "move.step.review": "Controleren",
   "move.steps": "Stappen voor het wijzigen van de map",

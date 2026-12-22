@@ -2982,6 +2982,7 @@
   "error.update-frugal-for-move": "Обновите плагин Frugale, чтобы перемещать папки проектов.",
   "move.title.change": "Сменить папку",
   "move.destination": "Папка назначения",
+  "move.default-folder": "Папка по умолчанию",
   "move.groups": "Группы",
   "move.step.review": "Проверка",
   "move.steps": "Этапы смены папки",

@@ -2844,6 +2844,7 @@
   "error.update-frugal-for-move": "Atualize o plugin Frugale para mover pastas de projeto.",
   "move.title.change": "Alterar pasta",
   "move.destination": "Destino",
+  "move.default-folder": "Pasta padrão",
   "move.groups": "Grupos",
   "move.step.review": "Revisar",
   "move.steps": "Etapas da alteração da pasta",

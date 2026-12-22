@@ -2772,6 +2772,7 @@
   "error.update-frugal-for-move": "プロジェクトフォルダーを移動するには Frugale プラグインを更新してください。",
   "move.title.change": "フォルダーを変更",
   "move.destination": "移動先",
+  "move.default-folder": "既定のフォルダー",
   "move.groups": "グループ",
   "move.step.review": "確認",
   "move.steps": "フォルダー変更の手順",

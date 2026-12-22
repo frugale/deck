@@ -2772,6 +2772,7 @@
   "error.update-frugal-for-move": "请更新 Frugale 插件以移动项目文件夹。",
   "move.title.change": "更改文件夹",
   "move.destination": "目标位置",
+  "move.default-folder": "默认文件夹",
   "move.groups": "群组",
   "move.step.review": "检查",
   "move.steps": "更改文件夹的步骤",
