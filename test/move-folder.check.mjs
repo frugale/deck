@@ -295,3 +295,17 @@ assert.match(view('function moveFooter()', 'function moveTitle()'), /if \(move\.
 assert.match(view('function drawMove(', 'const movePause'), /move\.step === 2 \? moveGroups\(\) : moveReview\(\)/);
 
 console.log('move folder check ok');
+
+// A pasted or browsed destination is a single edit: it is checked itself, not the folder it replaced.
+{
+  const where = view('function moveWhere()', 'input.oninput = update;');
+  const context = vm.createContext({
+    cleanPath: (path) => path, clearTimeout: () => {}, setTimeout: () => 1, paintMoveCheck: () => {},
+    input: { value: 'D:/New' }, move: { from: 'C:/Old', to: 'C:/Old', check: 0 },
+    moveInputError: () => context.move.to === context.move.from ? 'same' : '',
+  });
+  vm.runInContext(where.slice(where.indexOf('const update = ')) + 'update();', context);
+  assert.equal(context.move.to, 'D:/New');
+  assert.equal(context.move.error, '');
+  assert.equal(context.move.loading, true);
+}

@@ -13363,7 +13363,8 @@ function moveWhere() {
     const state = move;
     clearTimeout(state.timer);
     state.check++;
-    Object.assign(state, { to: cleanPath(input.value), edited: true, destination: null, conflict: null, model: null, error: moveInputError() });
+    state.to = cleanPath(input.value); // moveInputError reads it
+    Object.assign(state, { edited: true, destination: null, conflict: null, model: null, error: moveInputError() });
     state.loading = !state.error;
     paintMoveCheck();
     if (!state.error) state.timer = setTimeout(() => move === state && checkFolderMove(), 500);
