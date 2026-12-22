@@ -271,6 +271,8 @@
     recordFolderMove: (from, to) => invoke('record:folder-move', { from, to }),
     moveFolder: (from, to, { dryRun = false, closeApps = [], reopen = false, conflict = null, groupFolders = null } = {}) =>
       invoke('projects:move', { from, to, dryRun, closeApps, reopen, conflict, groupFolders }),
+    checkFolderMove: (from, to, { conflict, groupFolders, reviewing }) =>
+      invoke('projects:move-check', { from, to, conflict, groupFolders, reviewing }),
     exportChats: (from, date) => invoke('chats:export', { from, date }),
     importChats: () => invoke('chats:import'),
     importSessions: (ids) => invoke('import:sessions', { ids }),

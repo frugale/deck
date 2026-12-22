@@ -312,6 +312,7 @@ fn main() {
             index::sessions_saved,
             index::record_folder_move,
             projects_move::projects_move,
+            projects_move::projects_move_check,
             chats_export::chats_export,
             chats_export::chats_import,
             index::import_sessions,

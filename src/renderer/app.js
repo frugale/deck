@@ -12893,43 +12893,28 @@ function moveOptions(state) {
 async function checkFolderMove() {
   const state = move;
   const check = ++state.check;
-  const conflict = state.conflict;
   const reviewing = state.step === 3;
-  Object.assign(state, { model: null, error: moveInputError(), loading: false });
-  state.loading = !state.error;
+  const error = moveInputError();
+  Object.assign(state, { model: null, error, loading: !error });
   paintMoveCheck();
-  if (state.error) return;
+  if (error) return;
   const current = () => move === state && state.check === check;
-  let error = '';
-  let model = null;
   try {
-    const options = reviewing ? moveOptions(state) : { conflict };
-    let result = await deck.moveFolder(state.from, state.to, { ...options, dryRun: true });
+    const options = reviewing ? moveOptions(state) : { conflict: state.conflict, groupFolders: null };
+    const result = await deck.checkFolderMove(state.from, state.to, { ...options, reviewing });
     if (!current()) return;
-    state.destination = result.destination ?? null;
-    state.conflict = state.destination ? conflict ?? 'merge' : null;
-    if (reviewing && state.conflict !== conflict) {
-      Object.assign(state, { step: 1, loading: false, error: t('move.destination.changed') });
+    const { destination, conflict, model } = result;
+    const message = result.destinationChanged ? t('move.destination.changed')
+      : result.checkError !== null ? t('move.error.check', { error: result.checkError }) : result.error ?? '';
+    Object.assign(state, { destination, conflict, model, loading: false, error: message });
+    if (model) state.approved = new Set(result.approved);
+    if (result.backToDestination) {
+      state.step = 1;
       return drawMove(true);
     }
-    if (state.conflict !== conflict) {
-      paintMoveCheck();
-      if (state.conflict) result = await deck.moveFolder(state.from, state.to, { conflict: state.conflict, dryRun: true });
-    }
-    if (!current()) return;
-    if (Boolean(result.destination) !== Boolean(state.conflict)) {
-      Object.assign(state, { destination: result.destination ?? null, conflict: result.destination ? 'merge' : null });
-      error = t('move.destination.changed');
-    } else if (result.error) error = result.error;
-    else model = result.review;
   } catch (failure) {
-    error = t('move.error.check', { error: String(failure) });
-  }
-  if (!current()) return;
-  Object.assign(state, { loading: false, error, model });
-  if (model) {
-    state.destination = model.destination;
-    state.approved = new Set(model.blockers.filter((blocker) => blocker.pid).map((blocker) => blocker.app));
+    if (!current()) return;
+    Object.assign(state, { loading: false, error: t('move.error.check', { error: String(failure) }) });
   }
   paintMoveCheck();
 }

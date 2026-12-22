@@ -197,23 +197,25 @@ const checkCalls = [];
 const state = { item: workspace, from, to, step: 1, check: 0, conflict: null, groups: selected, moveGroupFiles: true };
 const checks = vm.createContext({
   move: state, moveInputError: () => '', paintMoveCheck: () => {}, t: (key) => key, moveGroupOptions,
-  deck: { moveFolder: async (from, to, options) => {
+  deck: { checkFolderMove: async (from, to, options) => {
     checkCalls.push(JSON.parse(JSON.stringify(options)));
-    if (!options.conflict) return { error: 'target already exists', from, to, destination };
-    return reviewed({ from, to: destination[options.conflict].to, destination });
+    const conflict = options.conflict ?? 'merge';
+    const model = reviewed({ from, to: destination[conflict].to, destination }).review;
+    return { destination, conflict, model, error: null, checkError: null, destinationChanged: false, backToDestination: false, approved: ['Editor'] };
   } },
 });
 vm.runInContext(optionsSource + checkSource, checks);
 await checks.checkFolderMove();
 assert.equal(state.conflict, 'merge');
-assert.deepEqual(checkCalls, [{ conflict: null, dryRun: true }, { conflict: 'merge', dryRun: true }]);
+assert.deepEqual([...state.approved], ['Editor']);
+assert.deepEqual(checkCalls, [{ conflict: null, groupFolders: null, reviewing: false }]);
 
 for (const conflict of ['merge', 'replace', 'separate']) {
   const target = destination[conflict].to;
   state.conflict = conflict;
   state.step = 3;
   await checks.checkFolderMove();
-  assert.deepEqual(checkCalls.at(-1), { conflict, groupFolders: groups, dryRun: true });
+  assert.deepEqual(checkCalls.at(-1), { conflict, groupFolders: groups, reviewing: true });
   assert.equal(state.model.to, target);
   assert.equal(state.model.destination[conflict].backup, conflict !== 'separate');
 

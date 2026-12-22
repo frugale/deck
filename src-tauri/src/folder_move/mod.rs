@@ -407,7 +407,7 @@ fn inspect_volume(source: &Path, target: &Path, folder: &mut FolderPlan) {
     }
 }
 
-#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ConflictMode {
     #[default]
