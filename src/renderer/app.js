@@ -15,7 +15,7 @@ import { mountNotifications, noticeDuration, readSettings as readNotifySettings 
 import { capPassed, capReached, passCap, switchTarget } from './caps.mjs';
 import { deckFrugalItems, fallbackFrugalRows, frugalItem, isFrugalServer, isFrugalSettingsCommand, itemText, optionEntry, parseFrugalValue, projectFolders, projectName, serializeFrugalValue } from './frugal-settings.mjs';
 
-import { closePlan, deckAccount, expandHome, groupMessages, moveGroupOptions, moveGroupTree, ownerMoves, reviewModel, runOutcome, under } from './move-folder.mjs';
+import { closePlan, deckAccount, expandHome, groupMessages, moveGroupOptions, moveGroupTree, ownerMoves, under } from './move-folder.mjs';
 import { PROJECT_ROOT, canPlace, cleanPath, coalesce, effectiveFolder, folderChange, folderNameError, joinFolder, nameError, ownerKey, ownsFolder, pathError } from './projects.mjs';
 import * as Split from './split.mjs';
 import { treeDrag } from './tree-drag.mjs';
@@ -12652,7 +12652,7 @@ async function checkFolderMove() {
       Object.assign(state, { destination: result.destination ?? null, conflict: result.destination ? 'merge' : null });
       error = t('move.destination.changed');
     } else if (result.error) error = result.error;
-    else model = reviewModel(result);
+    else model = result.review;
   } catch (failure) {
     error = t('move.error.check', { error: String(failure) });
   }
@@ -13488,7 +13488,7 @@ async function runFolderMove() {
       return;
     }
     if (dry.error) throw dry.error;
-    const fresh = reviewModel(dry);
+    const fresh = dry.review;
     const plan = closePlan(fresh.blockers, move.approved);
     if (plan.unapproved.length) {
       // An undo only closes the apps the user already let the move close.
@@ -13504,7 +13504,7 @@ async function runFolderMove() {
     ran = true;
     const result = await deck.moveFolder(move.from, move.to, { ...options, closeApps: plan.pids, reopen: move.reopen && plan.pids.length > 0 });
     ran = false;
-    move.outcome = { ...runOutcome(result), backup: result.backup ?? '', notes: reviewModel(result).notes };
+    move.outcome = result.outcome;
     if (!move.outcome.ok) {
       await reopenMoveChats(stopped);
       move.phase = 'failed';
@@ -13528,7 +13528,7 @@ async function runFolderMove() {
     move.reopened = await reopenMoveChats(stopped);
     move.phase = move.undo ? 'undone' : 'result';
   } catch (error) {
-    move.outcome = { ...runOutcome({ error: String(error) }), unknown: ran };
+    move.outcome = { ok: false, rolledBack: false, app: '', error: String(error), restored: [], skipped: [], notes: [], backup: '', unknown: ran };
     await reopenMoveChats(stopped);
     move.phase = 'failed';
   } finally {

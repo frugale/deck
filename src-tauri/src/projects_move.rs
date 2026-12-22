@@ -105,6 +105,15 @@ pub async fn projects_move(
                 let _ = events.emit(PROGRESS_EVENT, [progress]);
             }
         });
+        // The dialog reads `review` from a dry run and `outcome` from a move.
+        let result = result.map(|mut value| {
+            if dry_run {
+                value["review"] = folder_move::view::review(&value);
+            } else {
+                value["outcome"] = folder_move::view::outcome(&value);
+            }
+            value
+        });
         // An unexpected failure stays an Err, as a Python traceback did, so the renderer reports an unknown outcome.
         result.map_err(|error| error.to_string().lines().collect::<Vec<_>>().join(" "))
     })

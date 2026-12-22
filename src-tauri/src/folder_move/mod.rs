@@ -10,6 +10,7 @@ pub(crate) mod restart;
 mod scan;
 pub(crate) mod sessions;
 mod sql;
+pub(crate) mod view;
 mod xml;
 
 #[cfg(test)]

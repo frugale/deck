@@ -2,35 +2,20 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { cleanPath } from '../src/renderer/projects.mjs';
-import { closePlan, deckAccount, expandHome, groupMessages, moveGroupOptions, moveGroupTree, ownerMoves, rebase, reviewModel, runOutcome, under } from '../src/renderer/move-folder.mjs';
+import { closePlan, deckAccount, expandHome, groupMessages, moveGroupOptions, moveGroupTree, ownerMoves, rebase, under } from '../src/renderer/move-folder.mjs';
 
-const dry = {
-  from: 'C:\\work\\move me', to: 'D:\\moved', backup: 'C:\\backup', transcripts: 3,
-  open_chats: ['idle', 'running'],
-  busy_chats: [{ session: 'running', account: '.claude-claude-5x', pid: null, last_write_s: 18 }],
-  blockers: [{ app: 'Editor', pid: 71, exe: 'C:\\Editor.exe', restartable: true }],
-  updates: [
-    { app: 'Claude transcripts', how: 'rewrite', files: ['a.jsonl', 'b.jsonl'], needs_click: false, note: '' },
-    { app: 'Git', how: 'rewrite', files: ['.gitconfig'], needs_click: false, note: '' },
-    { app: 'GitHub Desktop', how: 're-add', files: ['db'], needs_click: true, note: 'The old entry stays as missing.' },
-  ],
-  manual: [{ app: 'GitHub Desktop', why: 'x', steps: 'y' }, { app: 'Rider', why: 'Locked.', steps: 'Reopen it.' }],
-};
-const model = reviewModel(dry);
-assert.deepEqual(model.rewrites.map((row) => row.app), ['Claude transcripts', 'Git', 'GitHub Desktop']);
-assert.equal(model.rewrites[0].transcripts, 3);
-assert.equal(model.rewrites[2].needsClick, true);
-assert.equal(model.rewrites[2].note, 'The old entry stays as missing.');
-assert.deepEqual(model.notes, [{ app: 'Rider', why: 'Locked.', steps: 'Reopen it.' }]);
-assert.deepEqual(model.chats, [
-  { session: 'idle', busy: false, account: null },
-  { session: 'running', busy: true, account: '.claude-claude-5x' },
-]);
-assert.deepEqual(model.blockers, [{ app: 'Editor', pid: 71, exe: 'C:\\Editor.exe', restartable: true }]);
-assert.deepEqual(reviewModel({}), { from: '', to: '', backup: '', destination: null, groupFolders: {}, rewrites: [], chats: [], blockers: [], notes: [] });
+// The fields Rust adds to each answer (folder_move/view.rs, tested there).
+const reviewed = (dry) => ({ ...dry, review: {
+  from: dry.from ?? '', to: dry.to ?? '', backup: '', destination: dry.destination ?? null, groupFolders: dry.group_folders ?? {},
+  rewrites: [], chats: [], blockers: dry.blockers ?? [], notes: [],
+} });
+const finished = (result) => ({ ...result, outcome: {
+  ok: result.ok === true, rolledBack: result.rolled_back === true, app: '', error: '', restored: [], skipped: [], notes: [], backup: '',
+} });
 
-assert.deepEqual(closePlan(model.blockers, new Set(['Editor'])), { pids: [71], unapproved: [] });
-assert.deepEqual(closePlan(model.blockers, new Set()), { pids: [], unapproved: ['Editor'] });
+const blockers = [{ app: 'Editor', pid: 71, exe: 'C:\\Editor.exe', restartable: true }];
+assert.deepEqual(closePlan(blockers, new Set(['Editor'])), { pids: [71], unapproved: [] });
+assert.deepEqual(closePlan(blockers, new Set()), { pids: [], unapproved: ['Editor'] });
 
 assert.equal(deckAccount([{ id: 'main', configDir: 'C:\\Users\\a\\.claude' }, { id: '5x', configDir: 'C:\\Users\\a\\.claude-claude-5x' }], '.claude-claude-5x').id, '5x');
 assert.equal(deckAccount([], '.claude'), null);
@@ -41,11 +26,6 @@ assert.equal(deckAccount([{ id: 'main', name: 'Renamed' }], 'main').name, 'Renam
 assert.equal(deckAccount([{ id: 'x', name: 'Main', configDir: 'C:\\x' }], 'main'), null);
 assert.equal(deckAccount([home], '.claude'), home);
 assert.equal(deckAccount([home], null), null);
-assert.deepEqual(reviewModel({ busy_chats: [{ session: 's', account: 'main', pid: null }] }).chats, [{ session: 's', busy: true, account: 'main' }]);
-assert.deepEqual(reviewModel({
-  updates: [{ app: 'Codex', how: 'rewrite', files: ['config.toml'] }],
-  manual: [{ app: 'Codex', why: 'state.db is open.', steps: 'Close Codex.' }],
-}).notes, [{ app: 'Codex', why: 'state.db is open.', steps: 'Close Codex.' }]);
 
 assert.equal(under('C:/Work/App/src', 'c:\\work\\app'), true);
 assert.equal(under('C:/Work/App2', 'C:/Work/App'), false);
@@ -66,15 +46,6 @@ assert.deepEqual(ownerMoves(owners, '~/Projects/App', 'D:/Work/App', 'C:/Users/a
   ['group:infra', 'inherited', null, 'D:/Work/App'],
   ['group:deploys', 'subfolder', 'D:/Work/App/Deploys', 'D:/Work/App/Deploys'],
 ]);
-
-const sample = {
-  ok: false, rolled_back: true,
-  items: [{ app: 'Claude transcripts', item: 'x', status: 'failed', error: 'in use' }, { app: 'Git', item: '.gitconfig', status: 'restored' }],
-};
-assert.deepEqual(runOutcome(sample), { ok: false, rolledBack: true, app: 'Claude transcripts', error: 'in use', restored: [sample.items[1]], skipped: [] });
-assert.deepEqual(runOutcome({ ok: false, rolled_back: true, skipped: ['D:/moved kept'] }).skipped, ['D:/moved kept']);
-assert.equal(runOutcome({ error: 'target exists', blockers: [] }).error, 'target exists');
-assert.equal(runOutcome({ ok: true, items: [] }).ok, true);
 
 const locked = (name) => `Frugal: C:\\Deck data\\EBWebView\\${name}: could not check saved paths: [Errno 13] Permission denied: 'C:\\\\Deck data\\\\EBWebView\\\\${name}'`;
 assert.deepEqual(groupMessages([locked('lockfile'), 'Rider: Locked.', locked('Cookies'), '/home/a/x: busy', '/home/a/y: busy']), [
@@ -98,7 +69,7 @@ function undoHarness({ blockers = [], result = { ok: true, items: [] }, preview 
   const calls = { moves: [], options: [], saved: [], recorded: [], steps: [], offers: [] };
   const item = (id, kind, name) => [id, { id, kind, name, description: '' }];
   const context = vm.createContext({
-    cleanPath, closePlan, expandHome, moveGroupOptions, ownerMoves, reviewModel, runOutcome, setTimeout,
+    cleanPath, closePlan, expandHome, moveGroupOptions, ownerMoves, setTimeout,
     move: null, projectBusy: false, projectSignature: '',
     moveDialog: { open: false, showModal() { this.open = true; } },
     projectModel: { items: new Map([item('workspace:app', 'workspace', 'App'), item('group:deploys', 'group', 'Deploys')]) },
@@ -114,7 +85,7 @@ function undoHarness({ blockers = [], result = { ok: true, items: [] }, preview 
         calls.moves.push([from, to, Boolean(options.dryRun), [...options.closeApps ?? []]]);
         calls.options.push(JSON.parse(JSON.stringify(options)));
         calls.steps.push(vm.runInContext('move.steps[move.at]', context));
-        return options.dryRun ? preview(from, to, options) : result;
+        return options.dryRun ? reviewed(preview(from, to, options)) : finished(result);
       },
     },
   });
@@ -225,11 +196,11 @@ const destination = {
 const checkCalls = [];
 const state = { item: workspace, from, to, step: 1, check: 0, conflict: null, groups: selected, moveGroupFiles: true };
 const checks = vm.createContext({
-  move: state, moveInputError: () => '', paintMoveCheck: () => {}, t: (key) => key, reviewModel, moveGroupOptions,
+  move: state, moveInputError: () => '', paintMoveCheck: () => {}, t: (key) => key, moveGroupOptions,
   deck: { moveFolder: async (from, to, options) => {
     checkCalls.push(JSON.parse(JSON.stringify(options)));
     if (!options.conflict) return { error: 'target already exists', from, to, destination };
-    return { from, to: destination[options.conflict].to, destination };
+    return reviewed({ from, to: destination[options.conflict].to, destination });
   } },
 });
 vm.runInContext(optionsSource + checkSource, checks);
@@ -251,7 +222,7 @@ for (const conflict of ['merge', 'replace', 'separate']) {
     preview: (source, target, options) => options.conflict ? dry : { from: source, to: target },
     result: { ok: true, ...dry },
   });
-  context.move = { ...state, phase: 'review', model: reviewModel(dry), approved: new Set(), reopen: true };
+  context.move = { ...state, phase: 'review', model: reviewed(dry).review, approved: new Set(), reopen: true };
   await context.runFolderMove();
   assert.equal(context.move.phase, 'result');
   assert.deepEqual(calls.moves.slice(0, 2), [[from, to, true, []], [from, to, false, []]]);

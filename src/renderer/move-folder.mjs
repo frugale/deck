@@ -1,4 +1,4 @@
-// The pure part of the folder move dialog: paths, and the plugin's JSON mapped to what the dialog shows.
+// The pure part of the folder move dialog: paths, groups and messages. Rust builds its review and outcome (folder_move/view.rs).
 import { cleanPath, joinFolder } from './projects.mjs';
 
 const key = (path) => cleanPath(path ?? '').replace(/\/$/, '').toLowerCase();
@@ -81,36 +81,6 @@ export function deckAccount(accounts, value) {
     ?? list.find((account) => basename(account.configDir) === wanted) ?? null;
 }
 
-export function reviewModel(dry) {
-  const rewrites = new Map();
-  for (const update of dry.updates ?? []) {
-    const entry = rewrites.get(update.app)
-      ?? { app: update.app, how: update.how, files: [], needsClick: false, note: '', transcripts: null };
-    entry.files.push(...update.files ?? []);
-    entry.needsClick ||= Boolean(update.needs_click);
-    entry.note ||= update.note ?? '';
-    if (update.app === 'Claude transcripts') entry.transcripts = dry.transcripts ?? null;
-    rewrites.set(update.app, entry);
-  }
-  const chats = new Map((dry.open_chats ?? []).map((session) => [session, { session, busy: false, account: null }]));
-  for (const chat of dry.busy_chats ?? []) {
-    chats.set(chat.session, { session: chat.session, busy: true, account: chat.account ?? null });
-  }
-  return {
-    from: dry.from ?? '', to: dry.to ?? '', backup: dry.backup ?? '',
-    destination: dry.destination ?? null, groupFolders: dry.group_folders ?? {},
-    rewrites: [...rewrites.values()],
-    chats: [...chats.values()],
-    blockers: (dry.blockers ?? []).map((blocker) => ({
-      app: blocker.app, pid: blocker.pid, exe: blocker.exe ?? '', restartable: blocker.restartable !== false,
-    })),
-    // An app whose update needs a click (GitHub Desktop) is shown once, from there. Other manual items stay,
-    // even for an app with updates: a database it still holds open is skipped and listed here.
-    notes: (dry.manual ?? []).filter((note) => !rewrites.get(note.app)?.needsClick)
-      .map((note) => ({ app: note.app, why: note.why ?? '', steps: note.steps ?? '' })),
-  };
-}
-
 // The pids to close now, from a fresh dry run; `unapproved` are apps the user has not agreed to close.
 export function closePlan(blockers, approved) {
   const pids = [];
@@ -132,17 +102,4 @@ export function groupMessages(texts) {
     else groups.set(id, { text, count: 1 });
   }
   return [...groups.values()];
-}
-
-export function runOutcome(result) {
-  const items = result?.items ?? [];
-  const failed = items.find((item) => item.status === 'failed') ?? null;
-  return {
-    ok: result?.ok === true,
-    rolledBack: result?.rolled_back === true,
-    app: failed?.app ?? '',
-    error: failed?.error ?? result?.error ?? '',
-    restored: items.filter((item) => item.status === 'restored'),
-    skipped: (result?.skipped ?? []).map((entry) => (typeof entry === 'string' ? entry : JSON.stringify(entry))),
-  };
 }
