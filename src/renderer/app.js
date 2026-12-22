@@ -16,7 +16,7 @@ import { capPassed, capReached, passCap, switchTarget } from './caps.mjs';
 import { deckFrugalItems, fallbackFrugalRows, frugalItem, isFrugalServer, isFrugalSettingsCommand, itemText, optionEntry, parseFrugalValue, projectFolders, projectName, serializeFrugalValue } from './frugal-settings.mjs';
 
 import { closePlan, deckAccount, expandHome, groupMessages, moveGroupOptions, moveGroupTree, ownerMoves, under } from './move-folder.mjs';
-import { PROJECT_ROOT, canPlace, cleanPath, coalesce, effectiveFolder, folderChange, folderNameError, joinFolder, nameError, ownerKey, ownsFolder, pathError } from './projects.mjs';
+import { PROJECT_ROOT, canPlace, cleanPath, coalesce, effectiveFolder, folderChange, folderNameError, iconAbout, joinFolder, nameError, ownerKey, ownsFolder, pathError, replacedCount } from './projects.mjs';
 import * as Split from './split.mjs';
 import { treeDrag } from './tree-drag.mjs';
 
@@ -10413,6 +10413,7 @@ const projectsSearch = $('project-search');
 const projectsFoldAll = settingsDialog.querySelector('[data-act="fold-all"]');
 const projectNewGroup = settingsDialog.querySelector('[data-act="new-group"]');
 const projectNewWorkspace = settingsDialog.querySelector('[data-act="new-ws"]');
+const projectAiIcons = settingsDialog.querySelector('[data-act="ai-icons"]');
 const projectOpen = new Set();
 const projectSearchOpen = new Set();
 const projectSeen = new Set();
@@ -10632,6 +10633,8 @@ function nodeMenu(item, anchor, x, y, session) {
   const inProjects = settingsDialog.open ? [] : [action('menu.open-projects', 'projects', () => openInProjects(item))];
   const rename = action('common.rename', 'edit', () => requestAnimationFrame(() => renameInline(item, anchor)), pending);
   const look = action('sidebar.icon.change', 'palette', () => openProjectIconPicker(item, anchor));
+  const groupsInside = (at) => [at.id, ...at.children.filter((child) => child.kind === 'group').flatMap(groupsInside)];
+  const aiLook = action('projects.icon-ai-menu', 'sparkles', () => iconsWithAiDialog(groupsInside(item), anchor));
   const mcp = action('mcp.title', 'plug', () => {
     if (!settingsDialog.open) return openSideMcp(item);
     showSettingsSection('extensions', 'mcp');
@@ -10663,7 +10666,7 @@ function nodeMenu(item, anchor, x, y, session) {
       rename, separator,
       action('projects.new-chat-menu', 'chat', () => newProjectChatDialog(item, anchor)),
       action('projects.new-group-inside', 'folder-plus', () => newProjectDialog('group', item, anchor)),
-      look, ...folder,
+      look, aiLook, ...folder,
       action('projects.convert-group-menu', 'topic', () => convertProjectDialog(item, anchor)),
       separator, mcp, separator, ...inProjects,
       { ...action('projects.remove-workspace-menu', 'trash', () => removeProjectDialog(item, anchor)), danger: true },
@@ -10675,7 +10678,7 @@ function nodeMenu(item, anchor, x, y, session) {
       { ...moveMenu('menu.move-workspace', 'arrow-right', () => moveWorkspaceEntries([item])), disabled: !moveWorkspaceEntries([item]).length },
       separator,
       action('projects.new-chat-menu', 'chat', () => newProjectChatDialog(item, anchor)),
-      look, ...folder,
+      look, aiLook, ...folder,
       action('projects.convert-workspace-menu', 'layers', () => convertProjectDialog(item, anchor)),
       action('projects.merge-menu', 'merge', () => removeProjectDialog(item, anchor, true),
         !projectDestinations([item]).some(([target]) => target.kind === 'group')),
@@ -10998,6 +11001,7 @@ function paintProjectIndexState() {
 function paintProjectIndex(result) {
   paintProjectIndexState();
   projectNewGroup.disabled = projectNewWorkspace.disabled = !currentIndex || Boolean(currentIndex.error);
+  projectAiIcons.disabled = projectNewGroup.disabled || !projectModel.roots.some((item) => item.kind !== 'chat');
   if (!result?.model) return;
   projectSignature = result.signature;
   const { items, roots, count } = result.model;
@@ -11007,6 +11011,7 @@ function paintProjectIndex(result) {
     item.children = item.children.map((at) => items[at]);
   }
   projectModel = { items: new Map(items.map((item) => [item.id, item])), roots: roots.map((at) => items[at]), count };
+  projectAiIcons.disabled = projectNewGroup.disabled || !projectModel.roots.some((item) => item.kind !== 'chat');
   if (projectQuery) {
     for (const item of projectModel.items.values()) {
       if (item.kind === 'chat' || previous.items.has(item.id)) continue;
@@ -11369,6 +11374,7 @@ settingsDialog.addEventListener('keydown', (event) => {
   clearProjectSelection();
 }, true);
 
+projectAiIcons.onclick = (event) => iconsWithAiDialog(projectDestinations().map(([item]) => item.id), event.currentTarget);
 projectNewGroup.onclick = (event) => newProjectDialog('group', null, event.currentTarget);
 projectNewWorkspace.onclick = (event) => newProjectDialog('workspace', null, event.currentTarget);
 $('project-main-folder-edit').onclick = (event) => mainProjectFolderDialog(event.currentTarget);
@@ -12471,6 +12477,245 @@ function convertWorkspaceDialog(item, opener) {
   go(auto ? (S.mode === 'ai' ? 'loading' : 'pick') : 'choose');
   dialog.showModal();
   if (projectConvertAuto() && !auto) named();
+}
+
+// Choose icons with AI: pick workspaces and groups, one model request, then review before and after. One Undo restores all.
+async function applyAiIcons(rows) {
+  await changeProject(t('projects.icons-updated'), async (step) => {
+    for (const { kind, name, icon, color } of rows) {
+      // The same rule as savePickedIcon: the default icon with no tint is no custom icon.
+      const none = icon === (kind === 'workspace' ? 'workspace' : 'topic') && color === 'ink';
+      await step(window.__TAURI__.core.invoke('sidebar_icon_set', {
+        kind, name, icon: none ? null : { type: 'icon', value: icon, color }, upload: null,
+      }));
+    }
+  });
+}
+
+function iconsWithAiDialog(selectedIds, opener) {
+  if (projectsFormDialog.open || projectBusy) return;
+  const dialog = projectsFormDialog;
+  const entries = projectDestinations();
+  const S = { step: 'choose', picked: new Set(selectedIds), instructions: '', model: 'haiku', rows: [], missing: [], token: 0 };
+  const form = node('form');
+  form.noValidate = true;
+  const title = node('h2', 'dialog__title dlg__title');
+  title.id = 'project-dialog-title';
+  const head = node('div', 'dlg__head');
+  head.append(title, projectIconButton('x', t('common.close'), () => dialog.close(), 'btn btn--icon btn--ghost'));
+  const body = node('div', 'dlg__body');
+  const foot = node('div', 'dlg__foot');
+  form.append(head, body, foot);
+
+  const box = (tag, className, ...children) => {
+    const element = node(tag, className);
+    element.append(...children);
+    return element;
+  };
+  const checkbox = (checked, change) => Object.assign(node('input', 'check'), { type: 'checkbox', checked, onchange: change });
+  const cancel = () => projectButton(t('common.cancel'), () => dialog.close(), 'btn btn--ghost');
+  const back = () => projectButton(t('common.back'), () => go('choose'), 'btn btn--ghost');
+  const state = (className, mark, heading, text, ...more) => box('div', `state ${className}`,
+    box('span', 'state__icon', mark), node('p', 'state__title', heading), node('p', 'state__text', text), ...more);
+  const list = (label, rows) => {
+    const element = box('div', 'group__rows cvlist', ...rows);
+    element.setAttribute('role', 'group');
+    element.setAttribute('aria-label', label);
+    return element;
+  };
+  // Sidebar marks are decorative; in this dialog they are the content, so they get a name.
+  const named = (mark, value, color) => {
+    const label = value && [t(`sidebar.icon.label.${value}`), ...(color === 'ink' ? [] : [t(`sidebar.icon.tint.${color}`)])].join(', ');
+    mark.removeAttribute('aria-hidden');
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', label || t('projects.icons-custom'));
+    mark.dataset.tip = label || t('projects.icons-custom');
+    return mark;
+  };
+  // The icon and tint an item shows now; no value for an emoji or an image.
+  const shown = (item) => {
+    const custom = sidebarIcon(item);
+    if (custom && custom.type !== 'icon') return {};
+    const fallback = item.kind === 'workspace' ? 'workspace' : 'topic';
+    return { value: sidebarIconNames.includes(custom?.value) ? custom.value : fallback, color: sidebarTint(custom?.color) };
+  };
+
+  function chooseStep() {
+    const next = projectButton(t('projects.icons-choose'), () => go('loading'), 'btn btn--accent', 'sparkles');
+    const count = node('span');
+    const warn = node('span', 'row__warn');
+    let boxes;
+    const update = () => {
+      const picked = entries.map(([item]) => item).filter((item) => S.picked.has(item.id));
+      all.checked = picked.length === entries.length;
+      all.indeterminate = picked.length > 0 && !all.checked;
+      const replaced = replacedCount(picked, sidebarIcon);
+      count.textContent = tp('projects.icons-selected', picked.length);
+      warn.textContent = replaced ? tp('projects.icons-replaced', replaced) : '';
+      warn.hidden = !replaced;
+      next.disabled = !picked.length;
+    };
+    const toggle = (item, checked) => checked ? S.picked.add(item.id) : S.picked.delete(item.id);
+    const all = checkbox(false, () => {
+      entries.forEach(([item], index) => {
+        boxes[index].checked = all.checked;
+        toggle(item, all.checked);
+      });
+      update();
+    });
+    boxes = entries.map(([item]) => checkbox(S.picked.has(item.id), (event) => {
+      toggle(item, event.target.checked);
+      update();
+    }));
+    const rows = entries.map(([item, depth], index) => {
+      const row = box('label', 'row cvitem cvpick', boxes[index], projectMark(item), node('span', 'cvitem__t', item.name));
+      row.style.setProperty('--depth', depth);
+      return row;
+    });
+
+    const instructions = Object.assign(node('textarea', 'textarea'), {
+      id: 'cw-icon-instr', rows: 3, maxLength: 500, value: S.instructions,
+      placeholder: t('projects.icons-instructions-placeholder'), oninput: () => { S.instructions = instructions.value; },
+    });
+    instructions.setAttribute('aria-describedby', 'cw-icon-instr-hint');
+    const instructionsLabel = node('label', 'row__label', t('projects.convert-instructions'));
+    instructionsLabel.htmlFor = instructions.id;
+    const instructionsHint = node('p', 'row__hint', t('projects.icons-instructions-hint'));
+    instructionsHint.id = 'cw-icon-instr-hint';
+
+    const models = box('div', 'seg', ...[['haiku', 'Haiku'], ['sonnet', 'Sonnet']].map(([value, name]) => box('label', '',
+      Object.assign(node('input'), { type: 'radio', name: 'icons-model', value, checked: S.model === value, onchange: () => { S.model = value; } }),
+      node('span', '', name))));
+    models.setAttribute('role', 'radiogroup');
+    models.setAttribute('aria-labelledby', 'cw-icon-model');
+    models.setAttribute('aria-describedby', 'cw-icon-model-hint');
+    const modelLabel = node('span', 'row__label', t('projects.icons-model'));
+    modelLabel.id = 'cw-icon-model';
+    const modelHint = node('p', 'row__hint', t('projects.icons-model-hint'));
+    modelHint.id = 'cw-icon-model-hint';
+
+    const summary = box('p', 'hint', count, warn);
+    summary.setAttribute('role', 'status');
+    update();
+    return {
+      content: box('div', 'cvstep cvicons',
+        box('label', 'cvtools cvall', all, node('span', '', t('projects.icons-all'))),
+        list(t('projects.tree'), rows), summary,
+        box('div', 'group__rows',
+          box('div', 'row', box('div', 'row__text', instructionsLabel, instructions, instructionsHint)),
+          box('div', 'row', box('div', 'row__text', modelLabel, modelHint), box('div', 'row__ctl', models)))),
+      actions: [cancel(), next],
+    };
+  }
+
+  function loadingStep(token) {
+    const picked = entries.map(([item]) => item).filter((item) => S.picked.has(item.id));
+    const skeleton = box('div', 'box cvskel', ...Array.from({ length: 6 }, () => node('span', 'skel')));
+    skeleton.setAttribute('aria-hidden', 'true');
+    const content = box('div', 'cvstep', state('cvstate', node('span', 'spinner'),
+      tp('projects.icons-reading', picked.length), t('projects.icons-reading-text')), skeleton);
+    content.setAttribute('aria-busy', 'true');
+    S.proposing = token;
+    const settled = () => { if (S.proposing === token) S.proposing = 0; };
+    const choose = async () => {
+      const answered = new Map();
+      const batchSize = 100; // organizer.rs ICON_ITEMS: icons_propose rejects more per call.
+      for (let at = 0; at < picked.length; at += batchSize) {
+        const reply = await window.__TAURI__.core.invoke('icons_propose', {
+          items: picked.slice(at, at + batchSize).map((item) => ({ kind: item.kind, name: item.name, about: iconAbout(item) })),
+          model: S.model, instructions: S.instructions.trim(),
+        });
+        if (!dialog.open || S.token !== token) return settled();
+        if (reply?.error || !Array.isArray(reply?.items)) throw reply?.error ?? t('error.invalid-request');
+        for (const row of reply.items) answered.set(ownerKey(row.kind, row.name), row);
+      }
+      settled();
+      S.missing = picked.filter((item) => !answered.has(ownerKey(item.kind, item.name)));
+      S.rows = picked.flatMap((item) => {
+        const row = answered.get(ownerKey(item.kind, item.name));
+        const now = shown(item);
+        return !row || (now.value === row.icon && now.color === row.color) ? [] : [{ item, icon: row.icon, color: row.color, checked: true }];
+      });
+      go('review');
+    };
+    choose().catch((error) => {
+      settled();
+      if (!dialog.open || S.token !== token) return;
+      const failed = state('state--bad cvstate', icon('alert'), t('projects.icons-failed'), String(error),
+        projectButton(t('common.retry'), () => go('loading')));
+      failed.setAttribute('role', 'alert');
+      body.firstElementChild.replaceWith(box('div', 'cvstep', failed));
+      foot.replaceChildren(back());
+    });
+    return { content, actions: [cancel()] };
+  }
+
+  function reviewStep() {
+    const apply = projectButton(t('projects.icons-apply'), null, 'btn btn--accent', 'check');
+    apply.type = 'submit';
+    const update = () => { apply.disabled = !S.rows.some((row) => row.checked); };
+    const rows = S.rows.map((row) => {
+      const before = shown(row.item);
+      const arrow = icon('arrow-right');
+      arrow.classList.add('icon--sm');
+      const check = checkbox(row.checked, () => {
+        row.checked = check.checked;
+        update();
+      });
+      return box('label', 'row cvitem cvpick', check, node('span', 'cvitem__t', row.item.name),
+        named(projectMark(row.item), before.value, before.color), arrow,
+        named(sidebarMark({ kind: row.item.kind, name: row.item.name, fallback: row.icon },
+          { type: 'icon', value: row.icon, color: row.color }), row.icon, row.color));
+    });
+    update();
+    const content = box('div', 'cvstep', rows.length ? list(t('projects.icons-review-title'), rows) : node('p', 'hint', t('projects.icons-same')));
+    if (S.missing.length) content.append(node('p', 'hint', t('projects.icons-missing', { names: S.missing.map((item) => item.name).join(', ') })));
+    return { content, actions: [back(), apply] };
+  }
+
+  // Leaving the AI step stops its run, so Cancel frees the model at once.
+  const stopPropose = () => {
+    if (!S.proposing) return;
+    S.proposing = 0;
+    window.__TAURI__.core.invoke('organizer_stop').catch(() => {});
+  };
+
+  function go(step) {
+    S.step = step;
+    stopPropose();
+    const token = ++S.token;
+    const { content, actions } = step === 'choose' ? chooseStep() : step === 'loading' ? loadingStep(token) : reviewStep();
+    title.textContent = t(step === 'review' ? 'projects.icons-review-title' : 'projects.icons-title');
+    const error = node('p', 'dlg__err');
+    error.setAttribute('role', 'alert');
+    body.replaceChildren(content, error);
+    foot.replaceChildren(...actions);
+    foot.classList.remove('cvfoot');
+    void foot.offsetWidth;
+    foot.classList.add('cvfoot');
+    requestAnimationFrame(() => (body.querySelector('input') ?? foot.querySelector('button'))?.focus());
+  }
+
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const chosen = S.rows.filter((row) => row.checked)
+      .map((row) => ({ kind: row.item.kind, name: row.item.name, icon: row.icon, color: row.color }));
+    if (S.step !== 'review' || !chosen.length || projectBusy) return;
+    projectFormError(form, '');
+    if (await submitProjectForm(form, () => applyAiIcons(chosen))) dialog.close();
+  };
+  dialog.oncancel = (event) => { if (projectBusy) event.preventDefault(); };
+  dialog.onclose = () => {
+    stopPropose();
+    S.token++;
+    dialog.classList.remove('dlg--md');
+    if (opener?.isConnected && !opener.closest('[hidden]')) opener.focus({ preventScroll: true });
+    else focusProject(projectSelected, opener?.dataset.part);
+  };
+  dialog.replaceChildren(form);
+  dialog.classList.add('dlg--md');
+  go('choose');
+  dialog.showModal();
 }
 
 function removeProjectDialog(item, opener, merge = false) {

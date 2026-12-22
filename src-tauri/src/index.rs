@@ -1634,6 +1634,8 @@ pub(crate) const SIDEBAR_COLORS: &[&str] = &[
     "ink", "accent", "cool", "ok", "warn", "pen-red", "pen-amber", "pen-green", "pen-blue",
     "amber", "rose", "violet", "blue", "teal", "green", "sky",
 ];
+// The tints alone, without the older hues: what Choose icons with AI may pick.
+pub(crate) const SIDEBAR_TINTS: &[&str] = SIDEBAR_COLORS.split_at(9).0;
 pub(crate) const SIDEBAR_EMOJI: &[&str] = &[
     "🚀", "🧭", "🌱", "⚡", "🌙", "⭐", "🔥", "✨", "🪐", "🛰️", "💡", "🛠️", "🔧", "🔬", "💻", "⌨️",
     "📁", "📚", "📝", "📌", "📎", "📦", "📊", "🎯", "🎨", "🎬", "🧩", "🤖", "🛡️", "🔑", "💎", "🏷️",

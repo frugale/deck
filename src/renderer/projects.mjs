@@ -76,6 +76,27 @@ export function folderChange(item, from, to, stored) {
   return 'move';
 }
 
+// What Choose icons with AI tells the model about a workspace or group: description, group names and up to 8 chat titles.
+export function iconAbout(item) {
+  const groups = [];
+  const chats = [];
+  function visit(at) {
+    for (const child of at.children) {
+      if (child.kind === 'chat') chats.push(child.name);
+      else {
+        if (item.kind === 'workspace') groups.push(child.name);
+        visit(child);
+      }
+    }
+  }
+  visit(item);
+  // The cut must not split a surrogate pair: the command would reject the text.
+  return [item.description, ...groups, ...chats.slice(0, 8)].filter(Boolean).join('; ').slice(0, 1000).replace(/[\uD800-\uDBFF]$/, '');
+}
+
+// How many of the chosen items already have a custom icon or color.
+export const replacedCount = (items, iconOf) => items.filter((item) => iconOf(item)).length;
+
 // Runs `task` one at a time; calls made during a run share one follow-up run, so no result is discarded.
 export function coalesce(task) {
   let running = null;

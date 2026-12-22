@@ -93,6 +93,12 @@ pub fn pick(app: &AppHandle, feature: Feature) -> Option<Pick> {
     Some(Pick { alias, fallback: fallback_on(&settings), area: feature.key() })
 }
 
+// A Claude model the person picked in a dialog, with the same Haiku fallback.
+pub fn pick_alias(app: &AppHandle, alias: &str, area: &'static str) -> Pick {
+    let settings = app.state::<Mutex<Accounts>>().lock().unwrap().load();
+    Pick { alias: alias.to_owned(), fallback: fallback_on(&settings), area }
+}
+
 impl Pick {
     // The alias to put in the organizer's options, which only take Claude's: a local model's call reads its own ref instead.
     pub fn claude_alias(&self) -> &str { if CLAUDE.contains(&self.alias.as_str()) { &self.alias } else { FALLBACK_MODEL } }
