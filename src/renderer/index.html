@@ -1375,22 +1375,10 @@
     </div>
   </form>
 </dialog>
-<div id="notify-stack" class="notify" role="status" aria-live="polite" data-position="bottom-right">
-<div id="config-toast" class="toast toast--ok" hidden>
-  <span class="toast__dot" aria-hidden="true"></span>
-  <b class="toast__title" data-i18n="config.export.done">Config exported</b>
-  <span class="toast__meta" id="config-encrypted" data-i18n="config.encrypted" hidden>Encrypted</span>
-  <button class="btn btn--icon btn--ghost toast__x" id="config-dismiss" type="button" aria-label="Dismiss notification" data-i18n-aria-label="config.dismiss"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
-  <p class="toast__body" id="config-export-path"></p>
-  <div class="toast__acts"><button class="btn btn--accent toast__btn" type="button" id="config-show-folder" data-tip="Reveal the exported ZIP" data-i18n-tip="config.show-folder.tip" data-i18n="config.show-folder">Show in folder</button></div>
-  <p class="toast__body config-error" id="config-reveal-error" role="alert" hidden></p>
-</div>
-<div id="undo-bar" class="toast" hidden><span class="toast__dot" aria-hidden="true"></span><b id="undo-text" class="toast__title"></b><button id="undo-close" class="btn btn--icon btn--ghost toast__x" type="button" aria-label="Dismiss" data-tip="Dismiss" data-i18n-aria-label="undo.dismiss.label" data-i18n-tip="undo.dismiss.label"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button><div class="toast__acts"><button id="undo-run" class="btn btn--accent toast__btn" type="button" data-tip="Put this back as it was" data-i18n-tip="undo.run.tip" data-i18n="common.undo">Undo</button></div></div>
-</div>
+<div id="notify-stack" class="notify" role="status" aria-live="polite" data-position="bottom-right"></div>
 <dialog id="project-dialog" class="dlg" aria-labelledby="project-dialog-title"></dialog>
 <dialog id="folder-move" class="mv" aria-labelledby="folder-move-title"></dialog>
 
-<div id="zoom-hud" class="toast toast--hud" popover="manual" role="status"><svg class="icon" aria-hidden="true"><use href="#i-zoom"/></svg><span></span></div>
 <div id="tooltip" class="tip" popover="manual" role="tooltip"></div>
 <script type="module" src="./app.js"></script>
 </body>

@@ -158,6 +158,69 @@ clock.advance(5000);
 assert.deepEqual(titles(notes), ['Failed']);
 assert.ok(changes > 0);
 
+// Local feedback remains enabled independently of event kinds and uses the same folding rules.
+stored.set('notify.kind.chat', 'false');
+stored.set('notify.max', '2');
+notes = create();
+notes.show({ key: 'config-export', title: 'Config exported', meta: 'Encrypted', body: 'deck.zip' });
+notes.show({ key: 'undo', title: 'Removed', actions: [{ label: 'Undo' }] });
+const zoom = notes.show({ key: 'zoom', title: '100%', icon: 'i-zoom', duration: 1400 });
+assert.deepEqual([titles(notes), notes.view().more], [['Removed', '100%'], 1]);
+const status = notes.show({ key: 'undo', title: 'Restored' });
+assert.deepEqual(notes.view().items.find(({ id }) => id === status).actions, []);
+notes.toggleExpanded();
+assert.deepEqual(titles(notes), ['Config exported', 'Restored', '100%']);
+assert.equal(notes.view().items[0].meta, 'Encrypted');
+
+// A refreshed short notice keeps its ID and starts its override again even when the user duration is unlimited.
+stored.set('notify.duration', '0');
+clock.advance(1000);
+assert.equal(notes.show({ key: 'zoom', title: '110%', icon: 'i-zoom', duration: 1400 }), zoom);
+clock.advance(900);
+notes.pause(true);
+stored.set('notify.duration', '5');
+notes.apply();
+clock.advance(8000);
+assert.ok(notes.has('zoom'));
+notes.pause(false);
+clock.advance(499);
+assert.ok(notes.has('zoom'));
+clock.advance(1);
+assert.ok(!notes.has('zoom'));
+assert.deepEqual(titles(notes), ['Config exported', 'Restored']);
+clock.advance(4500);
+assert.deepEqual(titles(notes), []);
+stored.clear();
+
+// Zero milliseconds is an explicit override. A pause at the deadline still lets the notice expire on resume.
+notes.show({ key: 'instant', title: 'Transient', duration: 0 });
+notes.pause(true);
+clock.advance(1000);
+assert.ok(notes.has('instant'));
+notes.pause(false);
+clock.advance(0);
+assert.ok(!notes.has('instant'));
+
+// A deferred operation can distinguish a notice closing on its action from dismissal or expiry.
+const closed = [];
+const deferred = (extra = {}) => notes.show({ key: 'snap', title: 'Deleted', duration: 5000,
+  onClose: (reason) => closed.push(reason), ...extra });
+notes.close(deferred(), 'action');
+deferred();
+notes.closeKey('snap');
+deferred();
+clock.advance(5000);
+assert.deepEqual(closed, ['action', undefined, undefined]);
+
+// A reveal error can update a notice without losing its path, actions, or ID, and can keep it open for a retry.
+const exported = { key: 'config-export', title: 'Config exported', meta: 'Encrypted', body: 'deck.zip', actions: [{ label: 'Show in folder' }] };
+const exportId = notes.show(exported);
+assert.equal(notes.show({ ...exported, sticky: true, error: 'Could not reveal the file' }), exportId);
+clock.advance(8000);
+const [item] = notes.view().items;
+assert.deepEqual([item.body, item.meta, item.actions[0].label, item.error], ['deck.zip', 'Encrypted', 'Show in folder', 'Could not reveal the file']);
+notes.close(exportId);
+
 // The stack anchors to the corners of the whole window, clear of its edges, with the top corners below the tab bar,
 // above the sidebar and the details panel rather than offset past them.
 const css = readFileSync(new URL('../src/renderer/app.css', import.meta.url), 'utf8').split('\n');

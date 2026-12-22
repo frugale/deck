@@ -11,7 +11,7 @@ import { trimSilence, encodeWav, joinChunks, dictatedText, afterLeftover, prompt
 import { loadLocale, applyI18n, t, tp, languages, currentLanguage, pickLanguage, ago } from './i18n.mjs';
 import { initTooltips, tooltipPlacement } from './tips.mjs';
 import { createSummaries, lineCapacity, lineChars, lineRoom, visualLines, LINE_MIN, NEEDED_LINES, SUMMARY_ITEMS, TOKENS_PER_TEXT, taskItem, commandItem } from './summaries.mjs';
-import { createNotifications, readSettings as readNotifySettings } from './notifications.mjs';
+import { mountNotifications, noticeDuration, readSettings as readNotifySettings } from './notifications.mjs';
 import { capPassed, capReached, passCap, switchTarget } from './caps.mjs';
 import { deckFrugalItems, fallbackFrugalRows, frugalItem, isFrugalServer, isFrugalSettingsCommand, itemText, optionEntry, parseFrugalValue, projectFolders, projectName, serializeFrugalValue } from './frugal-settings.mjs';
 
@@ -480,96 +480,34 @@ function drawStageHead(chat) {
   chip.dataset.tip = t('stage.sessions.tip', { count });
 }
 
-// Notifications: a stack in a corner of the Deck window. notifications.mjs holds the rules; this draws the stack and feeds it.
-const notifications = createNotifications({ storage: localStorage, onChange: () => drawNotifications() });
 const notifyStack = $('notify-stack');
-// The config export notice and the undo bar are always in the stack, shown or hidden, at its corner edge.
-const fixedNotices = [$('config-toast'), $('undo-bar')];
-const notifyMore = node('button', 'btn toast__more');
-notifyMore.type = 'button';
-notifyMore.onclick = () => notifications.toggleExpanded();
-let notifyNodes = new Map();
+const notifications = mountNotifications(notifyStack, t, {
+  onChange: drawUpdateBadge,
+  renderTitle: (title, item) => {
+    if (item.key !== 'undo') return;
+    bindSummary(title, 'notifications', item.title);
+    return () => boundSummaries.delete(title);
+  },
+});
 
-function notifyToast(item) {
-  const toast = node('div', 'toast');
-  const close = node('button', 'btn btn--icon btn--ghost toast__x');
-  close.type = 'button';
-  close.setAttribute('aria-label', t('notify.close'));
-  close.dataset.tip = t('notify.close');
-  close.append(icon('x'));
-  close.onclick = () => notifications.close(toast.item.id);
-  const bar = node('div', 'toast__bar');
-  bar.append(node('i'));
-  toast.parts = { meta: node('span', 'toast__meta'), close, bar, title: node('b', 'toast__title'), body: node('p', 'toast__body'), acts: node('div', 'toast__acts') };
-  const dot = node('span', 'toast__dot');
-  dot.setAttribute('aria-hidden', 'true');
-  toast.append(dot, toast.parts.title, toast.parts.meta, close, bar, toast.parts.body, toast.parts.acts);
-  return toast;
-}
-
-// Only what changed is redrawn, so a toast keeps its focus and does not play its entrance again.
-function fillToast(toast, item) {
-  toast.item = item;
-  const sig = JSON.stringify([item.tone, item.title, item.body, item.progress, item.actions.map((action) => action.label)]);
-  if (toast.sig === sig) return;
-  toast.sig = sig;
-  const { meta, close, bar, title, body, acts } = toast.parts;
-  toast.className = `toast toast--${item.tone}`;
-  title.textContent = item.title;
-  body.textContent = item.body;
-  body.hidden = !item.body;
-  meta.hidden = bar.hidden = !item.progress;
-  close.hidden = Boolean(item.progress);
-  if (item.progress) {
-    meta.textContent = `${item.progress.done} / ${item.progress.total}`;
-    bar.firstChild.style.setProperty('--p', item.progress.done / item.progress.total);
-  }
-  acts.replaceChildren(...item.actions.map((action, index) => {
-    const button = node('button', index ? 'btn toast__btn' : 'btn btn--accent toast__btn', action.label);
-    button.type = 'button';
-    button.onclick = () => {
-      const current = toast.item.actions[index];
-      if (!current.keep) notifications.close(toast.item.id);
-      current.run(button);
-    };
-    return button;
-  }));
-}
-
-function drawNotifications() {
-  drawUpdateBadge();
-  const { items, more, collapsible } = notifications.view();
-  notifyStack.dataset.position = readNotifySettings(localStorage).position;
-  const shown = new Map();
-  for (const item of items) {
-    const toast = notifyNodes.get(item.id) ?? notifyToast(item);
-    fillToast(toast, item);
-    shown.set(item.id, toast);
-  }
-  notifyNodes = shown;
-  notifyMore.textContent = collapsible ? t('notify.fewer') : t('notify.more', { count: more });
-  notifyMore.setAttribute('aria-expanded', String(collapsible));
-  const list = [...(more || collapsible ? [notifyMore] : []), ...shown.values(), ...fixedNotices];
-  for (const element of [...notifyStack.children]) if (!list.includes(element)) element.remove();
-  list.forEach((element, index) => {
-    if (notifyStack.children[index] !== element) notifyStack.insertBefore(element, notifyStack.children[index] ?? null);
+// Only the topmost modal accepts clicks. Keep the stack there and use the top layer to clear the dialog's clip and scale.
+const notifyDialogs = new Set();
+document.addEventListener('beforetoggle', (event) => {
+  const dialog = event.target;
+  if (!(dialog instanceof HTMLDialogElement)) return;
+  notifyDialogs.delete(dialog);
+  if (event.newState === 'open') notifyDialogs.add(dialog);
+  queueMicrotask(() => {
+    const host = [...notifyDialogs].findLast((candidate) => candidate.matches('dialog:modal')) ?? document.body;
+    if (notifyStack.parentElement === host) return;
+    if (notifyStack.matches(':popover-open')) notifyStack.hidePopover();
+    if (host === document.body) notifyStack.removeAttribute('popover');
+    else notifyStack.setAttribute('popover', 'manual');
+    if (notifyStack.isConnected) host.moveBefore(notifyStack, null);
+    else host.append(notifyStack);
+    if (host !== document.body) notifyStack.showPopover();
   });
-}
-
-// Settings is modal: what sits outside it is covered and takes no clicks, so the stack goes in while it is open.
-settingsDialog.addEventListener('toggle', () => (settingsDialog.open ? settingsDialog : document.body).moveBefore(notifyStack, null));
-
-// Time stops while the pointer or focus is on the stack and while the window is hidden.
-let notifyHeld = false;
-const syncNotifyPause = () => notifications.pause(notifyHeld || document.hidden);
-const holdNotify = (held) => (event) => {
-  if (held || !notifyStack.contains(event.relatedTarget)) notifyHeld = held;
-  syncNotifyPause();
-};
-notifyStack.addEventListener('pointerover', holdNotify(true));
-notifyStack.addEventListener('pointerout', holdNotify(false));
-notifyStack.addEventListener('focusin', holdNotify(true));
-notifyStack.addEventListener('focusout', holdNotify(false));
+}, true);
 
 // A system notification as well, when the window is minimized or not in front and the webview allows it.
 const systemNotices = () => typeof Notification !== 'undefined';
@@ -586,7 +524,7 @@ function systemNotice(title, body, open) {
   } catch { /* The webview refused it: the in-app notice is still there. */ }
 }
 
-// An action is { label, run(button), keep }: its notice closes after it, unless keep is set.
+// System notifications can invoke the first action when that action does not need to keep the notice open.
 function notify(spec) {
   const id = notifications.show(spec);
   const [first] = spec.actions ?? [];
@@ -5377,22 +5315,20 @@ function startLiveClock() {
   liveTimer = setInterval(tick, 2500);
 }
 
-// Same-tab handoff, first beat: a sweep crosses the finished chat while an inline status says it is being saved to history.
+// Same-tab handoff: a sweep crosses the finished chat as it moves to history.
 async function convertToHistory(chat) {
   if (chat.handoff) chat.handoff.converting = true;
   drawHandoff();
   if (chat.root.hidden || !motionAllowed()) return;
+  const key = `handoff:${chat.id}`;
   const sweep = node('div', 'hand-sweep');
   sweep.setAttribute('aria-hidden', 'true');
-  const status = node('div', 'hand-status');
-  status.setAttribute('role', 'status');
-  status.append(node('span', 'spinner'), node('span', '', t('handoff.saving')));
-  $('term-area').append(sweep, status);
+  $('term-area').append(sweep);
+  notifications.show({ key, title: t('handoff.saving'), sticky: true });
   await pause((parseFloat(token('--dur-sweep')) || 0) * 1.25);
-  status.replaceChildren(icon('check'), node('span', '', t('handoff.saved')));
+  if (notifications.has(key)) notifications.show({ key, title: t('handoff.saved'), tone: 'ok', icon: 'i-check' });
   await pause(parseFloat(token('--dur-once')) || 0);
   sweep.remove();
-  status.remove();
 }
 
 // A handoff that opens a new tab: the tab grows in beside the old one.
@@ -7263,7 +7199,7 @@ function zoomMouse(term) {
 // detach: a handoff that leaves the chain's own rules behind, recorded as a rules root once indexed so its rules chain starts fresh; its parent link stays.
 // tab: the tab element a handoff reuses, so no second tab appears.
 async function openChat({ id, cwd, name, resume, group, space, handoff, chain, linkFrom, detach, showHistory = true, tab }) {
-  // A handoff in the same tab turns the finished chat into history first: a sweep and an inline status, then the view chosen in Settings.
+  // A handoff in the same tab turns the finished chat into history first: a sweep and a notice, then the view chosen in Settings.
   const finished = handoff && showHistory && tab ? chats.get(handoff.from) : null;
   const snapshot = finished && handoffHistory() === 'current' ? terminalSnapshot(finished) : '';
   if (finished) await convertToHistory(finished);
@@ -7793,25 +7729,14 @@ window.addEventListener('keydown', (event) => {
 const zoomDeckField = $('zoom-deck');
 const zoomTermField = $('zoom-terminal');
 const zoomLinkField = $('zoom-link');
-const zoomHud = $('zoom-hud');
-let zoomHudTimer;
 
-function showZoomHud(key, value) {
-  const host = [...document.querySelectorAll('dialog:modal')].at(-1) ?? document.body;
-  if (zoomHud.parentElement !== host) host.append(zoomHud);
-  if (!zoomHud.matches(':popover-open')) zoomHud.showPopover();
-  zoomHud.classList.remove('is-leaving', 'is-bump');
-  zoomHud.lastElementChild.textContent = t(key, { percent: value });
-  if (motionAllowed()) {
-    void zoomHud.offsetWidth;
-    zoomHud.classList.add('is-bump');
-  }
-  clearTimeout(zoomHudTimer);
-  const timer = zoomHudTimer = setTimeout(async () => {
-    zoomHud.classList.add('is-leaving');
-    await Promise.allSettled(zoomHud.getAnimations().map((animation) => animation.finished));
-    if (zoomHudTimer === timer) zoomHud.hidePopover();
-  }, parseFloat(token('--dur-loop')));
+function showZoomNotice(key, value) {
+  notifications.show({
+    key: 'zoom',
+    icon: 'i-zoom',
+    title: t(key, { percent: value }),
+    duration: parseFloat(token('--dur-loop')),
+  });
 }
 
 function applyZoom() {
@@ -7856,7 +7781,7 @@ function setZoom(terminal, percent) {
   if (terminal && !terminalFollowsDeck) terminalZoom = percent;
   else deckZoom = percent;
   saveZoom();
-  showZoomHud(terminal ? (terminalFollowsDeck ? 'zoom.hud.both' : 'zoom.hud.terminal') : 'zoom.hud.deck', percent);
+  showZoomNotice(terminal ? (terminalFollowsDeck ? 'zoom.hud.both' : 'zoom.hud.terminal') : 'zoom.hud.deck', percent);
 }
 
 function stepZoom(terminal, direction) {
@@ -7869,7 +7794,7 @@ zoomTermField.onchange = () => setZoom(true, Number(zoomTermField.value));
 zoomLinkField.onchange = () => {
   terminalFollowsDeck = zoomLinkField.checked;
   saveZoom();
-  showZoomHud(terminalFollowsDeck ? 'zoom.hud.follows' : 'zoom.hud.terminal', terminalFollowsDeck ? deckZoom : terminalZoom);
+  showZoomNotice(terminalFollowsDeck ? 'zoom.hud.follows' : 'zoom.hud.terminal', terminalFollowsDeck ? deckZoom : terminalZoom);
 };
 window.addEventListener('keydown', (event) => {
   if (!event.ctrlKey && !event.altKey) return;
@@ -9891,28 +9816,16 @@ window.addEventListener('keydown', (event) => {
   else toggleRecorder();
 }, true);
 
-let undoAction = null;
-// status: a message with nothing to undo, so the bar shows no Undo button.
 function showUndo(text, undo = null, status = false, duration) {
-  undoAction = undo;
-  undoDuration = duration;
-  bindSummary($('undo-text'), 'notifications', text);
-  $('undo-run').hidden = status;
-  $('undo-bar').hidden = false;
-  hideUndoLater();
-}
-
-// The bar goes away on its own: longer text and an Undo stay longer, and never while the pointer or focus is on it.
-let undoTimer = 0;
-let undoDuration;
-function hideUndoLater() {
-  clearTimeout(undoTimer);
-  const bar = $('undo-bar');
-  const ms = undoDuration ?? (Math.max(5000, $('undo-text').textContent.length * 60) + ($('undo-run').hidden ? 0 : 5000));
-  undoTimer = setTimeout(() => {
-    if (bar.matches(':hover, :focus-within')) hideUndoLater();
-    else bar.hidden = true;
-  }, ms);
+  const action = undo && !status ? { label: t('common.undo'), tip: t('undo.run.tip'), run: () => undo() } : null;
+  const short = summaries.view('notifications', text);
+  const displayed = short === text ? text : `${short} ${t('summary.show-original')}`;
+  notifications.show({
+    key: 'undo',
+    title: text,
+    actions: action ? [action] : [],
+    duration: duration ?? noticeDuration(displayed, Boolean(action)),
+  });
 }
 
 // Newest first. A session that is not the first of its chat names that chat; opening one brings its chat back.
@@ -13881,7 +13794,6 @@ const configConfirmPassword = $('config-confirm-password');
 const configSensitive = $('config-sensitive');
 const configSubmitExport = $('config-submit-export');
 let configSource = null;
-let configDestination = null;
 let configPlugins = [];
 let configReload = false;
 
@@ -13928,7 +13840,7 @@ function syncConfigExport() {
 
 $('config-open-export').onclick = () => {
   $('config-offline').checked = configSensitive.checked = false;
-  $('config-toast').hidden = true;
+  notifications.closeKey('config-export');
   configSubmitExport.textContent = t('config.export.action');
   configError('export');
   syncConfigExport();
@@ -13963,14 +13875,9 @@ async function saveConfig() {
     const path = await configCall('pick', { save: true, encrypted: sensitive });
     if (!path) return;
     await configCall('export', { path, offline: $('config-offline').checked, sensitive, password: configPassword.value });
-    configDestination = path;
-    $('config-export-path').textContent = path;
-    $('config-encrypted').hidden = !sensitive;
-    configError('reveal');
-    $('config-toast').hidden = false;
     configBusy(configExport, false);
     closeConfig(configExport);
-    $('config-show-folder').focus();
+    showConfigExport(path, sensitive);
   } catch (error) {
     configError('export', `${t('config.export.failed')} ${error}`);
     configSubmitExport.textContent = t('common.retry');
@@ -13979,14 +13886,39 @@ async function saveConfig() {
     syncConfigExport();
   }
 }
-$('config-dismiss').onclick = () => {
-  $('config-toast').hidden = true;
-  $('config-open-export').focus();
-};
-$('config-show-folder').onclick = async () => {
-  try { await configCall('reveal', { path: configDestination }); }
-  catch (error) { configError('reveal', String(error)); }
-};
+function showConfigExport(path, encrypted) {
+  let dismissed = false;
+  let revealing = false;
+  const notice = {
+    key: 'config-export',
+    tone: 'ok',
+    title: t('config.export.done'),
+    meta: encrypted ? t('config.encrypted') : '',
+    body: path,
+    onClose: () => { dismissed = true; },
+    actions: [{
+      label: t('config.show-folder'),
+      tip: t('config.show-folder.tip'),
+      keep: true,
+      async run(button) {
+        if (revealing) return;
+        revealing = true;
+        button.disabled = true;
+        notifications.show({ ...notice, sticky: true });
+        try {
+          await configCall('reveal', { path });
+          if (!dismissed) notifications.closeKey(notice.key);
+        } catch (error) {
+          if (!dismissed) notifications.show({ ...notice, sticky: true, error: String(error) });
+        } finally {
+          revealing = false;
+          button.disabled = false;
+        }
+      },
+    }],
+  };
+  notifications.show(notice);
+}
 
 function reviewConfig() {
   const { summary, encrypted, filename } = configSource;
@@ -16701,17 +16633,6 @@ $('sort').onclick = () => openAnchoredMenu($('sort'), [
   { head: t('sort.view.label') },
   ...['topics', 'folders'].map((view) => ({ label: t(`sort.view.${view}.label`), tip: t(`sort.view.${view}.tip`), checked: sessionView === view, run: () => setSessionView(view) })),
 ]);
-$('undo-run').onclick = () => {
-  const undo = undoAction;
-  undoAction = null;
-  $('undo-bar').hidden = true;
-  if (undo) undo();
-  else deck.undoLink();
-};
-$('undo-close').onclick = () => {
-  $('undo-bar').hidden = true;
-};
-
 // Deck Rec (Settings > Tools, off by default): the toolbar button and the shortcut open its window (rec.html). While it
 // records, the button shows the time and still opens it, and the shortcut stops the recording.
 const recorderOn = () => localStorage.getItem('recorder') === 'true';
@@ -17049,7 +16970,7 @@ async function sendRecording(id) {
   const result = await settle(deck.recorderForChat(id, local ? voiceModel() : null, local ? deckRec().language ?? 'auto' : null));
   onTranscribe = null;
   if (result.error) return showUndo(t('recordings.send-failed', { error: result.error }), null, true);
-  $('undo-bar').hidden = true;
+  notifications.closeKey('undo');
   if (settingsDialog.open) settingsDialog.close();
   // One readable line: what it is, then the timeline and the key frames it lists.
   const [timeline, ...frames] = result.files;
@@ -17598,7 +17519,6 @@ pollClaudeVersion();
 setInterval(checkClaudeVersion, 30 * 60_000);
 function syncVisibility() {
   document.documentElement.classList.toggle('is-hidden', document.hidden);
-  syncNotifyPause();
   startSidebarClock();
   syncAccountClock();
   drawInfo(chats.get(activeId));
