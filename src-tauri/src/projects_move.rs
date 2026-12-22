@@ -859,6 +859,9 @@ mod tests {
                 for (stage, time) in scan.job.take_times() {
                     eprintln!("{label} {stage}: {} ms", time.as_millis());
                 }
+                if let Ok(path) = std::env::var("FRUGALE_MEASURE_MODEL") {
+                    std::fs::write(path, json!(check.model).to_string()).map_err(one_line)?;
+                }
                 let skipped = check.check_error.or(check.error);
                 eprintln!("{label} total: {} ms, error: {skipped:?}", total.as_millis());
             }
