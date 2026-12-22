@@ -12607,6 +12607,11 @@ function moveInputError() {
   return '';
 }
 
+// "Change folder" opens on the current folder: its same-folder error waits until the destination is edited.
+function moveShownError() {
+  return !move.edited && move.to === move.from && move.error === moveInputError() ? '' : move.error;
+}
+
 const moveConflictModes = ['merge', 'replace', 'separate'];
 
 function moveOptions(state) {
@@ -12669,6 +12674,7 @@ function moveHasBackup() {
 }
 
 function moveSummary() {
+  if (move.error && !moveShownError()) return '';
   const target = moveTarget();
   const destination = moveInputError() ? t('move.destination.invalid')
     : t('move.destination.summary.' + (move.conflict ?? 'change'), { path: target });
@@ -12681,9 +12687,9 @@ function paintMoveCheck() {
   const input = moveDialog.querySelector('#folder-move-to');
   if (!input) return drawMove();
   const focused = moveDialog.querySelector('.conflicts')?.contains(document.activeElement) && document.activeElement.value;
-  input.setAttribute('aria-invalid', String(Boolean(move.error)));
+  input.setAttribute('aria-invalid', String(Boolean(moveShownError())));
   const status = moveDialog.querySelector('.valid');
-  status.dataset.state = move.error ? 'invalid' : move.destination ? 'files' : 'empty';
+  status.dataset.state = moveShownError() ? 'invalid' : move.destination ? 'files' : 'empty';
   status.replaceChildren(...moveValidity());
   moveDialog.querySelector('.conflicts').replaceWith(moveConflicts());
   moveDialog.querySelector('.option--backup').replaceWith(moveBackup());
@@ -12696,6 +12702,7 @@ function paintMoveCheck() {
 
 function moveValidity() {
   if (move.error) {
+    if (!moveShownError()) return [];
     const out = [icon('alert'), node('span', '', move.error)];
     if (!moveInputError()) out.push(projectButton(t('common.retry'), checkFolderMove, 'btn btn--xs'));
     return out;
@@ -13120,12 +13127,12 @@ function moveWhere() {
   heading.append(label);
   const input = Object.assign(node('input', 'mono'), { id: label.htmlFor, type: 'text', value: move.to, spellcheck: false, autocomplete: 'off' });
   input.setAttribute('aria-describedby', 'folder-move-valid');
-  input.setAttribute('aria-invalid', String(Boolean(move.error)));
+  input.setAttribute('aria-invalid', String(Boolean(moveShownError())));
   const update = () => {
     const state = move;
     clearTimeout(state.timer);
     state.check++;
-    Object.assign(state, { to: cleanPath(input.value), destination: null, conflict: null, model: null, error: moveInputError() });
+    Object.assign(state, { to: cleanPath(input.value), edited: true, destination: null, conflict: null, model: null, error: moveInputError() });
     state.loading = !state.error;
     paintMoveCheck();
     if (!state.error) state.timer = setTimeout(() => move === state && checkFolderMove(), 500);
@@ -13158,7 +13165,7 @@ function moveWhere() {
   const status = node('p', 'valid');
   status.id = 'folder-move-valid';
   status.role = 'status';
-  status.dataset.state = move.error ? 'invalid' : move.destination ? 'files' : 'empty';
+  status.dataset.state = moveShownError() ? 'invalid' : move.destination ? 'files' : 'empty';
   status.append(...moveValidity());
   section.append(heading, field, status);
   destination.append(section, moveConflicts(), moveBackup());
