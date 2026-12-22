@@ -94,11 +94,15 @@ pub(crate) fn review(result: &Value) -> Value {
         Value::Null => json!({}),
         groups => groups.clone(),
     };
-    json!({
+    let mut view = json!({
         "from": text(result, "from"), "to": text(result, "to"), "backup": text(result, "backup"),
         "destination": result["destination"], "groupFolders": groups, "rewrites": rewrites(result),
         "chats": chats(result), "blockers": blockers, "notes": notes(result),
-    })
+    });
+    if !result["source_files"].is_null() {
+        view["sourceFiles"] = result["source_files"].clone();
+    }
+    view
 }
 
 pub(crate) fn outcome(result: &Value) -> Value {

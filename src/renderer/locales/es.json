@@ -3047,6 +3047,8 @@
   "move.review.waiting.other": "{count} se esperan",
   "move.review.updates.one": "{count} app se actualiza",
   "move.review.updates.other": "{count} apps se actualizan",
+  "move.review.files.one": "{count} archivo se mueve",
+  "move.review.files.other": "{count} archivos se mueven",
   "handoff.saving": "Guardando este chat en el historial…",
   "handoff.saved": "Guardado en el historial",
   "handoff.snapshot.label": "Chat terminado",

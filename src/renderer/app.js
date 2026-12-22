@@ -13279,10 +13279,14 @@ function moveChatStep() {
   return out;
 }
 
+// Files in the folder that moves; empty when the engine did not count them.
+const moveFileCount = (key) => Number.isInteger(move.model.sourceFiles)
+  ? tp(key, move.model.sourceFiles, { count: move.model.sourceFiles.toLocaleString(currentLanguage()) }) : '';
+
 // Step 4: the folders that move and the apps that get updated.
 function moveChanges() {
   const { root } = moveGroupTree(move.item, expandHome(move.from, move.home), moveTarget(), move.home, move.groups, move.model.groupFolders);
-  const folders = [moveRow('folder', t('move.changes.files', { name: move.name }), node('code', 'meta', moveTarget()))];
+  const folders = [moveRow('folder', t('move.changes.files', { name: move.name }), node('code', 'meta', moveTarget()), moveFileCount('move.files'))];
   const add = (group) => {
     if (group.own) {
       folders.push(moveRow('folder', group.name, node('code', 'meta', group.path),
@@ -13385,7 +13389,8 @@ function moveReview() {
     [t('move.groups'), move.groups.size ? tp('move.groups.selected', move.groups.size, { count: move.groups.size })
       : t('move.review.all-groups', { name: move.name }), 2],
     [t('move.review.chats'), moveChatSummary(use), 3, use.blocked],
-    [t('move.tab.changes'), updates ? tp('move.review.updates', updates, { count: updates }) : t('move.rewritten.none'), 4],
+    [t('move.tab.changes'), [moveFileCount('move.review.files'), updates ? tp('move.review.updates', updates, { count: updates })
+      : t('move.rewritten.none')].filter(Boolean).join(updates ? ', ' : '. '), 4],
   ].map(([key, text, step, bad]) => {
     const row = node('li');
     const value = node('span', 'rows__text', text);

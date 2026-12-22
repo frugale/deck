@@ -3047,6 +3047,8 @@
   "move.review.waiting.other": "{count} sont attendus",
   "move.review.updates.one": "{count} application mise à jour",
   "move.review.updates.other": "{count} applications mises à jour",
+  "move.review.files.one": "{count} fichier déplacé",
+  "move.review.files.other": "{count} fichiers déplacés",
   "handoff.saving": "Enregistrement de ce chat dans l’historique…",
   "handoff.saved": "Enregistré dans l’historique",
   "handoff.snapshot.label": "Chat terminé",

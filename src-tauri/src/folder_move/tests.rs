@@ -1111,6 +1111,9 @@ module.print_move(module.move(source, target, dry_run=True, from_deck=True), Tru
         String::from_utf8_lossy(&oracle.stderr)
     );
     let python: Value = serde_json::from_slice(&oracle.stdout).unwrap();
+    // The Python engine does not count the source files.
+    let mut rust = rust;
+    assert!(rust.as_object_mut().unwrap().remove("source_files").is_some());
     assert_eq!(rust, python);
     assert_eq!(progress, [(0, 1), (1, 1)]);
     assert_eq!(fs::read(transcript).unwrap(), contents);
@@ -1335,6 +1338,7 @@ fn merge_keeps_both_names_and_reverse_restores_destination() {
     );
     let before_undo = run(planned_move(&f, &target, &source), true, |_| {}).unwrap();
     assert_eq!(before_undo["blockers"], json!([]), "{before_undo:#}");
+    assert_eq!(before_undo["source_files"], 4, "{before_undo:#}");
     let undone = run(planned_move(&f, &target, &source), false, |_| {}).unwrap();
     assert_eq!(undone["ok"], true, "{undone:#}");
     assert_eq!(
@@ -1738,12 +1742,16 @@ fn a_check_reuses_its_scan_and_a_run_does_not() {
     let first = f.locations.home.join("first");
     let second = f.locations.home.join("second");
     let job = Arc::new(Job::new());
+    f.create(&source.join("notes"), "top level");
     check(planned_move(&f, &source, &first), &job).unwrap();
     let cached = check(planned_move(&f, &source, &second), &job).unwrap();
     let fresh = run(planned_move(&f, &source, &second), true, |_| {}).unwrap();
     assert_eq!(cached["summary"]["codex"], 1, "{cached:#}");
     assert_eq!(cached["summary"]["claude_transcripts"], 1, "{cached:#}");
     assert_eq!(cached["summary"]["other"], 2, "{cached:#}");
+    // "notes" and "real/file": the folder itself is not a file.
+    assert_eq!(cached["source_files"], 2, "{cached:#}");
+    assert_eq!(super::view::review(&cached)["sourceFiles"], 2);
     assert_eq!(comparable(cached), comparable(fresh));
 
     // The cached check keeps its tree; a run walks it again and sees the new link.

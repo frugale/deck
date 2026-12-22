@@ -3045,6 +3045,8 @@
   "move.review.waiting.other": "op {count} wordt gewacht",
   "move.review.updates.one": "{count} app wordt bijgewerkt",
   "move.review.updates.other": "{count} apps worden bijgewerkt",
+  "move.review.files.one": "{count} bestand wordt verplaatst",
+  "move.review.files.other": "{count} bestanden worden verplaatst",
   "handoff.saving": "Deze chat wordt in de geschiedenis opgeslagen…",
   "handoff.saved": "In de geschiedenis opgeslagen",
   "handoff.snapshot.label": "Afgeronde chat",

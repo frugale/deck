@@ -3045,6 +3045,8 @@
   "move.review.waiting.other": "{count} beklenir",
   "move.review.updates.one": "{count} uygulama güncellenir",
   "move.review.updates.other": "{count} uygulama güncellenir",
+  "move.review.files.one": "{count} dosya taşınır",
+  "move.review.files.other": "{count} dosya taşınır",
   "handoff.saving": "Bu sohbet geçmişe kaydediliyor…",
   "handoff.saved": "Geçmişe kaydedildi",
   "handoff.snapshot.label": "Biten sohbet",

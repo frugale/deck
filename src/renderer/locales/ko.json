@@ -2960,6 +2960,7 @@
   "move.review.reopening.other": "{count}개는 다시 엶",
   "move.review.waiting.other": "{count}개는 완료 대기",
   "move.review.updates.other": "앱 {count}개 업데이트",
+  "move.review.files.other": "파일 {count}개 이동",
   "handoff.saving": "이 채팅을 기록에 저장하는 중…",
   "handoff.saved": "기록에 저장함",
   "handoff.snapshot.label": "끝난 채팅",

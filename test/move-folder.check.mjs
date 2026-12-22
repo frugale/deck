@@ -544,4 +544,20 @@ for (const [phase, cancels] of [['review', 1], ['result', 0], ['failed', 0]]) {
   assert.equal(context.move.loading, true);
 }
 
+// Steps 4 and 5 show the engine's file count, and nothing when there is none.
+{
+  const context = vm.createContext({ move: { model: {} }, currentLanguage: () => 'en-US', tp: (key, _count, vars) => `${key} ${vars.count}` });
+  vm.runInContext(view('const moveFileCount', '// Step 4:'), context);
+  const shown = (sourceFiles) => {
+    context.move.model = { sourceFiles };
+    return vm.runInContext("moveFileCount('move.files')", context);
+  };
+  assert.equal(shown(undefined), '');
+  assert.equal(shown(null), '');
+  assert.equal(shown(0), 'move.files 0');
+  assert.equal(shown(1234), 'move.files 1,234');
+  assert.match(view('function moveChanges()', '// Export first'), /moveFileCount\('move\.files'\)/);
+  assert.match(view('function moveReview()', 'const moveStages'), /moveFileCount\('move\.review\.files'\)/);
+}
+
 console.log('move folder check ok');

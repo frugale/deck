@@ -3045,6 +3045,8 @@
   "move.review.waiting.other": "auf {count} wird gewartet",
   "move.review.updates.one": "{count} App wird aktualisiert",
   "move.review.updates.other": "{count} Apps werden aktualisiert",
+  "move.review.files.one": "{count} Datei wird verschoben",
+  "move.review.files.other": "{count} Dateien werden verschoben",
   "handoff.saving": "Chat wird im Verlauf gespeichert…",
   "handoff.saved": "Im Verlauf gespeichert",
   "handoff.snapshot.label": "Beendeter Chat",

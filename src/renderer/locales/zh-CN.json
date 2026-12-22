@@ -2960,6 +2960,7 @@
   "move.review.reopening.other": "{count} 个重新打开",
   "move.review.waiting.other": "{count} 个等待完成",
   "move.review.updates.other": "更新 {count} 个应用",
+  "move.review.files.other": "移动 {count} 个文件",
   "handoff.saving": "正在将此聊天保存到历史记录…",
   "handoff.saved": "已保存到历史记录",
   "handoff.snapshot.label": "已结束的聊天",

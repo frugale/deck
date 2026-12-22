@@ -3047,6 +3047,8 @@
   "move.review.waiting.other": "{count} si attendono",
   "move.review.updates.one": "{count} app si aggiorna",
   "move.review.updates.other": "{count} app si aggiornano",
+  "move.review.files.one": "{count} file si sposta",
+  "move.review.files.other": "{count} file si spostano",
   "handoff.saving": "Salvataggio di questa chat nella cronologia…",
   "handoff.saved": "Salvata nella cronologia",
   "handoff.snapshot.label": "Chat terminata",

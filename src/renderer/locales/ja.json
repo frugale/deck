@@ -2960,6 +2960,7 @@
   "move.review.reopening.other": "{count} 件は開き直す",
   "move.review.waiting.other": "{count} 件は完了を待つ",
   "move.review.updates.other": "{count} 個のアプリを更新",
+  "move.review.files.other": "{count} ファイルを移動",
   "handoff.saving": "このチャットを履歴に保存しています…",
   "handoff.saved": "履歴に保存しました",
   "handoff.snapshot.label": "終了したチャット",

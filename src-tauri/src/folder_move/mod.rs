@@ -462,6 +462,10 @@ pub(crate) struct MoveProgress {
     pub total: usize,
 }
 
+fn source_files(tree: &filesystem::Tree) -> usize {
+    tree.values().filter(|info| info.is_regular_file()).count()
+}
+
 #[derive(Default)]
 struct MoveReport {
     index: Option<(PathBuf, usize)>,
@@ -792,6 +796,7 @@ fn run_in(
                 .iter()
                 .filter(|path| sessions::is_transcript(path))
                 .count());
+            value["source_files"] = json!(source_files(&folder.entries));
             value["open_chats"] = json!(diagnostics.open_chats);
             value["busy_chats"] = json!(diagnostics.busy);
             advance();

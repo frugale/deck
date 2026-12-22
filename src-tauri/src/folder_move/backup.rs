@@ -1980,6 +1980,7 @@ pub(super) fn reverse(
                 .push(restart::message_blocker(&one_line(error)));
         }
         let mut result = report.json(&mut plan, &sessions, &backup.path);
+        result["source_files"] = json!(super::source_files(&found.0));
         result["open_chats"] = json!(diagnostics.open_chats);
         result["busy_chats"] = json!(diagnostics.busy);
         progress(step(1));
