@@ -454,19 +454,21 @@ pub(crate) fn rename(source: &Path, target: &Path) -> io::Result<()> {
         use windows::core::PCWSTR;
         let from = wide(source)?;
         let to = wide(target)?;
-        unsafe {
-            MoveFileExW(
-                PCWSTR(from.as_ptr()),
-                PCWSTR(to.as_ptr()),
-                MOVE_FILE_FLAGS(0),
-            )
-        }
-        .map_err(|error| {
-            if matches!(error.code().0 as u32, 0x80070050 | 0x800700B7) {
-                exists()
-            } else {
-                io::Error::from_raw_os_error((error.code().0 & 0xffff) as i32)
+        crate::accounts::retry(|| {
+            unsafe {
+                MoveFileExW(
+                    PCWSTR(from.as_ptr()),
+                    PCWSTR(to.as_ptr()),
+                    MOVE_FILE_FLAGS(0),
+                )
             }
+            .map_err(|error| {
+                if matches!(error.code().0 as u32, 0x80070050 | 0x800700B7) {
+                    exists()
+                } else {
+                    io::Error::from_raw_os_error((error.code().0 & 0xffff) as i32)
+                }
+            })
         })
     }
     #[cfg(not(windows))]

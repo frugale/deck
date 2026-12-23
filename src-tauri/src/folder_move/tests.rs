@@ -1974,6 +1974,30 @@ fn the_lock_probe_marks_its_blocker() {
     assert_eq!(locks.len(), 1, "{dry:#}");
 }
 
+#[cfg(windows)]
+#[test]
+fn rename_waits_for_a_brief_refusal() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let f = Fixture::new();
+    let source = f.root.join("old");
+    let target = f.root.join("new");
+    f.create(&source.join("file"), "data");
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(source.join("file"))
+        .unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        drop(held);
+    });
+    filesystem::rename(&source, &target).unwrap();
+    release.join().unwrap();
+    assert_eq!(fs::read_to_string(target.join("file")).unwrap(), "data");
+    assert!(!source.exists());
+}
+
 #[test]
 fn undo_preserves_edits_made_after_a_conflict_move() {
     let f = Fixture::new();

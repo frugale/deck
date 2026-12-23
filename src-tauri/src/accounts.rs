@@ -31,7 +31,7 @@ pub(crate) fn read_strict(file: &Path, fallback: Value) -> Result<Value> {
 pub(crate) fn read_json(file: &Path, fallback: Value) -> Value { read_strict(file, fallback.clone()).unwrap_or(fallback) }
 
 // Windows refuses a file for a moment while another process has it open or is renaming over it.
-fn retry<T>(mut work: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+pub(crate) fn retry<T>(mut work: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
     let deadline = Instant::now() + Duration::from_secs(1);
     loop {
         match work() {
