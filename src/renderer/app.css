@@ -2556,7 +2556,7 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 .mv .result h3 { font-size: 1.125rem; font-weight: 500; text-wrap: balance; }
 .mv .result p { color: var(--color-muted); max-width: 24rem; overflow-wrap: anywhere; }
 .mv .messages { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); }
-.mv .facts { display: grid; gap: var(--space-xs); }
+.mv .facts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); }
 .mv .facts > div { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: var(--space-sm); align-items: baseline; }
 .mv .facts dt { color: var(--color-muted); font-size: var(--text-xs); }
 .mv .facts dd { font: 400 var(--text-xs)/1.45 var(--font-outlier); color: var(--color-ink-2); overflow-wrap: anywhere; }
