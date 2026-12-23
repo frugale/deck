@@ -4731,7 +4731,9 @@ function commandRow(command, oneLine = false) {
 }
 function drawActivitySection(id, items, expanded, row, label) {
   const list = $(`${id}-list`);
-  if (list.closest('details').open) replaceRows(list, items.slice(0, expanded ? items.length : ACTIVITY_SHOWN).flatMap((item) => {
+  const section = list.closest('details');
+  section.hidden = !items.length;
+  if (section.open) replaceRows(list, items.slice(0, expanded ? items.length : ACTIVITY_SHOWN).flatMap((item) => {
     // One entry that cannot be drawn is left out, never the whole section.
     try {
       return [listItem(row(item))];
@@ -4838,10 +4840,10 @@ function drawProcs(chat, data) {
     button.setAttribute('aria-label', `${procName(kind)} ${text}`);
     button.dataset.tip = t('info.procs.sort.tip', { name: procName(kind), value: text });
   }
-  $('info-procs-state').hidden = Boolean(processes.length);
-  if (!processes.length && !$('info-procs-state').firstChild?.classList.contains('state--empty')) {
-    drawInfoLoadState('info-procs-state', 'empty', t('info.procs.empty'), chat);
-  }
+  // Emptied at once: fading out under the rows it stood for would add its height to theirs.
+  $('info-procs-state').hidden = true;
+  $('info-procs-state').replaceChildren();
+  showProcs(chat);
   $('info-procs-plist').hidden = !procListOpen || !processes.length;
   const sorted = [...processes].sort((a, b) => procValue(b, procSort) - procValue(a, procSort));
   const here = sorted.filter((proc) => !proc.background);
@@ -4901,9 +4903,7 @@ function drawInfoLoadState(id, state, message, chat, retry) {
     panel.hidden = false;
     return;
   }
-  const empty = state === 'empty';
-  const edit = empty && chat.state === 'running' ? () => chat.term.focus() : null;
-  const box = emptyState(message, retry || edit, t(empty ? 'info.activity.write' : 'common.retry'));
+  const box = emptyState(message, retry, t('common.retry'));
   box.className = `state state--${state}`;
   if (retry) box.classList.add('state--bad');
   box.firstChild.classList.add('state__text');
@@ -4912,7 +4912,6 @@ function drawInfoLoadState(id, state, message, chat, retry) {
   mark.setAttribute('aria-hidden', 'true');
   if (state !== 'loading') mark.append(icon(retry ? 'circle-alert' : id === 'info-procs-state' ? 'cpu' : 'tasks'));
   box.prepend(mark);
-  if (empty && id === 'info-activity-state') mark.after(node('p', 'state__title', t('info.activity.title')));
   panel.replaceChildren(box);
   panel.hidden = false;
 }
@@ -4920,7 +4919,12 @@ function drawInfoLoadState(id, state, message, chat, retry) {
 let procsPolling;
 let procsFailed = false;
 const procsVisible = (generation) => !document.hidden && generation === infoGeneration && !$('info-panel').hidden && $('info-procs').open;
+// A live chat always has its own process, so a closed section needs no read to know whether it shows.
+const showProcs = (chat) => {
+  $('info-procs').hidden = !['starting', 'running'].includes(chat?.state) || procData?.data.processes.length === 0;
+};
 async function refreshProcs(chat, generation, read = () => deck.processes(chat.id)) {
+  if (generation === infoGeneration) showProcs(chat);
   if (!procsVisible(generation) || procsPolling === generation) return;
   if (chat.state === 'exited' || chat.state === 'error') {
     drawProcs(chat, { processes: [], totals: { cpu_pct: 0, ram_bytes: 0 } });
@@ -5037,6 +5041,7 @@ function syncInfoPanel() {
   activity.replaceChildren();
   procsFailed = false;
   clearProcs();
+  showProcs(open ? chat : null);
   showStatus('info-procs-status', '');
   if (!open) {
     infoRefresh = undefined;
@@ -5070,14 +5075,13 @@ function syncInfoPanel() {
     }));
     if (!readActivity) return;
     polling = true;
-    if (activitySig === undefined || retry) drawInfoLoadState('info-activity-state', 'loading', t('common.loading'), chat);
+    if (retry) drawInfoLoadState('info-activity-state', 'loading', t('common.loading'), chat);
     try {
       const [result] = await (reading ?? read());
       if (document.hidden || generation !== infoGeneration || !result.data) return;
       const { tasks, commands } = result.data;
       failed = false;
-      activity.hidden = Boolean(tasks.length || commands.length);
-      if (!activity.hidden) drawInfoLoadState('info-activity-state', 'empty', t('info.activity.empty'), chat);
+      activity.hidden = true;
       activitySig = result.sig;
       drawSubagents(tasks, commands);
       drawCommands(commands);

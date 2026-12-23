@@ -300,8 +300,6 @@ select.select { height: var(--size-control-sm); min-width: 9rem; padding-inline:
 .state__icon { display: grid; place-items: center; width: var(--size-control); height: var(--size-control); border-radius: var(--radius-pill); background: var(--color-control-2); color: var(--color-ink-2); }
 .state__title { color: var(--color-ink); font-size: var(--text-md); font-weight: 500; }
 .state__text { max-width: 36ch; }
-/* v3: a chat with no activity shows one state instead of empty Tasks, Monitors and Commands. */
-.info__scroll:has(> #info-activity-state:not([hidden]) > .state--empty) > :is(#info-subagents, #info-monitors, #info-commands) { display: none; }
 .state--bad .state__icon { background: var(--color-bad-soft); color: var(--color-bad); }
 .state .btn { margin-block-start: var(--space-2xs); }
 .skel, .sk { position: relative; overflow: hidden; display: block; height: var(--space-sm); border-radius: var(--radius-xs); background: var(--color-control-2); }
@@ -549,7 +547,13 @@ body { container: deck / inline-size; zoom: var(--ui-zoom); height: calc(100dvh 
 .sec__sum { flex: 1; min-width: 0; line-height: 1; overflow: hidden; text-align: end; text-overflow: ellipsis; white-space: nowrap; color: var(--color-muted); font-size: var(--text-meta); font-weight: 400; font-variant-numeric: tabular-nums; }
 .sec__sum b { color: var(--color-ink-2); font-weight: 500; }
 @media (prefers-reduced-motion: no-preference) {
-  .info__scroll > .sec { interpolate-size: allow-keywords; }
+  /* A section with nothing in it is hidden; the first item slides it in from the panel's edge and opens its space. It leaves at once, so a chat switch never shows two chats' sections. */
+  .info__scroll > .sec { interpolate-size: allow-keywords; transition: opacity var(--dur-short) var(--ease-out), translate var(--dur-short) var(--ease-out), block-size var(--dur-short) var(--ease-out), margin-block-end var(--dur-short) var(--ease-out); }
+  @starting-style { .info__scroll > .sec { block-size: 0; margin-block-end: calc(-1 * var(--space-md)); opacity: 0; translate: var(--space-lg) 0; } }
+  /* The panel fades in while its content slides; its width is set once, so the terminal fits once. */
+  .info { transition: opacity var(--dur-short) var(--ease-out); }
+  .info__scroll { transition: translate var(--dur-short) var(--ease-out); }
+  @starting-style { .info { opacity: 0; } .info__scroll { translate: var(--space-lg) 0; } }
   /* Clip only the height: row highlights reach past the section's sides. */
   .info__scroll > .sec::details-content { block-size: 0; overflow: visible clip; opacity: 0; transition: block-size var(--dur-short) var(--ease-out), opacity var(--dur-short) var(--ease-out), content-visibility var(--dur-short) allow-discrete; }
   .info__scroll > .sec[open]::details-content { block-size: auto; opacity: 1; }
