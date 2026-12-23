@@ -1393,20 +1393,22 @@ body { transition: opacity var(--dur-short) var(--ease-out); }
   padding: var(--space-sm) var(--space-md);
   border: 0;
   border-radius: var(--inner-radius);
-  background: var(--color-paper-2);
+  background: var(--color-control-2);
   box-shadow: var(--shadow-float);
   z-index: calc(var(--z-raised) + 2 * var(--z-base));
   transform-origin: top right;
   transition: opacity var(--dur-short) var(--ease-out), translate var(--dur-short) var(--ease-out), scale var(--dur-short) var(--ease-out), display var(--dur-short) allow-discrete;
 }
+/* Its fill is the fields' own, so its note is a darker well. */
+.handoff { --field-bg: var(--color-paper-3); --field-bg-hover: var(--color-paper-2); }
 .handoff > * { flex: none; }
 /* Only the prompt gives way and scrolls, so the buttons stay in view. */
 .handoff > .hp[open] { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 8rem; }
 .handoff[hidden] { opacity: 0; translate: 0 -8px; scale: 0.98; pointer-events: none; }
 @starting-style { .handoff { opacity: 0; translate: 0 -8px; scale: 0.98; } }
-.handoff__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2xs) var(--space-sm); }
+.handoff__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-xs); }
 .handoff__title { margin: 0; font-size: var(--text-md); font-weight: 500; }
-.handoff__status { margin: 0; color: var(--color-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.handoff__status { margin: 0 0 0 auto; color: var(--color-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .handoff__bar { height: var(--size-bar-sm); overflow: hidden; border-radius: var(--radius-pill); background: var(--color-paper-3); }
 .handoff__bar > span { display: block; height: 100%; border-radius: inherit; background: var(--color-ink-2); scale: var(--handoff-left, 1) 1; transform-origin: left; transition: scale var(--dur-tick) var(--ease-linear), background-color var(--dur-short) var(--ease-out); }
 @starting-style { .handoff__bar > span { scale: 1 1; } }
@@ -1435,7 +1437,7 @@ body { transition: opacity var(--dur-short) var(--ease-out); }
   .hp::details-content { block-size: 0; overflow: clip; opacity: 0; transition: block-size var(--dur-tree) var(--ease-out), opacity var(--dur-tree) var(--ease-out), content-visibility var(--dur-tree) allow-discrete; }
   .hp[open]::details-content { block-size: auto; opacity: 1; }
 }
-.handoff__actions { position: sticky; bottom: calc(-1 * var(--space-sm)); display: flex; justify-content: flex-end; gap: var(--space-xs); margin-block-end: calc(-1 * var(--space-sm)); padding-block-end: var(--space-sm); background: var(--color-paper-2); }
+.handoff__actions { position: sticky; bottom: calc(-1 * var(--space-sm)); display: flex; justify-content: flex-end; gap: var(--space-xs); margin-block-end: calc(-1 * var(--space-sm)); padding-block-end: var(--space-sm); background: var(--color-control-2); }
 
 /* The Ctrl+G prompt editor: opens above the bottom bar of its own chat, never a new window. */
 #editor-slot { display: flow-root; }
@@ -1448,11 +1450,12 @@ body { transition: opacity var(--dur-short) var(--ease-out); }
 .editor textarea { min-height: 4.5rem; max-height: 40vh; field-sizing: content; resize: none; padding: var(--space-xs) var(--space-sm); border: 0; border-radius: var(--radius-card); background: var(--field-bg); box-shadow: var(--field-edge); color: var(--color-ink); }
 .editor textarea:focus { background: var(--field-bg-hover); box-shadow: var(--field-edge-focus); outline: none; }
 .editor.is-drop, .handoff.is-drop { outline: 2px dashed var(--color-muted); outline-offset: -2px; }
-/* A due handoff that waits for the chat's running tasks: only the title and the wait show. */
-.handoff.is-waiting > :not(.handoff__head, .handoff__wait) { display: none; }
-.handoff__wait { display: grid; gap: var(--space-xs); }
+/* A due handoff that waits for the chat's running tasks: one line with the wait and its tasks. */
+.handoff.is-waiting { width: fit-content; max-width: calc(100% - 2 * var(--space-xs)); padding: var(--space-xs) var(--space-sm); }
+.handoff.is-waiting > :not(.handoff__wait) { display: none; }
+.handoff__wait { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-xs); }
 .handoff__wait[hidden], .handoff__tasks[hidden] { display: none; }
-.handoff__line { display: flex; align-items: center; gap: var(--space-xs); margin: 0; color: var(--color-ink-2); }
+.handoff__line { display: flex; align-items: center; gap: var(--space-xs); margin: 0; color: var(--color-ink); }
 .handoff__tasks { display: flex; flex-wrap: wrap; gap: var(--space-2xs); margin: 0; padding: 0; list-style: none; }
 .handoff__tasks button.chip { border: 0; cursor: pointer; }
 .handoff__tasks button.chip:hover { background: color-mix(in oklab, var(--chip) 26%, transparent); color: var(--color-ink); }
