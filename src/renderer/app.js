@@ -452,7 +452,7 @@ function render() {
   bindSummary($('notice'), 'errors', notice);
   drawHandoff();
   drawCap();
-  $('mcp-servers').disabled = $('plugins-open').disabled = !chat;
+  $('mcp-servers').disabled = !chat;
   $('path').disabled = !chat;
   $('path').querySelector('span').textContent = chat?.cwd ?? '';
   if (!chat) return;
