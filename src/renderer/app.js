@@ -14009,7 +14009,46 @@ function openFolderMove(node, from, to, { rename, defaultTo = '' }) {
   });
 }
 
+// A workspace that only shows the shared chats folder: a folder of its own and moving everyone's chats are different things.
+function sharedFolderDialog(item, opener) {
+  const modes = node('fieldset');
+  modes.append(node('legend', '', t('projects.folder')));
+  for (const [value, title, hint] of [
+    ['own', t('projects.own-folder'), t('projects.shared-own-hint')],
+    ['move', t('projects.shared-move'), t('projects.shared-move-hint', { path: item.path, name: item.name })],
+  ]) {
+    const label = node('label', 'dlg-option');
+    const input = node('input');
+    Object.assign(input, { type: 'radio', name: 'folder-mode', value, checked: value === 'own' });
+    const text = node('span', '', title);
+    text.append(node('small', '', hint));
+    label.append(input, text);
+    modes.append(label);
+  }
+  const field = projectPathField('');
+  const own = () => modes.querySelector(':checked').value === 'own';
+  const form = openProjectDialog({
+    title: t('projects.change-folder-for', { name: item.name }), note: t('projects.shared-note', { name: item.name }),
+    verb: t('projects.save-folder'), opener, body: [modes, field.line],
+    submit(form) {
+      if (!own()) return async () => {
+        const home = cleanPath(await deck.defaultFolder());
+        openFolderMove(item, item.path, item.path, { rename: false, defaultTo: projectPathKey(home) === projectPathKey(item.path) ? '' : home });
+      };
+      if (pathError(field.input.value)) return projectInvalid(form, 'projects.error.path', field.input);
+      const folder = cleanPath(field.input.value);
+      if (projectPathKey(folder) === projectPathKey(item.path)) return projectInvalid(form, 'projects.error.same-folder', field.input);
+      return () => changeProject(t('projects.folder-updated', { name: item.name }), (step) => step(setProjectMeta(item, item.name, item.description, folder)));
+    },
+  });
+  form?.addEventListener('change', () => {
+    field.line.hidden = !own();
+    form.querySelector('[type="submit"]').textContent = t(own() ? 'projects.save-folder' : 'projects.review-move');
+  });
+}
+
 function projectFolderDialog(item, opener) {
+  if (item.kind === 'workspace' && !item.folder && sessionsHome(item.path) !== cleanPath(item.path)) return sharedFolderDialog(item, opener);
   // A group on an inherited folder only picks its own folder; everything else goes straight to the move steps.
   if (item.kind !== 'group' || item.folder) {
     const defaultTo = effectiveFolder({ ...item, folder: null, chatFolder: null }, projectParentPath(item), projectMainFolder());
