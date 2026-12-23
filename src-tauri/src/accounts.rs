@@ -7,7 +7,7 @@ use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex};
+use std::sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -30,13 +30,42 @@ pub(crate) fn read_strict(file: &Path, fallback: Value) -> Result<Value> {
 
 pub(crate) fn read_json(file: &Path, fallback: Value) -> Value { read_strict(file, fallback.clone()).unwrap_or(fallback) }
 
-pub(crate) fn write_json(file: &Path, data: &Value) -> Result<()> {
+// Windows refuses a file for a moment while another process has it open or is renaming over it.
+fn retry<T>(mut work: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let deadline = Instant::now() + Duration::from_secs(1);
+    loop {
+        match work() {
+            Err(error) if (error.kind() == std::io::ErrorKind::PermissionDenied || matches!(error.raw_os_error(), Some(5 | 32 | 33))) && Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+            done => return done,
+        }
+    }
+}
+
+pub(crate) fn write_json(file: &Path, data: &Value) -> Result<()> { write_atomic(file, &serde_json::to_vec_pretty(data)?) }
+
+fn write_atomic(file: &Path, bytes: &[u8]) -> Result<()> {
+    static SERIAL: AtomicU64 = AtomicU64::new(0);
     fs::create_dir_all(file.parent().ok_or_else(|| crate::i18n::t("error.no-parent-folder", &[]))?)?;
+    // Unique per write: two writers sharing one temporary could rename a half-written file into place.
     let mut temporary = file.as_os_str().to_owned();
-    temporary.push(".tmp");
-    fs::write(&temporary, serde_json::to_vec_pretty(data)?)?;
-    fs::rename(temporary, file)?;
-    Ok(())
+    temporary.push(format!(".{}-{}.tmp", std::process::id(), SERIAL.fetch_add(1, Ordering::Relaxed)));
+    let written = fs::write(&temporary, bytes).and_then(|()| retry(|| fs::rename(&temporary, file)));
+    if written.is_err() { let _ = fs::remove_file(&temporary); }
+    Ok(written?)
+}
+
+// A settings file as found on disk; one that could not be read at all is an error instead.
+enum Stored { Missing, Good(Value, Vec<u8>), Damaged(Vec<u8>) }
+
+fn stored(file: &Path) -> std::io::Result<Stored> {
+    match retry(|| fs::read(file)) {
+        Ok(bytes) => Ok(match serde_json::from_slice::<Value>(&bytes) {
+            Ok(value) if value.is_object() => Stored::Good(value, bytes),
+            _ => Stored::Damaged(bytes),
+        }),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Stored::Missing),
+        Err(error) => Err(error),
+    }
 }
 
 pub(crate) fn trust_claude_folder(file: &Path, folder: &Path) -> Result<()> {
@@ -121,7 +150,45 @@ impl Accounts {
         frugal_dir(&self.store_dir()).or_else(|| frugal_dir(Path::new(string(&account["configDir"]))))
     }
     fn frugal_file(&self) -> PathBuf { crate::compat::data_dir(&self.home).join("accounts.json") }
-    pub(crate) fn load(&self) -> Value { read_json(&self.settings_file(), json!({})) }
+    fn backup_file(&self) -> PathBuf { self.deck_dir().join("settings.json.bak") }
+    fn last_good(&self) -> Option<Value> {
+        match stored(&self.backup_file()) { Ok(Stored::Good(value, _)) => Some(value), _ => None }
+    }
+    pub(crate) fn load(&self) -> Value {
+        match stored(&self.settings_file()) {
+            Ok(Stored::Good(value, _)) => value,
+            _ => self.last_good().unwrap_or_else(|| json!({})),
+        }
+    }
+    // Every change to the settings goes through here, one at a time across threads and processes.
+    // Not re-entrant: `change` must not call another settings writer.
+    pub(crate) fn update<T>(&self, change: impl FnOnce(&mut Value) -> Result<T>) -> Result<T> {
+        static WRITING: Mutex<()> = Mutex::new(());
+        let _writing = WRITING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        fs::create_dir_all(self.deck_dir())?;
+        let lock = fs::OpenOptions::new().write(true).create(true).truncate(false).open(self.deck_dir().join("settings.json.lock"))?;
+        lock.lock()?;
+        let file = self.settings_file();
+        let (mut settings, previous, damaged) = match stored(&file)? {
+            Stored::Missing => (self.last_good().unwrap_or_else(|| json!({})), None, None),
+            Stored::Good(value, bytes) => (value, Some(bytes), None),
+            Stored::Damaged(bytes) => {
+                let good = self.last_good().ok_or_else(|| format!("{} is damaged and has no good copy; it was left as it is", file.display()))?;
+                (good, None, Some(bytes))
+            }
+        };
+        let before = settings.clone();
+        let result = change(&mut settings)?;
+        if damaged.is_none() && settings == before { return Ok(result); }
+        if let Some(bytes) = damaged { write_atomic(&self.deck_dir().join("settings.json.corrupt"), &bytes)?; }
+        if let Some(bytes) = previous { write_atomic(&self.backup_file(), &bytes)?; }
+        write_json(&file, &settings)?;
+        Ok(result)
+    }
+    pub(crate) fn set(&self, key: &str, value: Value) -> Result<()> {
+        self.update(|settings| { object(settings).insert(key.into(), value); Ok(()) })
+    }
+    #[cfg(test)]
     pub(crate) fn save(&self, settings: &Value) -> Result<()> { write_json(&self.settings_file(), settings) }
 
     fn frugal_ids(&self) -> Vec<String> { self.frugal_accounts().iter().filter_map(|e| e["id"].as_str().map(str::to_owned)).collect() }
@@ -162,11 +229,11 @@ impl Accounts {
         let list = self.claude_accounts();
         list.iter().find(|a| a["id"] == self.load()["primary"]).unwrap_or(&list[0]).clone()
     }
-    pub fn set_primary(&self, id: &str) -> Result<()> { let mut s = self.load(); object(&mut s).insert("primary".into(), json!(id)); self.save(&s) }
+    pub fn set_primary(&self, id: &str) -> Result<()> { self.set("primary", json!(id)) }
     pub fn roles(&self) -> bool { self.load()["roles"] != false }
-    pub fn set_roles(&self, on: bool) -> Result<()> { let mut s = self.load(); object(&mut s).insert("roles".into(), json!(on)); self.save(&s) }
+    pub fn set_roles(&self, on: bool) -> Result<()> { self.set("roles", json!(on)) }
     pub fn mouse(&self) -> bool { self.load()["mouse"] != false }
-    pub fn set_mouse(&self, on: bool) -> Result<()> { let mut s = self.load(); object(&mut s).insert("mouse".into(), json!(on)); self.save(&s) }
+    pub fn set_mouse(&self, on: bool) -> Result<()> { self.set("mouse", json!(on)) }
     // Startup path: folds each side account's transcripts into the main account's, then links the folders.
     pub fn unify_accounts(&self) {
         let main = self.home.join(".claude");
@@ -188,12 +255,13 @@ impl Accounts {
         let s = self.load();
         Ok(coalesce(&s[field][Self::mcp_key(scope)?], json!([])))
     }
-    fn set_scope_list(&self, field: &str, scope: &Value, names: &Value) -> Result<()> {
-        let mut s = self.load();
-        let key = Self::mcp_key(scope)?;
-        let map = object(object(&mut s).entry(field).or_insert_with(|| json!({})));
+    fn put_scope_list(settings: &mut Value, field: &str, key: String, names: &Value) {
+        let map = object(object(settings).entry(field).or_insert_with(|| json!({})));
         if array(names).is_empty() { map.remove(&key); } else { map.insert(key, names.clone()); }
-        self.save(&s)
+    }
+    fn set_scope_list(&self, field: &str, scope: &Value, names: &Value) -> Result<()> {
+        let key = Self::mcp_key(scope)?;
+        self.update(|s| { Self::put_scope_list(s, field, key, names); Ok(()) })
     }
     pub fn mcp_off(&self, scope: &Value) -> Result<Value> { self.scope_list("mcpOff", scope) }
     pub fn set_mcp_off(&self, scope: &Value, names: &Value) -> Result<()> { self.set_scope_list("mcpOff", scope, names) }
@@ -212,15 +280,16 @@ impl Accounts {
     }
     pub fn deck_servers(&self) -> Value { self.read_deck_servers().unwrap_or_else(|_| json!({})) }
     pub(crate) fn migrate_deck_servers(&self) -> Result<()> {
-        let mut settings = read_strict(&self.settings_file(), json!({}))?;
-        let Some(old) = settings.get("mcpServers") else { return Ok(()); };
-        let old = old.as_object().ok_or_else(|| crate::i18n::t("error.invalid-deck-mcp-config", &[]))?;
-        let mut config = self.store_mcp_config()?;
-        let servers = object(config.as_object_mut().unwrap().entry("mcpServers").or_insert_with(|| json!({})));
-        for (name, server) in old { servers.entry(name.clone()).or_insert_with(|| server.clone()); }
-        write_json(&self.store_mcp_file(), &config)?;
-        object(&mut settings).remove("mcpServers");
-        self.save(&settings)
+        self.update(|settings| {
+            let Some(old) = settings.get("mcpServers") else { return Ok(()); };
+            let old = old.as_object().ok_or_else(|| crate::i18n::t("error.invalid-deck-mcp-config", &[]))?;
+            let mut config = self.store_mcp_config()?;
+            let servers = object(config.as_object_mut().unwrap().entry("mcpServers").or_insert_with(|| json!({})));
+            for (name, server) in old { servers.entry(name.clone()).or_insert_with(|| server.clone()); }
+            write_json(&self.store_mcp_file(), &config)?;
+            object(settings).remove("mcpServers");
+            Ok(())
+        })
     }
     pub fn add_deck_server(&self, name: &str, config: Value) -> Result<()> {
         let mut s = self.store_mcp_config()?;
@@ -310,31 +379,32 @@ impl Accounts {
     }
     // changes: { name: { accountsOff: [ids], delegates?: bool, kinds?: [kinds], delegateOnly?: bool, auto?: bool } }; omitted fields stay as they were.
     pub fn set_mcp_access(&self, changes: &serde_json::Map<String, Value>) -> Result<()> {
-        let mut s = self.load();
-        let off = object(object(&mut s).entry("mcpAccountsOff").or_insert_with(|| json!({})));
-        for (name, change) in changes {
-            let ids = array(&change["accountsOff"]);
-            if ids.is_empty() { off.remove(name); } else { off.insert(name.clone(), json!(ids)); }
-        }
-        let mut delegate_only = array(&s["mcpDelegateOnly"]).to_vec();
-        let mut auto = array(&s["mcpAuto"]).to_vec();
-        for (name, change) in changes {
-            if let Some(only) = change["delegateOnly"].as_bool() {
-                delegate_only.retain(|known| known != name.as_str());
-                if only && !is_frugal(name) { delegate_only.push(json!(name)); }
+        self.update(|s| {
+            let off = object(object(s).entry("mcpAccountsOff").or_insert_with(|| json!({})));
+            for (name, change) in changes {
+                let ids = array(&change["accountsOff"]);
+                if ids.is_empty() { off.remove(name); } else { off.insert(name.clone(), json!(ids)); }
             }
-            if let Some(on) = change["auto"].as_bool() {
-                auto.retain(|known| known != name.as_str());
-                if on && !is_frugal(name) { auto.push(json!(name)); }
+            let mut delegate_only = array(&s["mcpDelegateOnly"]).to_vec();
+            let mut auto = array(&s["mcpAuto"]).to_vec();
+            for (name, change) in changes {
+                if let Some(only) = change["delegateOnly"].as_bool() {
+                    delegate_only.retain(|known| known != name.as_str());
+                    if only && !is_frugal(name) { delegate_only.push(json!(name)); }
+                }
+                if let Some(on) = change["auto"].as_bool() {
+                    auto.retain(|known| known != name.as_str());
+                    if on && !is_frugal(name) { auto.push(json!(name)); }
+                }
+                if change["delegateOnly"] == true { auto.retain(|known| known != name.as_str()); }
+                else if change["auto"] == true { delegate_only.retain(|known| known != name.as_str()); }
             }
-            if change["delegateOnly"] == true { auto.retain(|known| known != name.as_str()); }
-            else if change["auto"] == true { delegate_only.retain(|known| known != name.as_str()); }
-        }
-        delegate_only.retain(|name| !is_frugal(string(name)));
-        auto.retain(|name| !is_frugal(string(name)) && !delegate_only.contains(name));
-        object(&mut s).insert("mcpDelegateOnly".into(), json!(delegate_only));
-        object(&mut s).insert("mcpAuto".into(), json!(auto));
-        self.save(&s)?;
+            delegate_only.retain(|name| !is_frugal(string(name)));
+            auto.retain(|name| !is_frugal(string(name)) && !delegate_only.contains(name));
+            object(s).insert("mcpDelegateOnly".into(), json!(delegate_only));
+            object(s).insert("mcpAuto".into(), json!(auto));
+            Ok(())
+        })?;
         if changes.values().all(|change| change.get("delegates").is_none() && change.get("kinds").is_none()) { return Ok(()); }
         let file = self.frugal_file();
         with_frugal_lock(&file, || {
@@ -361,14 +431,14 @@ impl Accounts {
         })
     }
     pub fn mcp_global(&self) -> Value { coalesce(&self.load()["mcpGlobal"], json!([])) }
-    pub fn set_mcp_global(&self, names: &Value) -> Result<()> { let mut s = self.load(); object(&mut s).insert("mcpGlobal".into(), names.clone()); self.save(&s) }
+    pub fn set_mcp_global(&self, names: &Value) -> Result<()> { self.set("mcpGlobal", names.clone()) }
     // mcpTargets: each listed server's allowlist entries, by name, from the last `claude mcp list` that showed it.
     pub fn learn_mcp_targets(&self, learned: serde_json::Map<String, Value>) -> Result<()> {
-        let mut s = self.load();
-        let map = object(object(&mut s).entry("mcpTargets").or_insert_with(|| json!({})));
-        if learned.iter().all(|(name, entries)| map.get(name) == Some(entries)) { return Ok(()); }
-        map.extend(learned);
-        self.save(&s)
+        self.update(|s| {
+            let map = object(object(s).entry("mcpTargets").or_insert_with(|| json!({})));
+            map.extend(learned);
+            Ok(())
+        })
     }
     // Claude accounts named as the Accounts panel shows them.
     pub fn labeled_accounts(&self) -> Vec<Value> {
@@ -377,17 +447,19 @@ impl Accounts {
     }
     pub fn rename_mcp_scope(&self, kind: &str, from: &str, to: &str) -> Result<()> {
         if from.to_lowercase() == to.to_lowercase() { return Ok(()); }
-        let old = json!({kind: from});
-        let new = json!({kind: to});
-        for field in ["mcpOff", "mcpOn"] {
-            let names = self.scope_list(field, &old)?;
-            if array(&names).is_empty() { continue; }
-            let mut merged = array(&self.scope_list(field, &new)?).to_vec();
-            for name in array(&names) { if !merged.contains(name) { merged.push(name.clone()); } }
-            self.set_scope_list(field, &new, &json!(merged))?;
-            self.set_scope_list(field, &old, &json!([]))?;
-        }
-        Ok(())
+        let old = Self::mcp_key(&json!({kind: from}))?;
+        let new = Self::mcp_key(&json!({kind: to}))?;
+        self.update(|s| {
+            for field in ["mcpOff", "mcpOn"] {
+                let names = array(&s[field][old.as_str()]).to_vec();
+                if names.is_empty() { continue; }
+                let mut merged = array(&s[field][new.as_str()]).to_vec();
+                for name in names { if !merged.contains(&name) { merged.push(name); } }
+                Self::put_scope_list(s, field, new.clone(), &json!(merged));
+                Self::put_scope_list(s, field, old.clone(), &json!([]));
+            }
+            Ok(())
+        })
     }
 
     // The main account keeps .claude.json in the home folder, the others in their config folder.
@@ -460,10 +532,10 @@ impl Accounts {
     pub fn rename_account(&self, id: &str, name: &Value) -> Result<bool> {
         let clean = slice_utf16(trim(string(name)), 24);
         if clean.is_empty() || !self.claude_accounts().iter().chain(self.frugal_accounts().iter()).any(|a| a["id"] == id) { return Ok(false); }
-        let mut s = self.load();
-        object(object(&mut s).entry("labels").or_insert_with(|| json!({}))).insert(id.into(), json!(clean));
-        self.save(&s)?;
-        Ok(true)
+        self.update(|s| {
+            object(object(s).entry("labels").or_insert_with(|| json!({}))).insert(id.into(), json!(clean));
+            Ok(true)
+        })
     }
     fn caps_apply(&self, id: &str) -> &'static str {
         match self.frugal_accounts().iter().find(|e| e["id"] == id) {
@@ -514,22 +586,24 @@ impl Accounts {
         let n = number(value);
         if !matches!(field, "fiveHour" | "sevenDay") || self.caps_apply(id) != "ok" || !n.is_finite() { return Ok(false); }
         let n = ((n / 5.0 + 0.5).floor() * 5.0).clamp(0.0, 100.0);
-        let mut s = self.load();
-        let mut caps = account_caps(id, &s);
-        caps[field] = json!(n);
-        object(object(&mut s).entry("caps").or_insert_with(|| json!({}))).insert(id.into(), caps);
-        self.save(&s)?;
+        self.update(|s| {
+            let mut caps = account_caps(id, s);
+            caps[field] = json!(n);
+            object(object(s).entry("caps").or_insert_with(|| json!({}))).insert(id.into(), caps);
+            Ok(())
+        })?;
         self.apply_account_caps(id, &Value::Null, now());
         Ok(true)
     }
     pub fn save_reading(&self, id: &str, meters: &Value, at: f64) -> Result<bool> {
         if !truthy(&meters["fiveHour"]) && !truthy(&meters["sevenDay"]) { return Ok(false); }
-        let mut s = self.load();
-        let previous = &s["readings"][id];
-        let reading = json!({"fiveHour": coalesce(&meters["fiveHour"], previous["fiveHour"].clone()),
-            "sevenDay": coalesce(&meters["sevenDay"], previous["sevenDay"].clone()), "at": at});
-        object(object(&mut s).entry("readings").or_insert_with(|| json!({}))).insert(id.into(), reading.clone());
-        self.save(&s)?;
+        let reading = self.update(|s| {
+            let previous = &s["readings"][id];
+            let reading = json!({"fiveHour": coalesce(&meters["fiveHour"], previous["fiveHour"].clone()),
+                "sevenDay": coalesce(&meters["sevenDay"], previous["sevenDay"].clone()), "at": at});
+            object(object(s).entry("readings").or_insert_with(|| json!({}))).insert(id.into(), reading.clone());
+            Ok(reading)
+        })?;
         self.apply_account_caps(id, &reading, at);
         Ok(true)
     }
@@ -552,11 +626,12 @@ impl Accounts {
     pub fn finish_account(&self, account: &Value) -> Result<bool> {
         if !is_signed_in(account) { return Ok(false); }
         ensure_onboarded(Path::new(string(&account["configDir"])))?;
-        let mut s = self.load();
-        let mut list = array(&s["accounts"]).to_vec();
-        list.push(account.clone());
-        object(&mut s).insert("accounts".into(), json!(list));
-        self.save(&s)?;
+        self.update(|s| {
+            let mut list = array(&s["accounts"]).to_vec();
+            list.push(account.clone());
+            object(s).insert("accounts".into(), json!(list));
+            Ok(())
+        })?;
         let _ = join_frugal_pool(account, &self.frugal_file());
         self.unify_accounts();
         Ok(true)
@@ -570,13 +645,14 @@ impl Accounts {
             remove_tree(dir)?;
         }
         leave_frugal_pool(id, &self.frugal_file())?;
-        let mut s = self.load();
-        let kept: Vec<Value> = array(&s["accounts"]).iter().filter(|a| a["id"] != id).cloned().collect();
-        let map = object(&mut s);
-        map.insert("accounts".into(), json!(kept));
-        for key in ["labels", "readings", "caps"] { object(map.entry(key).or_insert_with(|| json!({}))).remove(id); }
-        if map.get("primary").is_some_and(|p| p == id) { map.remove("primary"); }
-        self.save(&s)?;
+        self.update(|s| {
+            let kept: Vec<Value> = array(&s["accounts"]).iter().filter(|a| a["id"] != id).cloned().collect();
+            let map = object(s);
+            map.insert("accounts".into(), json!(kept));
+            for key in ["labels", "readings", "caps"] { object(map.entry(key).or_insert_with(|| json!({}))).remove(id); }
+            if map.get("primary").is_some_and(|p| p == id) { map.remove("primary"); }
+            Ok(())
+        })?;
         self.emails.remove(id);
         Ok(true)
     }
@@ -2026,6 +2102,78 @@ pub(crate) mod tests {
             let resolved = self.0.canonicalize().unwrap();
             assert_eq!(resolved.parent().unwrap(), std::env::temp_dir().canonicalize().unwrap());
             remove_tree(&resolved).unwrap();
+        }
+    }
+
+    #[test]
+    fn settings_survive_concurrent_writers() {
+        let dir = TempDir::new();
+        let a = dir.accounts();
+        let states = json!({"caveman@caveman": "off"});
+        write_json(&a.settings_file(), &json!({"pluginStates": states})).unwrap();
+        let done = AtomicBool::new(false);
+        thread::scope(|scope| {
+            let writers: Vec<_> = (0..10).map(|writer| {
+                let a = a.clone();
+                scope.spawn(move || for round in 0..10 {
+                    let id = format!("id-{writer}-{round}");
+                    a.set_primary(&id).unwrap();
+                    a.save_reading(&id, &json!({"fiveHour": {"used": 1}}), 1.0).unwrap();
+                    a.set_mcp_off(&json!({"group": id}), &json!(["air"])).unwrap();
+                })
+            }).collect();
+            for _ in 0..3 {
+                scope.spawn(|| while !done.load(Ordering::Relaxed) { assert_eq!(a.load()["pluginStates"], states, "a load lost the settings"); });
+            }
+            let results: Vec<_> = writers.into_iter().map(|writer| writer.join()).collect();
+            done.store(true, Ordering::Relaxed);
+            for result in results { result.unwrap(); }
+        });
+        let saved = a.load();
+        assert_eq!(saved["pluginStates"], states);
+        assert!(saved["primary"].as_str().is_some_and(|id| id.starts_with("id-")));
+        for writer in 0..10 {
+            for round in 0..10 {
+                let id = format!("id-{writer}-{round}");
+                assert_eq!(saved["readings"][&id]["at"], json!(1.0), "lost reading {id}");
+                assert_eq!(saved["mcpOff"][format!("group:{id}")], json!(["air"]), "lost scope {id}");
+            }
+        }
+        for entry in fs::read_dir(a.deck_dir()).unwrap() {
+            let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+            assert!(!name.ends_with(".tmp"), "leftover {name}");
+        }
+    }
+
+    #[test]
+    fn damaged_settings_come_back_from_the_last_good_copy() {
+        let dir = TempDir::new();
+        let a = dir.accounts();
+        let corrupt = a.deck_dir().join("settings.json.corrupt");
+        a.set("pluginStates", json!({"caveman@caveman": "off"})).unwrap();
+        a.set("primary", json!("work")).unwrap();
+        a.set("roles", json!(false)).unwrap();
+        let good = json!({"pluginStates": {"caveman@caveman": "off"}, "primary": "work"});
+        assert_eq!(read_json(&a.backup_file(), Value::Null), good);
+        fs::write(a.settings_file(), "{\"primary\": \"wo").unwrap();
+        assert_eq!(a.load(), good);
+        assert!(a.update(|_| Err::<(), _>("refused".into())).is_err());
+        assert!(!corrupt.exists());
+        a.set("mouse", json!(false)).unwrap();
+        assert_eq!(read_json(&a.settings_file(), Value::Null), json!({"pluginStates": {"caveman@caveman": "off"}, "primary": "work", "mouse": false}));
+        assert_eq!(fs::read_to_string(&corrupt).unwrap(), "{\"primary\": \"wo");
+        assert_eq!(read_json(&a.backup_file(), Value::Null), good);
+
+        fs::remove_file(a.settings_file()).unwrap();
+        a.set("primary", json!("home")).unwrap();
+        assert_eq!(a.load(), json!({"pluginStates": {"caveman@caveman": "off"}, "primary": "home"}));
+
+        fs::remove_file(a.backup_file()).unwrap();
+        for damaged in ["{\"primary\": \"wo", "[]", ""] {
+            fs::write(a.settings_file(), damaged).unwrap();
+            assert!(a.set_primary("other").is_err());
+            assert_eq!(fs::read_to_string(a.settings_file()).unwrap(), damaged);
+            assert!(!a.backup_file().exists());
         }
     }
 

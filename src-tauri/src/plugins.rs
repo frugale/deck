@@ -174,10 +174,11 @@ pub fn auto_picks(app: &AppHandle, folder: &Path, group: Option<&str>, workspace
     match result {
         Ok((picked, fresh)) => {
             if fresh {
-                let accounts = state.lock().unwrap();
-                let mut settings = accounts.load();
-                object(object(&mut settings).entry("autoPicks").or_insert_with(|| json!({}))).insert(key, json!({ "candidates": candidates, "picked": picked }));
-                if let Err(error) = accounts.save(&settings) { crate::debug_log!("chat", "Failed to save Auto picks: {error}"); }
+                let saved = state.lock().unwrap().update(|settings| {
+                    object(object(settings).entry("autoPicks").or_insert_with(|| json!({}))).insert(key, json!({ "candidates": candidates, "picked": picked }));
+                    Ok(())
+                });
+                if let Err(error) = saved { crate::debug_log!("chat", "Failed to save Auto picks: {error}"); }
             }
             Some(picked)
         }
@@ -187,10 +188,7 @@ pub fn auto_picks(app: &AppHandle, folder: &Path, group: Option<&str>, workspace
 
 #[tauri::command]
 pub fn auto_picks_clear(accounts: State<'_, Mutex<Accounts>>) -> Result<()> {
-    let accounts = accounts.lock().unwrap();
-    let mut settings = accounts.load();
-    object(&mut settings).remove("autoPicks");
-    accounts.save(&settings).map_err(|e| e.to_string())
+    accounts.lock().unwrap().update(|settings| { object(settings).remove("autoPicks"); Ok(()) }).map_err(|e| e.to_string())
 }
 
 pub(crate) fn list(accounts: &Accounts) -> Value {
@@ -221,10 +219,7 @@ pub fn plugins_list(accounts: State<'_, Mutex<Accounts>>) -> Value { list(&accou
 #[tauri::command]
 pub fn plugins_set(accounts: State<'_, Mutex<Accounts>>, states: Value) -> Result<()> {
     if !states.is_object() { return Err(crate::i18n::t("error.invalid-request", &[]).into()); }
-    let accounts = accounts.lock().unwrap();
-    let mut settings = accounts.load();
-    object(&mut settings).insert("pluginStates".into(), filter_states(&states));
-    accounts.save(&settings).map_err(|e| e.to_string())
+    accounts.lock().unwrap().set("pluginStates", filter_states(&states)).map_err(|e| e.to_string())
 }
 
 // A workspace or group can turn a plugin on or off against the global states: pluginsOn and pluginsOff hold the ids, keyed like the MCP scopes.
@@ -248,13 +243,13 @@ pub fn plugins_scope_set(accounts: State<'_, Mutex<Accounts>>, scope: Value, off
     let key = scope_key(&scope)?;
     let valid = |ids: &Value| ids.as_array().is_some_and(|ids| ids.len() <= 200 && ids.iter().all(|id| id.as_str().is_some_and(|id| !is_frugal_id(id) && valid_id(id))));
     if !valid(&off) || !valid(&on) { return Err(crate::i18n::t("error.invalid-list", &[]).into()); }
-    let accounts = accounts.lock().unwrap();
-    let mut settings = accounts.load();
-    for (field, ids) in [("pluginsOff", &off), ("pluginsOn", &on)] {
-        let map = object(object(&mut settings).entry(field).or_insert_with(|| json!({})));
-        if array(ids).is_empty() { map.remove(&key); } else { map.insert(key.clone(), ids.clone()); }
-    }
-    accounts.save(&settings).map_err(|e| e.to_string())
+    accounts.lock().unwrap().update(|settings| {
+        for (field, ids) in [("pluginsOff", &off), ("pluginsOn", &on)] {
+            let map = object(object(settings).entry(field).or_insert_with(|| json!({})));
+            if array(ids).is_empty() { map.remove(&key); } else { map.insert(key.clone(), ids.clone()); }
+        }
+        Ok(())
+    }).map_err(|e| e.to_string())
 }
 
 // The global states with the chat's workspaces and group applied: an on-list clears a plugin's state, an off-list sets it off, and off wins.
@@ -401,7 +396,11 @@ pub(crate) async fn refresh_plugins(app: AppHandle, names: Vec<String>, reinstal
             let result = if reinstall {
                 if !market_ready { continue; }
                 let settings_path = store.join("settings.json");
-                let before = read_json(&settings_path, json!({}))["enabledPlugins"][name].clone();
+                // Read before uninstalling: an unreadable file must not look like a plugin that was never set.
+                let before = match read_strict(&settings_path, json!({})) {
+                    Ok(settings) => settings["enabledPlugins"][name].clone(),
+                    Err(error) => { errors.push(format!("{}: {error}", settings_path.display())); continue; }
+                };
                 let installed = read_json(&store.join("plugins/installed_plugins.json"), json!({}));
                 let result = if installed["plugins"].get(name).is_some() {
                     run_step(&["plugin", "uninstall", name]).map(|_| ())

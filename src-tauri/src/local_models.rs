@@ -410,11 +410,11 @@ fn settings_of(app: &AppHandle) -> Value { app.state::<Mutex<Accounts>>().lock()
 
 fn change(app: &AppHandle, edit: impl FnOnce(&mut serde_json::Map<String, Value>)) -> Result<(), String> {
     let state = app.state::<Mutex<Accounts>>();
-    let accounts = state.lock().unwrap();
-    let mut settings = accounts.load();
-    let local = object(&mut settings).entry("localModels").or_insert_with(|| json!({}));
-    edit(object(local));
-    accounts.save(&settings).map_err(|error| error.to_string())
+    let saved = state.lock().unwrap().update(|settings| {
+        edit(object(object(settings).entry("localModels").or_insert_with(|| json!({}))));
+        Ok(())
+    });
+    saved.map_err(|error| error.to_string())
 }
 
 fn problem(error: Fail) -> Value { json!({"error": error.code, "detail": error.detail}) }

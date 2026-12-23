@@ -90,25 +90,24 @@ pub fn chain_rules_set(accounts: State<'_, Mutex<Accounts>>, root: String, diff:
     };
     let lists: Option<Vec<_>> = FIELDS.iter().map(|field| list(field).map(|ids| (*field, ids))).collect();
     let (true, Some(lists)) = (valid_root(&root), lists) else { return Err(crate::i18n::t("error.invalid-list", &[]).into()) };
-    let accounts = accounts.lock().unwrap();
-    let mut settings = accounts.load();
-    let rules = crate::accounts::object(crate::accounts::object(&mut settings).entry("chainRules").or_insert_with(|| json!({})));
-    let saved: serde_json::Map<_, _> = lists.into_iter().filter(|(_, ids)| !ids.is_empty()).map(|(field, ids)| (field.to_owned(), json!(ids))).collect();
-    if saved.is_empty() { rules.remove(&root); } else { rules.insert(root, Value::Object(saved)); }
-    accounts.save(&settings).map_err(|e| e.to_string())
+    accounts.lock().unwrap().update(|settings| {
+        let rules = crate::accounts::object(crate::accounts::object(settings).entry("chainRules").or_insert_with(|| json!({})));
+        let saved: serde_json::Map<_, _> = lists.into_iter().filter(|(_, ids)| !ids.is_empty()).map(|(field, ids)| (field.to_owned(), json!(ids))).collect();
+        if saved.is_empty() { rules.remove(&root); } else { rules.insert(root, Value::Object(saved)); }
+        Ok(())
+    }).map_err(|e| e.to_string())
 }
 
 // Marks a session as the start of a fresh rules chain once its id is known; its parent link stays.
 #[tauri::command]
 pub fn chain_rules_root(accounts: State<'_, Mutex<Accounts>>, id: String) -> Result<()> {
     if !valid_root(&id) { return Err(crate::i18n::t("error.invalid-list", &[]).into()); }
-    let accounts = accounts.lock().unwrap();
-    let mut settings = accounts.load();
-    let roots = crate::accounts::object(&mut settings).entry("rulesRoots").or_insert_with(|| json!([]));
-    let Some(roots) = roots.as_array_mut() else { return Err(crate::i18n::t("error.invalid-list", &[]).into()) };
-    if roots.contains(&json!(id)) { return Ok(()); }
-    roots.push(json!(id));
-    accounts.save(&settings).map_err(|e| e.to_string())
+    accounts.lock().unwrap().update(|settings| {
+        let roots = crate::accounts::object(settings).entry("rulesRoots").or_insert_with(|| json!([]));
+        let Some(roots) = roots.as_array_mut() else { return Err(crate::i18n::t("error.invalid-list", &[]).into()) };
+        if !roots.contains(&json!(id)) { roots.push(json!(id)); }
+        Ok(())
+    }).map_err(|e| e.to_string())
 }
 
 // The sessions that start a fresh rules chain.

@@ -131,20 +131,17 @@ pub fn ai_models_get(accounts: State<Mutex<Accounts>>) -> Value {
 pub fn ai_models_set(accounts: State<Mutex<Accounts>>, feature: String, model: String) -> Result<(), String> {
     let Some(feature) = Feature::from_key(&feature) else { return Err(crate::i18n::t("error.invalid-request", &[])); };
     let Some(model) = Model::parse(feature, &model) else { return Err(crate::i18n::t("error.invalid-request", &[])); };
-    let accounts = accounts.lock().unwrap();
-    let mut settings = accounts.load();
-    let models = object(&mut settings).entry("aiModels").or_insert_with(|| json!({}));
-    object(models).insert(feature.key().to_owned(), json!(model.id()));
-    accounts.save(&settings).map_err(|error| error.to_string())
+    accounts.lock().unwrap().update(|settings| {
+        let models = object(settings).entry("aiModels").or_insert_with(|| json!({}));
+        object(models).insert(feature.key().to_owned(), json!(model.id()));
+        Ok(())
+    }).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 pub fn ai_fallback_set(accounts: State<Mutex<Accounts>>, on: Value) -> Result<(), String> {
     let Some(on) = on.as_bool() else { return Ok(()); };
-    let accounts = accounts.lock().unwrap();
-    let mut settings = accounts.load();
-    object(&mut settings).insert("aiFallback".into(), json!(on));
-    accounts.save(&settings).map_err(|error| error.to_string())
+    accounts.lock().unwrap().set("aiFallback", json!(on)).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

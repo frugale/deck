@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, SystemTime};
 use tauri::{AppHandle, Manager, State};
-use crate::accounts::{object, Accounts};
+use crate::accounts::Accounts;
 use crate::index::Index;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -175,10 +175,7 @@ pub fn archive_set_retention(accounts: State<Mutex<Accounts>>, value: Value) -> 
         Value::Number(_) if keep_days(&json!({"sessionRetention": value})).is_some() => value.as_u64(),
         _ => return Err(crate::i18n::t("error.invalid-request", &[])),
     };
-    let accounts = accounts.lock().unwrap();
-    let mut settings = accounts.load();
-    object(&mut settings).insert("sessionRetention".into(), days.map_or(json!("forever"), |days| json!(days)));
-    accounts.save(&settings).map_err(|error| error.to_string())?;
+    accounts.lock().unwrap().set("sessionRetention", days.map_or(json!("forever"), |days| json!(days))).map_err(|error| error.to_string())?;
     KEEP_DAYS.store(days.unwrap_or(0), Ordering::Relaxed);
     if let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) { let _ = fs::remove_file(marker(&home)); }
     Ok(())
