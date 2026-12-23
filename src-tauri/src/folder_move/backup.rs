@@ -7,8 +7,8 @@ use super::filesystem::{
 use super::git::Worktrees;
 use super::job::Job;
 use super::registry::{
-    backup_root, indexed_rows, lock_state, log_move, restore_index, timestamp, update_registry,
-    State,
+    backup_root, indexed_rows, lock_state, log_move, moved_root, restore_index, timestamp,
+    update_registry, State,
 };
 use super::sessions::{claude_entry, claude_session, deck_tail, session_id, SessionPlan};
 use super::{
@@ -79,6 +79,9 @@ struct Manifest {
     files: BTreeMap<PathBuf, SavedFile>,
     owners: Vec<String>,
     index: Vec<(usize, Value)>,
+    // The projects root before and after, when the move carried it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    root: Option<(PathBuf, PathBuf)>,
     folder: FolderState,
     applied: Vec<PathBuf>,
     renames: Vec<Vec<String>>,
@@ -164,6 +167,7 @@ impl Backup {
                 files: BTreeMap::new(),
                 owners: Vec::new(),
                 index: indexed_rows(data, source, target),
+                root: moved_root(&data.root, source, target).map(|new| (data.root.clone(), new)),
                 folder: FolderState::Done(false),
                 applied: Vec::new(),
                 renames: Vec::new(),
@@ -1769,7 +1773,13 @@ fn undo_with_progress(
     progress.update(95);
     let update_index = backup.manifest.folder.finished() || folder;
     if update_index {
-        restore_index(locations, &source, &target, &backup.manifest.index)?;
+        restore_index(
+            locations,
+            &source,
+            &target,
+            &backup.manifest.index,
+            backup.manifest.root.as_ref(),
+        )?;
     }
     backup.manifest.undone = true;
     backup.write_manifest()?;

@@ -11555,8 +11555,9 @@ function projectUndo(message, undo, duration = 8000) {
   showUndo(message, undo, !undo, duration);
 }
 
-async function refreshAfterProjectChange() {
+async function refreshAfterProjectChange(settings = false) {
   try {
+    if (settings) await loadFrugalSettings();
     await refreshProjects();
   } catch (error) {
     showProjectIndexError(error);
@@ -13004,8 +13005,9 @@ function moveAdvance() {
 
 function useMoveFolder() {
   if (projectBusy) return;
-  const { id, item: opened, name, to } = move;
+  const { id, item: opened, name, to, main } = move;
   moveDialog.close();
+  if (main) return runProjectAction(() => saveMainFolder(to));
   return runProjectAction(() => changeProject(t('projects.folder-updated', { name }), () => {
     const item = projectModel.items.get(id) ?? opened;
     return [projectMetaWrite(item, item.name, item.description, to)];
@@ -13014,7 +13016,7 @@ function useMoveFolder() {
 
 function moveValidity() {
   if (move.protected && !moveShownError()) {
-    const out = [icon('info'), node('span', '', t('move.protected.' + move.protected, { name: move.name }))];
+    const out = [icon('info'), node('span', '', t(move.main ? 'move.protected.main' : 'move.protected.' + move.protected, { name: move.name }))];
     if (move.loading) out.push(node('span', 'spin'), node('span', '', t('move.checking')));
     return out;
   }
@@ -13040,7 +13042,8 @@ function moveEntity() {
   mark.append(icon(move.item.kind === 'workspace' ? 'terminal' : 'folder'));
   const info = node('div', 'entity__info');
   const name = node('p');
-  name.append(node('b', '', move.name), ' ', node('span', 'meta', t('organize.' + move.item.kind + '.label')));
+  name.append(node('b', '', move.name));
+  if (!move.main) name.append(' ', node('span', 'meta', t('organize.' + move.item.kind + '.label')));
   info.append(name, node('code', 'meta', move.from));
   entity.append(mark, info);
   return entity;
@@ -13194,6 +13197,7 @@ function moveTree(tree) {
 }
 
 function moveGroups() {
+  if (move.main) return [moveMessage('info', 'info', t('move.groups.main'))];
   const { root, eligible } = moveGroupTree(move.item, expandHome(move.from, move.home), moveTarget(), move.home, move.groups);
   const head = node('div', 'sec__head');
   head.append(node('h2', 'label', t('move.groups.question')));
@@ -13291,7 +13295,7 @@ const moveFileCount = (key) => Number.isInteger(move.model.sourceFiles)
 // Step 4: the folders that move and the apps that get updated.
 function moveChanges() {
   const { root } = moveGroupTree(move.item, expandHome(move.from, move.home), moveTarget(), move.home, move.groups, move.model.groupFolders);
-  const folders = [moveRow('folder', t('move.changes.files', { name: move.name }), node('code', 'meta', moveTarget()), moveFileCount('move.files'))];
+  const folders = [moveRow('folder', t(move.main ? 'move.changes.files-main' : 'move.changes.files', { name: move.name }), node('code', 'meta', moveTarget()), moveFileCount('move.files'))];
   const add = (group) => {
     if (group.own) {
       folders.push(moveRow('folder', group.name, node('code', 'meta', group.path),
@@ -13391,7 +13395,7 @@ function moveReview() {
   const updates = model.rewrites.length;
   const rows = [
     [t('move.destination'), move.destination?.[move.conflict] ? t('move.review.' + move.conflict, { path: moveTarget() }) : moveTarget(), 1],
-    [t('move.groups'), move.groups.size ? tp('move.groups.selected', move.groups.size, { count: move.groups.size })
+    [t('move.groups'), move.main ? t('move.groups.main') : move.groups.size ? tp('move.groups.selected', move.groups.size, { count: move.groups.size })
       : t('move.review.all-groups', { name: move.name }), 2],
     [t('move.review.chats'), moveChatSummary(use), 3, use.blocked],
     [t('move.tab.changes'), [moveFileCount('move.review.files'), updates ? tp('move.review.updates', updates, { count: updates })
@@ -13669,7 +13673,7 @@ function moveResult() {
     facts.append(moveFact(t('move.now-at'), move.to));
     body.push(facts);
   } else {
-    result.append(node('h3', '', t('move.result.title', { name: move.name })));
+    result.append(node('h3', '', t(move.main ? 'move.result.title-main' : 'move.result.title', { name: move.name })));
     const transcripts = move.model.rewrites.find((row) => row.transcripts)?.transcripts ?? 0;
     const updated = move.model.rewrites.filter((row) => !row.needsClick).length;
     const summary = [['move.result.transcripts', transcripts], ['move.result.apps', updated], ['move.result.reopened', move.reopened]]
@@ -13737,6 +13741,7 @@ function moveFooter() {
 }
 
 function moveTitle() {
+  if (move.phase === 'review' && move.main) return t('projects.change-main-folder');
   if (move.phase === 'review') return t(move.rename ? 'move.title.rename' : 'move.title.change', { name: move.name });
   if (move.phase === 'progress') return t(move.undo ? (move.rename ? 'move.title.undoing-rename' : 'move.title.undoing') : move.rename ? 'move.title.renaming' : 'move.title.moving');
   if (move.phase === 'failed') return t(move.rename ? 'move.title.rename-failed' : 'move.title.failed');
@@ -13885,7 +13890,9 @@ async function runFolderMove() {
       return;
     }
     // Read before anything moves: afterwards a workspace's default folder follows its chats.
-    const owners = undoing ? [] : [...projectModel.items.values()].filter((item) => item.kind !== 'chat')
+    // Under a moved main folder, default folders follow it: only folders of their own are rewritten.
+    const owners = undoing ? [] : [...projectModel.items.values()]
+      .filter((item) => item.kind !== 'chat' && (!move.main || item.folder))
       .map((item) => {
         const { id, kind, name, path, folder } = item;
         return { id, kind, name, path, folder, fromChats: !folder && projectOwnsFolder(item) };
@@ -13929,7 +13936,7 @@ async function runFolderMove() {
     }
     const { from, to } = result;
     if (!undoing) move.undoable = {
-      id: move.id, name: move.name, rename: move.rename, home: move.home, from, to,
+      id: move.id, name: move.name, main: move.main, rename: move.rename, home: move.home, from, to,
       owners: result.owners, approved: [...move.approved],
     };
     move.to = to;
@@ -13945,7 +13952,8 @@ async function runFolderMove() {
     projectBusy = false;
     projectSignature = '';
     drawMove(true);
-    await refreshAfterProjectChange();
+    // A moved folder can take the main folder with it.
+    await refreshAfterProjectChange(true);
   }
 }
 
@@ -13953,7 +13961,7 @@ async function runFolderMove() {
 function startFolderUndo(done) {
   if (projectBusy || (move && !['result', 'failed'].includes(move.phase))) return offerFolderUndo(done);
   move = {
-    id: done.id, name: done.name, rename: done.rename, home: done.home, from: done.to, to: done.from,
+    id: done.id, name: done.name, main: done.main, rename: done.rename, home: done.home, from: done.to, to: done.from,
     undo: { owners: done.owners, of: done }, phase: 'progress', step: 5, seen: 5, check: 0, request: 0, loading: false, error: '', model: null,
     approved: new Set(done.approved), wait: new Set(), own: new Set(), reopen: true,
     notice: '', warning: '', filing: null, status: { text: '', bad: false },
@@ -13963,7 +13971,8 @@ function startFolderUndo(done) {
 }
 
 function offerFolderUndo(done) {
-  projectUndo(t(done.rename ? 'move.bar.renamed' : 'move.bar.moved', { name: done.name }), () => startFolderUndo(done));
+  const key = done.main ? 'move.bar.moved-main' : done.rename ? 'move.bar.renamed' : 'move.bar.moved';
+  projectUndo(t(key, { name: done.name }), () => startFolderUndo(done));
 }
 
 function retryFolderMove() {
@@ -14011,7 +14020,7 @@ function openFolderMove(node, from, to, { rename, defaultTo = '' }) {
     if (move || moveDialog.open) return;
     if (item.kind === 'group' && !item.folder) return inheritedFolderDialog(item, from, to);
     move = {
-      item, id: item.id, name: item.name, from, to, rename, defaultTo, home: '', phase: 'review', step: 1, seen: 1,
+      item, id: item.id, name: item.name, main: item.kind === 'main', from, to, rename, defaultTo, home: '', phase: 'review', step: 1, seen: 1,
       check: 0, request: 0, valid: false, destination: null, conflict: null, groups: new Set(), moveGroupFiles: false,
       checking: false, slow: false, fresh: false, warmed: null, reviewKey: null, reviewError: '', progress: null,
       loading: true, error: '', model: null, approved: new Set(), wait: new Set(), own: new Set(), reopen: true,
@@ -14117,32 +14126,45 @@ function renameProjectFolderDialog(item, opener) {
   });
 }
 
+// Saves only the setting: for a main folder with no files to move, or one whose files must stay.
+async function saveMainFolder(value) {
+  const key = 'projects.root';
+  const before = frugalItem(frugalSettingsData, key, 'path')?.value ?? '';
+  if (!await saveFrugalSetting(key, value)) throw frugalState(key, frugalItem(frugalSettingsData, key, 'path')).message;
+  await refreshAfterProjectChange();
+  const undo = async () => {
+    if (!await saveFrugalSetting(key, before)) {
+      projectUndo(t('projects.error.save', { error: frugalState(key, frugalItem(frugalSettingsData, key, 'path')).message }), undo);
+      return;
+    }
+    clearProjectSelection();
+    await refreshAfterProjectChange();
+    projectUndo(t('projects.undone'), null, 4500);
+  };
+  projectUndo(t('projects.main-folder-updated'), undo);
+}
+
+// Everything in the main folder moves to the new one, through the same steps as any folder.
+async function changeMainFolder(value) {
+  const from = projectMainFolder();
+  const { error } = await deck.checkMoveDestination(from, from, null);
+  if (error?.startsWith('source is missing')) return saveMainFolder(value);
+  // Opened from Settings, the Projects list whose folders move may not be loaded yet.
+  await refreshAfterProjectChange();
+  openFolderMove({ id: 'main', kind: 'main', name: t('projects.main-folder'), path: from }, from, value, { rename: false });
+}
+
 function mainProjectFolderDialog(opener) {
   if (projectMainFolderState().disabled) return;
-  const key = 'projects.root';
   const field = projectPathField(projectMainFolder());
   openProjectDialog({
     title: t('projects.change-main-folder'), note: t('projects.main-folder-hint'),
-    verb: t('projects.save-folder'), opener, body: [field.line],
+    verb: t('projects.review-move'), opener, body: [field.line],
     submit(form) {
       if (pathError(field.input.value)) return projectInvalid(form, 'projects.error.path', field.input);
       const value = cleanPath(field.input.value);
       if (value === projectMainFolder()) return projectInvalid(form, 'projects.error.same-folder', field.input);
-      return async () => {
-        const before = frugalItem(frugalSettingsData, key, 'path')?.value ?? '';
-        if (!await saveFrugalSetting(key, value)) throw frugalState(key, frugalItem(frugalSettingsData, key, 'path')).message;
-        await refreshAfterProjectChange();
-        const undo = async () => {
-          if (!await saveFrugalSetting(key, before)) {
-            projectUndo(t('projects.error.save', { error: frugalState(key, frugalItem(frugalSettingsData, key, 'path')).message }), undo);
-            return;
-          }
-          clearProjectSelection();
-          await refreshAfterProjectChange();
-          projectUndo(t('projects.undone'), null, 4500);
-        };
-        projectUndo(t('projects.main-folder-updated'), undo);
-      };
+      return () => changeMainFolder(value);
     },
   });
 }
@@ -15231,6 +15253,11 @@ function buildFrugalRow(spec) {
     change.disabled = true;
     change.onclick = async () => {
       const picked = await deck.pickFolder();
+      if (picked && key === 'projects.root') {
+        const value = cleanPath(picked);
+        if (value !== projectMainFolder()) await runProjectAction(() => changeMainFolder(value));
+        return;
+      }
       if (!picked || !await saveFrugalSetting(key, picked)) return;
       status.textContent = t('common.saved');
       setTimeout(() => { status.textContent = ''; }, 2000);

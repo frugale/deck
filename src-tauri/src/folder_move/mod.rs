@@ -411,7 +411,9 @@ fn validate_move_paths(
         if !source.is_dir() {
             bail!("this is a file, not a folder: {}", source.display());
         }
-        if let Some(kind) = protection(&source, &locations.home, false) {
+        // A drive is never moved whole, and the main folder can be set to one.
+        let drive = source.parent().is_none().then_some(Protection::System);
+        if let Some(kind) = protection(&source, &locations.home, false).or(drive) {
             let inside = relative(&source, &locations.home);
             let temporary = inside
                 .unwrap_or(&source)

@@ -2116,3 +2116,143 @@ fn several_copies_share_the_bar() {
     assert_eq!(progress.copy_percent, [90; 3]);
     assert_eq!(sent, [0, 19, 33, 47, 61, 75, 90]);
 }
+
+// The default main folder, ~/.frugale/deck/Projects, with one project in it and its index.
+fn main_folder(f: &Fixture) -> PathBuf {
+    fs::create_dir_all(f.locations.home.join(".frugale").join("deck")).unwrap();
+    let root = f.locations.default_root();
+    f.create(&root.join("a").join("file"), "keep");
+    write_index(f, &root, &[root.join("a")]);
+    root
+}
+
+fn write_index(f: &Fixture, root: &Path, projects: &[PathBuf]) {
+    let rows: Vec<_> = projects
+        .iter()
+        .map(|path| json!({"name":"a", "path":path, "last_used":1, "source":"hook"}))
+        .collect();
+    f.create(
+        &f.locations.index(),
+        json!({"root":root, "projects":rows}).to_string(),
+    );
+}
+
+fn indexed(f: &Fixture) -> (PathBuf, Vec<PathBuf>) {
+    let state = read_state(&f.locations).unwrap();
+    let rows = state.projects.iter();
+    let paths = rows.map(|row| PathBuf::from(row["path"].as_str().unwrap()));
+    (state.root, paths.collect())
+}
+
+// Moves and returns the backup's timestamp.
+fn moved(f: &Fixture, source: &Path, target: &Path) -> String {
+    let result = run(planned_move(f, source, target), false, |_| {}).unwrap();
+    assert_eq!(result["ok"], true, "{result:#}");
+    let backup = Path::new(result["backup"].as_str().unwrap());
+    backup.file_name().unwrap().to_str().unwrap().to_owned()
+}
+
+#[test]
+fn moving_the_main_folder_carries_root_and_rows() {
+    let f = Fixture::new();
+    let root = main_folder(&f);
+    let target = f.locations.home.join("Work");
+    moved(&f, &root, &target);
+    assert_eq!(fs::read(target.join("a").join("file")).unwrap(), b"keep");
+    assert_eq!(indexed(&f), (target.clone(), vec![target.join("a")]));
+}
+
+#[test]
+fn moving_a_parent_of_the_main_folder_carries_root() {
+    let f = Fixture::new();
+    let parent = f.locations.home.join("work");
+    let root = parent.join("Projects");
+    f.create(&root.join("a").join("file"), "keep");
+    write_index(&f, &root, &[root.join("a")]);
+    let target = f.locations.home.join("moved");
+    moved(&f, &parent, &target);
+    let new = target.join("Projects");
+    assert_eq!(indexed(&f), (new.clone(), vec![new.join("a"), target]));
+}
+
+#[test]
+fn moving_a_project_inside_the_main_folder_leaves_root() {
+    let f = Fixture::new();
+    let root = main_folder(&f);
+    let target = f.locations.home.join("a");
+    moved(&f, &root.join("a"), &target);
+    assert_eq!(indexed(&f), (root, vec![target]));
+}
+
+#[test]
+fn undo_restores_the_main_folder() {
+    let f = Fixture::new();
+    let root = main_folder(&f);
+    let target = f.locations.home.join("Work");
+    let time = moved(&f, &root, &target);
+    undo(&f.locations, &time, &f.root, &mut ConfigUndo).unwrap();
+    assert_eq!(indexed(&f), (root.clone(), vec![root.join("a")]));
+
+    // The dialog's undo of a plain move is the reverse move.
+    moved(&f, &root, &target);
+    moved(&f, &target, &root);
+    assert_eq!(indexed(&f), (root.clone(), vec![root.join("a")]));
+}
+
+#[test]
+fn undo_keeps_a_main_folder_changed_after_the_move() {
+    let f = Fixture::new();
+    let root = main_folder(&f);
+    let time = moved(&f, &root, &f.locations.home.join("Work"));
+    let other = f.locations.home.join("other");
+    write_index(&f, &other, &[]);
+    undo(&f.locations, &time, &f.root, &mut ConfigUndo).unwrap();
+    assert_eq!(indexed(&f), (other, vec![root.join("a")]));
+}
+
+#[test]
+fn rolled_back_move_leaves_the_main_folder() {
+    let f = Fixture::new();
+    let root = main_folder(&f);
+    let target = f.locations.home.join("Work");
+    let claude = f.locations.home.join(".claude").join("projects");
+    f.create(
+        &claude.join(encode_claude(&root)).join("session.jsonl"),
+        json!({"cwd":root}).to_string(),
+    );
+    let index = fs::read(f.locations.index()).unwrap();
+    let occupied = claude.join(encode_claude(&target));
+    let result = run(planned_move(&f, &root, &target), false, |step| {
+        // After the index was written.
+        if step.done == 5 {
+            f.create(&occupied.join("keep.txt"), "created concurrently");
+        }
+    })
+    .unwrap();
+    assert_eq!(result["ok"], false, "{result:#}");
+    assert_eq!(result["rolled_back"], true, "{result:#}");
+    assert_eq!(fs::read(f.locations.index()).unwrap(), index);
+    assert!(root.join("a").join("file").is_file());
+}
+
+#[test]
+fn manifest_without_a_root_still_undoes() {
+    let f = Fixture::new();
+    let root = main_folder(&f);
+    let target = f.locations.home.join("Work");
+    let time = moved(&f, &root, &target);
+    let file = f
+        .locations
+        .plugin()
+        .join("move-backups")
+        .join(&time)
+        .join("manifest.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert!(manifest.as_object_mut().unwrap().remove("root").is_some());
+    fs::write(&file, manifest.to_string()).unwrap();
+    // An older move left the root where it was.
+    write_index(&f, &root, &[target.join("a")]);
+    undo(&f.locations, &time, &f.root, &mut ConfigUndo).unwrap();
+    assert_eq!(fs::read(root.join("a").join("file")).unwrap(), b"keep");
+    assert_eq!(indexed(&f), (root.clone(), vec![root.join("a")]));
+}

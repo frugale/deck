@@ -1,6 +1,7 @@
 use super::filesystem::atomic_write;
 use super::{
-    lexists, missing, one_line, path_key, plain, relative, relocated, GroupFolders, Locations,
+    lexists, missing, one_line, path_key, plain, relative, relocated, resolve, GroupFolders,
+    Locations,
 };
 use anyhow::{bail, ensure, Result};
 use rusqlite::{Connection, OpenFlags};
@@ -138,6 +139,16 @@ pub(crate) fn save_state(locations: &Locations, data: &State) -> Result<()> {
     atomic_write(&locations.index(), &serde_json::to_vec_pretty(data)?, None)
 }
 
+/// Where the projects root is after moving `source` to `target`; None when the move leaves it alone.
+pub(crate) fn moved_root(root: &Path, source: &Path, target: &Path) -> Option<PathBuf> {
+    let inside = |path: &PathBuf| relative(path, source).is_some();
+    // `source` is resolved, the stored root may reach it through a junction.
+    Some(root.to_owned())
+        .filter(inside)
+        .or_else(|| resolve(root).ok().filter(inside))
+        .map(|root| relocated(&root, source, target))
+}
+
 // Hold lock_state across the read, snapshot and registry update.
 pub(crate) fn update_registry(
     locations: &Locations,
@@ -161,13 +172,23 @@ pub(crate) fn update_registry(
             rows.insert(path_key(&new), row);
         }
     }
-    rows.insert(
-        path_key(target),
-        json!({
-            "name": target.file_name().unwrap_or_default().to_string_lossy(), "path": target,
-            "last_used": SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(), "source": "moved",
-        }),
-    );
+    let root = moved_root(&data.root, source, target);
+    // The projects root itself is not a project.
+    if !root
+        .as_ref()
+        .is_some_and(|root| path_key(root) == path_key(target))
+    {
+        rows.insert(
+            path_key(target),
+            json!({
+                "name": target.file_name().unwrap_or_default().to_string_lossy(), "path": target,
+                "last_used": SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(), "source": "moved",
+            }),
+        );
+    }
+    if let Some(root) = root {
+        data.root = root;
+    }
     data.projects = rows.into_values().collect();
     save_state(locations, &data)
 }
@@ -177,8 +198,15 @@ pub(crate) fn restore_index(
     source: &Path,
     target: &Path,
     rows: &[(usize, Value)],
+    root: Option<&(PathBuf, PathBuf)>,
 ) -> Result<()> {
     let mut state = read_state(locations)?;
+    // A root changed since the move wrote it stays as it is.
+    if let Some((before, written)) = root {
+        if path_key(&state.root) == path_key(written) {
+            state.root = before.clone();
+        }
+    }
     state.projects.retain(|row| !affected(row, source, target));
     for (i, row) in rows {
         state
