@@ -10778,9 +10778,9 @@ function openProjectIconPicker(item, anchor) {
       if (projectBusy) throw t('projects.error.destination');
       projectBusy = true;
       try {
-        await changeProject(t('projects.icon-updated'), (step) => step(window.__TAURI__.core.invoke('sidebar_icon_set', {
-          kind: item.kind, name: item.name, icon, upload,
-        })));
+        await changeProject(t('projects.icon-updated'), [{
+          write: 'sidebar_icon_set', kind: item.kind, name: item.name, icon, upload,
+        }]);
       } finally {
         projectBusy = false;
       }
@@ -11554,31 +11554,10 @@ async function refreshAfterProjectChange() {
   }
 }
 
-async function changeProject(message, write, { select = projectSelected, clearSelection = false, undoTitle } = {}) {
+async function changeProject(message, writes, { select = projectSelected, clearSelection = false, afterWrite } = {}) {
   const selected = projectSelected;
-  const snapshotId = await deck.snapshotProjects();
-  let wrote = false;
-  const step = async (pending) => {
-    await pending;
-    wrote = true;
-  };
-  async function restore() {
-    await deck.restoreProjects(snapshotId);
-    if (undoTitle) await undoTitle();
-  }
-  try {
-    await write(step, snapshotId);
-  } catch (error) {
-    if (wrote) {
-      try {
-        await restore();
-      } finally {
-        await refreshAfterProjectChange();
-      }
-    }
-    throw error;
-  }
-
+  const snapshotId = await deck.changeProjects(typeof writes === 'function' ? writes() : writes);
+  afterWrite?.();
   projectSelected = select;
   if (clearSelection) projectMarked.clear();
   const undo = async () => {
@@ -11588,7 +11567,7 @@ async function changeProject(message, write, { select = projectSelected, clearSe
     }
     projectBusy = true;
     try {
-      await restore();
+      await deck.restoreProjects(snapshotId);
       projectSelected = selected;
       projectMarked.clear();
       await refreshAfterProjectChange();
@@ -11604,8 +11583,8 @@ async function changeProject(message, write, { select = projectSelected, clearSe
   projectUndo(message, undo);
 }
 
-function setProjectMeta(item, name, description = item.description, folder = item.folder) {
-  return deck.setProjectMeta(item.kind, name, description, folder, item.position ?? null);
+function projectMetaWrite(item, name, description = item.description, folder = item.folder) {
+  return { write: 'projects_meta_set', kind: item.kind, name, description, folder, position: item.position ?? null };
 }
 
 async function saveProjectDetails(item, name, description) {
@@ -11614,44 +11593,41 @@ async function saveProjectDetails(item, name, description) {
   const folder = renamed && item.kind === 'workspace' && !item.folder &&
     item.path !== effectiveFolder(item, projectParentPath(item), projectMainFolder(), name) ? item.path : item.folder;
   const key = chat ? item.session.id : name;
-  let titleChanged = false;
-  await changeProject(renamed ? t('projects.renamed', { name }) : t('projects.description-saved'), async (step) => {
+  await changeProject(renamed ? t('projects.renamed', { name }) : t('projects.description-saved'), () => {
+    const writes = [];
     if (renamed) {
       if (chat) {
-        await step(deck.setSessionTitle(key, name));
-        titleChanged = true;
+        writes.push({ write: 'sessions_set_title', id: key, title: name });
       } else {
-        const command = item.kind === 'workspace' ? 'workspaces_rename' : 'groups_rename';
-        const args = { from: item.name, to: name };
+        const write = item.kind === 'workspace' ? 'workspaces_rename' : 'groups_rename';
+        const rename = { write, from: item.name, to: name };
         if (item.kind === 'group') {
-          args.ids = (projectSessions ?? currentIndex?.sessions ?? []).filter((session) =>
+          rename.ids = (projectSessions ?? currentIndex?.sessions ?? []).filter((session) =>
             (session.userGroup ?? (!session.space && !session.noGroup ? session.topic : null))?.toLowerCase() === item.name.toLowerCase()).map((session) => session.id);
         }
-        await step(window.__TAURI__.core.invoke(command, args));
+        writes.push(rename);
       }
     }
     if (!renamed || folder !== item.folder || description !== item.description) {
-      await step(setProjectMeta(item, key, description, folder));
+      writes.push(projectMetaWrite(item, key, description, folder));
     }
-    if (renamed && !chat) {
-      const next = ownerKey(item.kind, name);
-      if (next !== item.id) {
-        for (const set of [projectOpen, projectSearchOpen, projectShowAll]) {
-          if (set.delete(item.id)) set.add(next);
-        }
-        for (const mode of projectLooseModes) {
-          const old = 'loose:' + mode + ':' + item.id;
-          for (const set of [projectOpen, projectSearchOpen, projectSeen]) {
-            if (set.delete(old)) set.add('loose:' + mode + ':' + next);
-          }
-        }
-      }
-    }
+    return writes;
   }, {
     select: chat ? item.id : ownerKey(item.kind, name),
-    undoTitle: chat && renamed ? async () => {
-      if (titleChanged) await deck.setSessionTitle(key, item.session.deckTitle ?? null);
-    } : null,
+    afterWrite() {
+      if (!renamed || chat) return;
+      const next = ownerKey(item.kind, name);
+      if (next === item.id) return;
+      for (const set of [projectOpen, projectSearchOpen, projectShowAll]) {
+        if (set.delete(item.id)) set.add(next);
+      }
+      for (const mode of projectLooseModes) {
+        const old = 'loose:' + mode + ':' + item.id;
+        for (const set of [projectOpen, projectSearchOpen, projectSeen]) {
+          if (set.delete(old)) set.add('loose:' + mode + ':' + next);
+        }
+      }
+    },
   });
 }
 
@@ -11828,19 +11804,17 @@ function collectProjectPlacements(placements, sessions, parent, force = false) {
   }
 }
 
-async function saveProjectPlacements(step, placements, positions = []) {
+function addProjectPlacements(writes, placements, positions = []) {
   if (placements.length || positions.length) {
-    await step(window.__TAURI__.core.invoke('sessions_place', { placements, positions }));
+    writes.push({ write: 'sessions_place', placements, positions });
   }
 }
 
-async function placeProjectGroup(item, parent, step) {
-  if (parent?.kind === 'group') {
-    await step(deck.setGroupParent(item.name, parent.name));
-    return;
+function placeProjectGroup(item, parent, writes) {
+  writes.push({ write: 'groups_set_parent', name: item.name, parent: parent?.kind === 'group' ? parent.name : null });
+  if (parent?.kind !== 'group') {
+    writes.push({ write: 'sessions_set_workspace', group: item.name, workspace: parent?.name ?? '' });
   }
-  await step(deck.setGroupParent(item.name, null));
-  await step(window.__TAURI__.core.invoke('sessions_set_workspace', { group: item.name, workspace: parent?.name ?? '' }));
 }
 
 function preservedProjectFolder(item, parent) {
@@ -11898,7 +11872,8 @@ async function relocateProjects(items, parent, anchor = null, direction = 'after
   const message = t(anchor ? (direction === 'before' ? 'projects.moved-before' : 'projects.moved-after') : 'projects.moved-to', values);
   revealProjectList(first, parent, index);
   if (first.kind === 'chat' && index + items.length > 6) projectShowAll.add(parent?.id ?? 'root');
-  await changeProject(message, async (step) => {
+  await changeProject(message, () => {
+    const writes = [];
     const placements = [];
     const positions = [];
     for (const item of items) {
@@ -11906,9 +11881,9 @@ async function relocateProjects(items, parent, anchor = null, direction = 'after
       if (item.kind === 'chat') {
         collectProjectPlacements(placements, projectSessionsFor(item), parent);
       } else if (item.kind === 'group') {
-        await placeProjectGroup(item, parent, step);
+        placeProjectGroup(item, parent, writes);
       } else {
-        await step(window.__TAURI__.core.invoke('workspaces_set_parent', { name: item.name, parent: '' }));
+        writes.push({ write: 'workspaces_set_parent', name: item.name, parent: '' });
       }
     }
     for (const [position, item] of order.entries()) {
@@ -11916,9 +11891,10 @@ async function relocateProjects(items, parent, anchor = null, direction = 'after
       const update = projectPosition(item, folder, position + 1);
       if (!update) continue;
       if (item.kind === 'chat') positions.push(update);
-      else await step(deck.setProjectMeta(item.kind, update.name, update.description, update.folder, update.position));
+      else writes.push({ write: 'projects_meta_set', kind: item.kind, ...update });
     }
-    await saveProjectPlacements(step, placements, positions);
+    addProjectPlacements(writes, placements, positions);
+    return writes;
   }, { select: first.id });
   return true;
 }
@@ -11998,7 +11974,8 @@ async function removeProjectChats(items) {
     const parent = projectWorkspace(item.parent);
     revealProjectList(item, parent, projectSiblings('chat', parent).length + grouped.length - 1);
   }
-  await changeProject(t('projects.moved-out'), async (step) => {
+  await changeProject(t('projects.moved-out'), () => {
+    const writes = [];
     const nextPositions = new Map();
     const placements = [];
     const positions = [];
@@ -12010,7 +11987,8 @@ async function removeProjectChats(items) {
       if (update) positions.push(update);
       nextPositions.set(parent, next + 1);
     }
-    await saveProjectPlacements(step, placements, positions);
+    addProjectPlacements(writes, placements, positions);
+    return writes;
   }, { select: items[0].id });
   focusProject(items[0].id);
 }
@@ -12111,16 +12089,15 @@ function newProjectDialog(kind, parent, opener, items = []) {
         revealProject(owner, parent);
         if (items.length) revealProjectList(items[0], owner, items.length - 1);
         const position = projectSiblings(kind, parent).reduce((max, item) => Math.max(max, item.position ?? 0), 0) + 1;
-        await changeProject(t(workspace ? 'projects.created-workspace' : 'projects.created-group', { name }), async (step) => {
-          await step(deck.setProjectMeta(kind, name, '', stored, position));
-          if (parent) await placeProjectGroup(owner, parent, step);
-          if (pickedIcon) await step(window.__TAURI__.core.invoke('sidebar_icon_set', {
-            kind, name, icon: pickedIcon, upload: null,
-          }));
+        await changeProject(t(workspace ? 'projects.created-workspace' : 'projects.created-group', { name }), () => {
+          const writes = [{ write: 'projects_meta_set', kind, name, description: '', folder: stored, position }];
+          if (parent) placeProjectGroup(owner, parent, writes);
+          if (pickedIcon) writes.push({ write: 'sidebar_icon_set', kind, name, icon: pickedIcon, upload: null });
           const placements = [];
           for (const item of items) collectProjectPlacements(placements, projectSessionsFor(item), owner);
           const positions = items.map((item, index) => projectPosition(item, null, index + 1)).filter(Boolean);
-          await saveProjectPlacements(step, placements, positions);
+          addProjectPlacements(writes, placements, positions);
+          return writes;
         }, { select: id, clearSelection: true });
       };
     },
@@ -12146,13 +12123,11 @@ function convertProjectDialog(item, opener) {
         const converted = { id, kind: 'group', name: item.name };
         const position = projectSiblings('group', target).reduce((max, child) => Math.max(max, child.position ?? 0), 0) + 1;
         revealProject(converted, target);
-        await changeProject(t('projects.converted-group', { name: item.name }), async (step) => {
-          await step(window.__TAURI__.core.invoke('projects_convert_layout', { conversion: {
-            kind: item.kind, name: item.name, description: item.description, folder: item.path, position,
-            parent: target?.kind === 'group' ? target.name : null,
-            workspace: target?.kind === 'workspace' ? target.name : null,
-          } }));
-        }, { select: id });
+        await changeProject(t('projects.converted-group', { name: item.name }), [{ write: 'projects_convert_layout', conversion: {
+          kind: item.kind, name: item.name, description: item.description, folder: item.path, position,
+          parent: target?.kind === 'group' ? target.name : null,
+          workspace: target?.kind === 'workspace' ? target.name : null,
+        } }], { select: id });
       };
     },
   });
@@ -12350,7 +12325,7 @@ function convertWorkspaceDialog(item, opener) {
     const converted = { id, kind: 'workspace', name };
     const position = projectSiblings('workspace', null).reduce((max, child) => Math.max(max, child.position ?? 0), 0) + 1;
     revealProject(converted, null);
-    await changeProject(t('projects.converted-workspace', { name }), async (step) => {
+    await changeProject(t('projects.converted-workspace', { name }), () => {
       let groupPosition = subgroups.reduce((max, child) => Math.max(max, child.position ?? 0), 0);
       const groups = [];
       const placements = [];
@@ -12358,10 +12333,10 @@ function convertWorkspaceDialog(item, opener) {
         if (created) groups.push({ name: group.name, position: ++groupPosition });
         for (const chat of members) collectProjectPlacements(placements, projectSessionsFor(chat), group, true);
       }
-      await step(window.__TAURI__.core.invoke('projects_convert_layout', { conversion: {
+      return [{ write: 'projects_convert_layout', conversion: {
         kind: item.kind, name: item.name, rename: name !== item.name ? name : null,
         description: item.description, folder: item.path, position, groups, placements,
-      } }));
+      } }];
     }, { select: id });
   };
   function addGroup() {
@@ -12499,15 +12474,11 @@ function convertWorkspaceDialog(item, opener) {
 
 // Choose icons with AI: pick workspaces and groups, one model request, then review before and after. One Undo restores all.
 async function applyAiIcons(rows) {
-  await changeProject(t('projects.icons-updated'), async (step) => {
-    for (const { kind, name, icon, color } of rows) {
-      // The same rule as savePickedIcon: the default icon with no tint is no custom icon.
-      const none = icon === (kind === 'workspace' ? 'workspace' : 'topic') && color === 'ink';
-      await step(window.__TAURI__.core.invoke('sidebar_icon_set', {
-        kind, name, icon: none ? null : { type: 'icon', value: icon, color }, upload: null,
-      }));
-    }
-  });
+  await changeProject(t('projects.icons-updated'), rows.map(({ kind, name, icon, color }) => {
+    // The same rule as savePickedIcon: the default icon with no tint is no custom icon.
+    const none = icon === (kind === 'workspace' ? 'workspace' : 'topic') && color === 'ink';
+    return { write: 'sidebar_icon_set', kind, name, icon: none ? null : { type: 'icon', value: icon, color }, upload: null };
+  }));
 }
 
 function iconsWithAiDialog(selectedIds, opener) {
@@ -12761,28 +12732,20 @@ function removeProjectDialog(item, opener, merge = false) {
       return async () => {
         revealProject(target);
         const select = projectSelected === item.id ? target?.id ?? null : projectSelected;
-        await changeProject(t(merge ? 'projects.merged' : 'projects.removed', { name: item.name, target: target?.name }), async (step, snapshotId) => {
+        await changeProject(t(merge ? 'projects.merged' : 'projects.removed', { name: item.name, target: target?.name }), () => {
+          const writes = [];
           for (const child of children) {
             if (child.kind !== 'group') continue;
-            await placeProjectGroup(child, target, step);
+            placeProjectGroup(child, target, writes);
             const folder = preservedProjectFolder(child, target);
-            if (folder !== child.folder) await step(setProjectMeta(child, child.name, child.description, folder));
+            if (folder !== child.folder) writes.push(projectMetaWrite(child, child.name, child.description, folder));
           }
-          const invoke = window.__TAURI__.core.invoke;
+          if (workspace) writes.push({ write: 'workspaces_delete', name: item.name });
+          else writes.push({ write: 'groups_delete', group: item.name, ids: direct.map((session) => session.id), merge_target: merge ? target.name : null });
           const placements = [];
-          if (workspace) await step(invoke('workspaces_delete', { name: item.name }));
-          else {
-            const indexed = new Set(direct.map((session) => session.id));
-            const grouped = await deck.snapshotProjectGroupIds(snapshotId, item.name);
-            const unindexed = grouped.filter((id) => !indexed.has(id));
-            const ids = [...indexed, ...unindexed];
-            await step(invoke('groups_delete', { group: item.name, ids }));
-            if (merge) {
-              for (const id of unindexed) placements.push({ id, group: target.name });
-            }
-          }
           collectProjectPlacements(placements, direct, target, true);
-          await saveProjectPlacements(step, placements);
+          addProjectPlacements(writes, placements);
+          return writes;
         }, { select });
       };
     },
@@ -13034,9 +12997,9 @@ function useMoveFolder() {
   if (projectBusy) return;
   const { id, item: opened, name, to } = move;
   moveDialog.close();
-  return runProjectAction(() => changeProject(t('projects.folder-updated', { name }), (step) => {
+  return runProjectAction(() => changeProject(t('projects.folder-updated', { name }), () => {
     const item = projectModel.items.get(id) ?? opened;
-    return step(setProjectMeta(item, item.name, item.description, to));
+    return [projectMetaWrite(item, item.name, item.description, to)];
   }));
 }
 
@@ -14025,9 +13988,9 @@ function inheritedFolderDialog(item, from, to) {
   openProjectDialog({
     title: t('move.title.move', { name: item.name }), note: t('move.inherits', { name: item.name }),
     verb: t('projects.save-folder'), body: [facts],
-    submit: () => () => changeProject(t('projects.folder-updated', { name: item.name }), (step) => {
+    submit: () => () => changeProject(t('projects.folder-updated', { name: item.name }), () => {
       const current = projectModel.items.get(item.id) ?? item;
-      return step(setProjectMeta(current, current.name, current.description, to));
+      return [projectMetaWrite(current, current.name, current.description, to)];
     }),
   });
 }
@@ -14093,7 +14056,7 @@ function sharedFolderDialog(item, opener) {
       if (pathError(field.input.value)) return projectInvalid(form, 'projects.error.path', field.input);
       const folder = cleanPath(field.input.value);
       if (projectPathKey(folder) === projectPathKey(item.path)) return projectInvalid(form, 'projects.error.same-folder', field.input);
-      return () => changeProject(t('projects.folder-updated', { name: item.name }), (step) => step(setProjectMeta(item, item.name, item.description, folder)));
+      return () => changeProject(t('projects.folder-updated', { name: item.name }), [projectMetaWrite(item, item.name, item.description, folder)]);
     },
   });
   form?.addEventListener('change', () => {
@@ -14121,7 +14084,7 @@ function projectFolderDialog(item, opener) {
       const result = folderChange(item, item.path, to, stored);
       if (result === 'move') return () => openFolderMove(item, item.path, to, { rename: false });
       if (result) return projectInvalid(form, result, folder.own() ? folder.input : null);
-      return () => changeProject(t('projects.folder-updated', { name: item.name }), (step) => step(setProjectMeta(item, item.name, item.description, stored)));
+      return () => changeProject(t('projects.folder-updated', { name: item.name }), [projectMetaWrite(item, item.name, item.description, stored)]);
     },
   }));
 }

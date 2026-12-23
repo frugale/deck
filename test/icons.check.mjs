@@ -22,15 +22,7 @@ const app = read('../src/renderer/app.js');
 {
   const flow = app.slice(app.indexOf('async function applyAiIcons('), app.indexOf('function iconsWithAiDialog('));
   const changes = [];
-  const calls = [];
-  const stubs = {
-    t: (key) => key,
-    changeProject: async (message, write) => {
-      changes.push(message);
-      await write(async (pending) => { await pending; });
-    },
-    window: { __TAURI__: { core: { invoke: async (command, args) => { calls.push([command, args]); } } } },
-  };
+  const stubs = { t: (key) => key, changeProject: async (message, writes) => { changes.push([message, writes]); } };
   const apply = new Function(...Object.keys(stubs), flow + '\nreturn applyAiIcons;')(...Object.values(stubs));
   await apply([
     { kind: 'workspace', name: 'Shop', icon: 'briefcase', color: 'cool' },
@@ -38,14 +30,13 @@ const app = read('../src/renderer/app.js');
     { kind: 'group', name: 'Bugs', icon: 'topic', color: 'ink' },
     { kind: 'group', name: 'Docs', icon: 'workspace', color: 'ink' },
   ]);
-  assert.deepEqual(changes, ['projects.icons-updated']);
-  const set = (kind, name, icon) => ['sidebar_icon_set', { kind, name, icon, upload: null }];
-  assert.deepEqual(calls, [
+  const set = (kind, name, icon) => ({ write: 'sidebar_icon_set', kind, name, icon, upload: null });
+  assert.deepEqual(changes, [['projects.icons-updated', [
     set('workspace', 'Shop', { type: 'icon', value: 'briefcase', color: 'cool' }),
     set('workspace', 'Plain', null),
     set('group', 'Bugs', null),
     set('group', 'Docs', { type: 'icon', value: 'workspace', color: 'ink' }),
-  ]);
+  ]]]);
 }
 
 // The picker and the model command offer the same icons and tints.

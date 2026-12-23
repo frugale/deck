@@ -558,11 +558,12 @@ for (const [phase, cancels] of [['review', 1], ['result', 0], ['failed', 0]]) {
     t: (key) => key, node: element, icon: (name) => ({ name }), checkFolderMove: () => {}, projectBusy: false,
     projectButton: (label) => ({ text: label }), moveButton: (act, label, handler, _class, disabled = false) => ({ act, label, handler, disabled }),
     paintMoveCheck: () => {}, moveDialog: { close: () => closed++ }, projectModel: { items: new Map() },
-    runProjectAction: (action) => action(), changeProject: (_message, write) => write((pending) => pending),
-    setProjectMeta: (item, name, description, folder) => saved.push([name, folder]),
+    runProjectAction: (action) => action(),
+    changeProject: (message, writes) => saved.push([message, structuredClone(writes())]),
     deck: { checkMoveDestination: async () => answered, checkFolderMove: async () => assert.fail('nothing is scanned') },
   });
-  vm.runInContext(view('function moveInputError()', 'const moveConflictModes')
+  vm.runInContext(view('function projectMetaWrite(', 'async function saveProjectDetails(')
+    + view('function moveInputError()', 'const moveConflictModes')
     + view('async function checkMoveDestination', '// Only fills') + view('function moveAdvance()', 'function moveEntity()'), context);
   const state = context.move;
   const texts = () => [...context.moveValidity()].map((part) => part.text).filter(Boolean);
@@ -597,7 +598,10 @@ for (const [phase, cancels] of [['review', 1], ['result', 0], ['failed', 0]]) {
   state.error = '';
   await context.useMoveFolder();
   assert.equal(closed, 1);
-  assert.deepEqual(saved, [['App', 'D:/New']]);
+  assert.deepEqual(saved, [['projects.folder-updated', [{
+    write: 'projects_meta_set', kind: 'workspace', name: 'App', description: workspace.description,
+    folder: 'D:/New', position: workspace.position ?? null,
+  }]]]);
 }
 
 // Steps 4 and 5 show the engine's file count, and nothing when there is none.

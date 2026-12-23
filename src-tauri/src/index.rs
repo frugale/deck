@@ -1871,7 +1871,7 @@ fn prune_sidebar_images(app: &AppHandle, db: &Connection) {
             let rows = query.query_map([], |row| row.get(0))?;
             rows.collect::<rusqlite::Result<_>>()?
         };
-        live.extend(app.state::<Index>().project_snapshot_images.lock().unwrap().iter().cloned());
+        live.extend(app.state::<Index>().project_snapshots.lock().unwrap().images.iter().cloned());
         for entry in fs::read_dir(dir)? {
             let entry = entry?;
             let file = entry.file_name();
@@ -2148,6 +2148,7 @@ pub fn save_workspace(db: &Connection, group: Option<&str>, workspace: Option<&s
     Ok(true)
 }
 
+#[cfg(test)]
 fn convert_project(db: &Connection, kind: &str, name: &str, parent: Option<&str>) -> Result<()> {
     let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
     apply_project_conversion(&tx, kind, name, parent)?;
@@ -2308,13 +2309,27 @@ const PROJECT_TABLES: &[(&str, &[&str])] = &[
     ("sidebar_icon", &["kind", "name", "icon"]),
 ];
 
+#[cfg(test)]
 fn snapshot_projects(db: &Connection) -> Result<Value> {
+    snapshot_project_writes(db, &[])
+}
+
+fn snapshot_project_writes(db: &Connection, writes: &[ProjectWrite]) -> Result<Value> {
     let tx = db.unchecked_transaction()?;
     let mut snapshot = json!({});
     for &(table, columns) in PROJECT_TABLES {
         let columns = columns.join(", ");
         snapshot[table] = Value::Array(all(&tx, &format!("SELECT {columns} FROM {table} ORDER BY {columns}"), [])?);
     }
+    let mut titles = serde_json::Map::new();
+    for write in writes {
+        if let ProjectWrite::SessionsSetTitle { id, .. } = write {
+            if titles.contains_key(id) { continue; }
+            let title: Option<String> = tx.query_row("SELECT title FROM session_title WHERE session_id = ?", [id], |row| row.get(0)).optional()?;
+            titles.insert(id.clone(), json!(title));
+        }
+    }
+    if !titles.is_empty() { snapshot["session_title"] = Value::Object(titles); }
     tx.commit()?;
     Ok(snapshot)
 }
@@ -2371,6 +2386,16 @@ fn restore_projects(db: &Connection, snapshot: &Value) -> Result<()> {
             insert.execute(rusqlite::params_from_iter(values))?;
         }
     }
+    if let Some(titles) = snapshot.get("session_title") {
+        for (id, title) in titles.as_object().ok_or_else(invalid)? {
+            if title.is_null() {
+                tx.execute("DELETE FROM session_title WHERE session_id = ?", [id])?;
+            } else {
+                tx.execute("INSERT OR REPLACE INTO session_title (session_id, title) VALUES (?, ?)",
+                    params![id, title.as_str().ok_or_else(invalid)?])?;
+            }
+        }
+    }
     for row in snapshot["group_parent"].as_array().unwrap() {
         group_lineage(&tx, row["name"].as_str().unwrap())?;
     }
@@ -2422,11 +2447,13 @@ impl SidebarUpdate {
 #[derive(Default)]
 struct ProjectSnapshots {
     last_id: u64,
-    snapshots: VecDeque<(String, Value)>,
+    snapshots: VecDeque<(String, Arc<Value>)>,
+    // Undo can restore image references after they disappear from sidebar_icon.
+    images: HashSet<String>,
 }
 
 impl ProjectSnapshots {
-    fn insert(&mut self, snapshot: Value) -> Result<String> {
+    fn insert(&mut self, snapshot: Arc<Value>) -> Result<String> {
         self.last_id = self.last_id.checked_add(1).ok_or("Projects snapshot ID limit reached")?;
         let id = self.last_id.to_string();
         if self.snapshots.len() == 8 {
@@ -2436,18 +2463,17 @@ impl ProjectSnapshots {
         Ok(id)
     }
 
-    fn get(&self, id: &str) -> std::result::Result<&Value, String> {
-        self.snapshots.iter().find(|(saved, _)| saved == id).map(|(_, snapshot)| snapshot)
+    fn get(&self, id: &str) -> std::result::Result<Arc<Value>, String> {
+        self.snapshots.iter().find(|(saved, _)| saved == id).map(|(_, snapshot)| snapshot.clone())
             .ok_or_else(|| crate::i18n::t("projects.error.snapshot-expired", &[]))
     }
+}
 
-    fn group_ids(&self, id: &str, group: &str) -> std::result::Result<Vec<String>, String> {
-        let group = group.to_lowercase();
-        Ok(self.get(id)?["session_group"].as_array().unwrap().iter()
-            .filter(|row| row["name"].as_str().is_some_and(|name| name.to_lowercase() == group))
-            .filter_map(|row| row["session_id"].as_str().map(str::to_owned))
-            .collect())
-    }
+fn snapshot_group_ids<'a>(snapshot: &'a Value, group: &str) -> impl Iterator<Item = &'a str> {
+    let group = group.to_lowercase();
+    snapshot["session_group"].as_array().unwrap().iter()
+        .filter(move |row| row["name"].as_str().is_some_and(|name| name.to_lowercase() == group))
+        .filter_map(|row| row["session_id"].as_str())
 }
 
 pub struct Index {
@@ -2456,8 +2482,6 @@ pub struct Index {
     sidebar_update: Mutex<SidebarUpdate>,
     jobs: Mutex<Option<mpsc::Sender<Msg>>>,
     sidebar_days: AtomicU64,
-    // Undo can restore image references after they disappear from sidebar_icon.
-    project_snapshot_images: Mutex<HashSet<String>>,
     project_snapshots: Mutex<ProjectSnapshots>,
     sent: Mutex<SentSessions>,
 }
@@ -2500,7 +2524,7 @@ impl Default for Index {
         let state = json!({ "indexing": true, "sessions": [], "error": null, "ambiguous": [], "modelJoins": 0, "workspaces": {},
             "workspaceParents": {}, "groupParents": {}, "projectMeta": {"workspace": {}, "group": {}, "chat": {}}, "modelWorkspaces": 0 });
         Index { state: Mutex::new(state), early: Mutex::default(), sidebar_update: Mutex::default(), jobs: Mutex::new(None),
-            sidebar_days: AtomicU64::new(0), project_snapshot_images: Mutex::new(HashSet::new()),
+            sidebar_days: AtomicU64::new(0),
             project_snapshots: Mutex::default(), sent: Mutex::default() }
     }
 }
@@ -3138,42 +3162,119 @@ pub(crate) async fn save_folder_move(
     }).await
 }
 
-#[tauri::command]
-pub async fn sessions_place(app: AppHandle, placements: Vec<ProjectPlacement>, positions: Option<Vec<ProjectPosition>>) -> std::result::Result<(), String> {
-    let positions = positions.unwrap_or_default();
-    if placements.is_empty() && positions.is_empty() { return Ok(()); }
-    let publish_to = app.clone();
-    project_job(&app, false, move |db| {
-        let indexing = publish_to.state::<Index>().get("indexing") == true;
-        let next = update_project_layout(db, indexing, |tx| place_project_sessions(tx, &placements, &positions))?;
-        publish(&publish_to, next);
-        Ok(())
-    }).await
+#[derive(Deserialize)]
+#[serde(tag = "write", rename_all = "snake_case")]
+pub enum ProjectWrite {
+    SessionsSetTitle { id: String, title: Option<String> },
+    ProjectsMetaSet { kind: String, name: String, description: String, folder: Option<String>, position: Option<i64> },
+    GroupsSetParent { name: String, parent: Option<String> },
+    SessionsSetWorkspace { group: Option<String>, workspace: Option<String> },
+    WorkspacesSetParent { name: String, parent: String },
+    SidebarIconSet { kind: String, name: String, icon: Option<Value>, upload: Option<String> },
+    WorkspacesRename { from: String, to: String },
+    GroupsRename { ids: Value, from: String, to: String },
+    WorkspacesDelete { name: String },
+    GroupsDelete { ids: Value, group: String, merge_target: Option<String> },
+    SessionsPlace { placements: Vec<ProjectPlacement>, positions: Option<Vec<ProjectPosition>> },
+    ProjectsConvertLayout { conversion: ProjectConversion },
 }
 
-#[tauri::command]
-pub async fn projects_convert_layout(app: AppHandle, conversion: ProjectConversion) -> std::result::Result<(), String> {
-    let publish_to = app.clone();
-    project_job(&app, false, move |db| {
-        let indexing = publish_to.state::<Index>().get("indexing") == true;
-        let next = update_project_layout(db, indexing, |tx| convert_project_layout(tx, &conversion))?;
-        publish(&publish_to, next);
-        if let Some(to) = &conversion.rename {
-            // Account settings live outside SQLite. Only move their scope after the conversion commits.
-            let accounts = publish_to.state::<Mutex<crate::accounts::Accounts>>();
-            let mut accounts = accounts.lock().unwrap();
-            if let Err(error) = accounts.rename_mcp_scope("workspace", trim(&conversion.name), trim(to))
-                .and_then(|()| crate::accounts::publish(&publish_to, &mut accounts)) {
-                crate::debug_log!("index", "MCP scope rename failed after project conversion: {error}");
+struct ProjectChange {
+    id: String,
+    index: Value,
+    prune_images: bool,
+    scope_renames: Vec<(&'static str, String, String)>,
+}
+
+fn change_projects(db: &Connection, dir: Option<&Path>, snapshots: &Mutex<ProjectSnapshots>, writes: Vec<ProjectWrite>, indexing: bool) -> Result<ProjectChange> {
+    let snapshot = Arc::new(snapshot_project_writes(db, &writes)?);
+    let mut images = Vec::new();
+    for row in snapshot["sidebar_icon"].as_array().unwrap() {
+        let icon: Value = serde_json::from_str(row["icon"].as_str().unwrap())?;
+        if icon["type"] == "image" {
+            if let Some(file) = icon["value"].as_str() { images.push(file.to_owned()); }
+        }
+    }
+
+    let save_placements = |placements: &[ProjectPlacement], positions: &[ProjectPosition]| -> Result<()> {
+        if placements.is_empty() && positions.is_empty() { return Ok(()); }
+        let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+        place_project_sessions(&tx, placements, positions)?;
+        tx.commit()?;
+        Ok(())
+    };
+    let result = (|| -> Result<ProjectChange> {
+        let invalid = || crate::i18n::t("error.invalid-request", &[]);
+        let mut prune_images = false;
+        let mut scope_renames = Vec::new();
+        let mut unindexed = Vec::new();
+        for write in writes {
+            match write {
+                ProjectWrite::SessionsSetTitle { id, title } => save_session_title(db, &id, title.as_deref())?,
+                ProjectWrite::ProjectsMetaSet { kind, name, description, folder, position } =>
+                    save_project_meta(db, &kind, &name, &description, folder.as_deref(), position)?,
+                ProjectWrite::GroupsSetParent { name, parent } => save_group_parent(db, &name, parent.as_deref())?,
+                ProjectWrite::SessionsSetWorkspace { group, workspace } => {
+                    if !save_workspace(db, group.as_deref(), workspace.as_deref())? { return Err(invalid().into()); }
+                }
+                ProjectWrite::WorkspacesSetParent { name, parent } => { save_workspace_parent(db, &name, &parent)?; }
+                ProjectWrite::SidebarIconSet { kind, name, icon, upload } => {
+                    save_sidebar_icon(db, dir.ok_or("Missing sidebar image directory")?, &kind, trim(&name), icon, upload.as_deref())?;
+                    prune_images = true;
+                }
+                ProjectWrite::WorkspacesRename { from, to } => {
+                    if !rename_workspace(db, &from, &to)? { return Err(invalid().into()); }
+                    scope_renames.push(("workspace", from, to));
+                    prune_images = true;
+                }
+                ProjectWrite::GroupsRename { ids, from, to } => {
+                    if !rename_group(db, &ids, &from, &to)? { return Err(invalid().into()); }
+                    scope_renames.push(("group", from, to));
+                    prune_images = true;
+                }
+                ProjectWrite::WorkspacesDelete { name } => { prune_images |= delete_workspace(db, &name)?; }
+                ProjectWrite::GroupsDelete { mut ids, group, merge_target } => {
+                    let Some(all_ids) = ids.as_array_mut() else { continue; };
+                    let indexed: HashSet<_> = all_ids.iter().filter_map(Value::as_str).collect();
+                    let extra: Vec<_> = snapshot_group_ids(&snapshot, &group).filter(|id| !indexed.contains(id)).collect();
+                    all_ids.extend(extra.iter().map(|id| json!(id)));
+                    if delete_group(db, &ids, &group)? {
+                        prune_images = true;
+                        if let Some(target) = merge_target {
+                            unindexed.extend(extra.into_iter().map(|id| ProjectPlacement {
+                                id: id.to_owned(), space: None, group: PlacementGroup::Set(Some(target.clone())),
+                            }));
+                        }
+                    }
+                }
+                ProjectWrite::SessionsPlace { mut placements, positions } => {
+                    unindexed.append(&mut placements);
+                    save_placements(&unindexed, &positions.unwrap_or_default())?;
+                    unindexed.clear();
+                }
+                ProjectWrite::ProjectsConvertLayout { conversion } => {
+                    let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+                    convert_project_layout(&tx, &conversion)?;
+                    tx.commit()?;
+                    if let Some(to) = &conversion.rename {
+                        scope_renames.push(("workspace", trim(&conversion.name).to_owned(), trim(to).to_owned()));
+                        prune_images = true;
+                    }
+                }
             }
         }
-        Ok(())
-    }).await
-}
-
-#[tauri::command]
-pub async fn sessions_set_title(app: AppHandle, id: String, title: Option<String>) -> std::result::Result<(), String> {
-    project_job(&app, true, move |db| save_session_title(db, &id, title.as_deref())).await
+        save_placements(&unindexed, &[])?;
+        let index = listed(db, indexing)?;
+        let mut snapshots = snapshots.lock().unwrap();
+        let id = snapshots.insert(snapshot.clone())?;
+        snapshots.images.extend(images);
+        Ok(ProjectChange { id, index, prune_images, scope_renames })
+    })();
+    // The write helpers own their transactions, so roll back the whole job from its snapshot.
+    result.map_err(|error| match restore_projects(db, &snapshot) {
+        Ok(()) => error,
+        Err(restore) => format!("{error}; Projects restore failed: {restore}").into(),
+    })
 }
 
 #[tauri::command]
@@ -3182,93 +3283,41 @@ pub async fn projects_meta_set(app: AppHandle, kind: String, name: String, descr
 }
 
 #[tauri::command]
-pub async fn groups_set_parent(app: AppHandle, name: String, parent: Option<String>) -> std::result::Result<(), String> {
-    project_job(&app, true, move |db| save_group_parent(db, &name, parent.as_deref())).await
-}
-
-#[tauri::command]
-pub async fn projects_convert(app: AppHandle, kind: String, name: String, parent: Option<String>) -> std::result::Result<(), String> {
-    project_job(&app, true, move |db| convert_project(db, &kind, &name, parent.as_deref())).await
-}
-
-#[tauri::command]
-pub async fn projects_snapshot(app: AppHandle) -> std::result::Result<String, String> {
-    let keep_images = app.clone();
-    project_job(&app, false, move |db| {
-        let snapshot = snapshot_projects(db)?;
-        let index = keep_images.state::<Index>();
-        let mut images = index.project_snapshot_images.lock().unwrap();
-        for row in snapshot["sidebar_icon"].as_array().unwrap() {
-            let icon: Value = serde_json::from_str(row["icon"].as_str().unwrap())?;
-            if icon["type"] == "image" {
-                if let Some(file) = icon["value"].as_str() { images.insert(file.to_owned()); }
+pub async fn projects_change(app: AppHandle, writes: Vec<ProjectWrite>) -> std::result::Result<String, String> {
+    let publish_to = app.clone();
+    let (id, scope_renames) = project_job(&app, false, move |db| {
+        let index = publish_to.state::<Index>();
+        let indexing = index.get("indexing") == true;
+        let dir = writes.iter().any(|write| matches!(write, ProjectWrite::SidebarIconSet { .. }))
+            .then(|| sidebar_image_dir(&publish_to)).transpose()?;
+        let change = change_projects(db, dir.as_deref(), &index.project_snapshots, writes, indexing)?;
+        if change.prune_images { prune_sidebar_images(&publish_to, db); }
+        publish(&publish_to, change.index);
+        Ok((change.id, change.scope_renames))
+    }).await?;
+    // Account settings live outside SQLite. Keep their lock off the index thread.
+    if !scope_renames.is_empty() {
+        let accounts = app.state::<Mutex<crate::accounts::Accounts>>();
+        let mut accounts = accounts.lock().unwrap();
+        for (kind, from, to) in scope_renames {
+            if let Err(error) = accounts.rename_mcp_scope(kind, &from, &to)
+                .and_then(|()| crate::accounts::publish(&app, &mut accounts)) {
+                crate::debug_log!("index", "MCP scope rename failed after project change: {error}");
             }
         }
-        let mut snapshots = index.project_snapshots.lock().unwrap();
-        snapshots.insert(snapshot)
-    }).await
-}
-
-#[tauri::command]
-pub fn projects_snapshot_group_ids(index: State<'_, Index>, id: String, group: String) -> std::result::Result<Vec<String>, String> {
-    index.project_snapshots.lock().unwrap().group_ids(&id, &group)
+    }
+    Ok(id)
 }
 
 #[tauri::command]
 pub async fn projects_restore(app: AppHandle, id: String) -> std::result::Result<(), String> {
-    // Undo and rollback must wait behind queued writes.
+    // Undo must wait behind queued writes.
     let restore_from = app.clone();
     wait_project_job(&app, true, None, move |db| {
         let index = restore_from.state::<Index>();
-        let snapshots = index.project_snapshots.lock().unwrap();
-        restore_projects(db, snapshots.get(&id)?)
+        let snapshot = index.project_snapshots.lock().unwrap().get(&id)?;
+        restore_projects(db, &snapshot)
     }).await
-}
-
-#[tauri::command]
-pub async fn workspaces_rename(app: AppHandle, accounts: State<'_, Mutex<crate::accounts::Accounts>>, from: String, to: String) -> std::result::Result<(), String> {
-    if !from.is_empty() && !to.is_empty() {
-        let mut a = accounts.lock().unwrap();
-        a.rename_mcp_scope("workspace", &from, &to).and_then(|()| crate::accounts::publish(&app, &mut a)).map_err(|e| e.to_string())?;
-    }
-    let cleanup = app.clone();
-    project_job(&app, true, move |db| {
-        if !rename_workspace(db, &from, &to)? { return Err(crate::i18n::t("error.invalid-request", &[]).into()); }
-        prune_sidebar_images(&cleanup, db);
-        Ok(())
-    }).await
-}
-
-#[tauri::command]
-pub fn workspaces_delete(app: AppHandle, index: State<Index>, name: String) {
-    index.run(move |db, _| {
-        let changed = delete_workspace(db, &name)?;
-        if changed { prune_sidebar_images(&app, db); }
-        Ok(changed)
-    });
-}
-
-#[tauri::command]
-pub async fn groups_rename(app: AppHandle, accounts: State<'_, Mutex<crate::accounts::Accounts>>, ids: Value, from: String, to: String) -> std::result::Result<(), String> {
-    if !from.is_empty() && !to.is_empty() {
-        let mut a = accounts.lock().unwrap();
-        a.rename_mcp_scope("group", &from, &to).and_then(|()| crate::accounts::publish(&app, &mut a)).map_err(|e| e.to_string())?;
-    }
-    let cleanup = app.clone();
-    project_job(&app, true, move |db| {
-        if !rename_group(db, &ids, &from, &to)? { return Err(crate::i18n::t("error.invalid-request", &[]).into()); }
-        prune_sidebar_images(&cleanup, db);
-        Ok(())
-    }).await
-}
-
-#[tauri::command]
-pub fn groups_delete(app: AppHandle, index: State<Index>, ids: Value, group: String) {
-    index.run(move |db, _| {
-        let changed = delete_group(db, &ids, &group)?;
-        if changed { prune_sidebar_images(&app, db); }
-        Ok(changed)
-    });
 }
 
 #[tauri::command]
@@ -4785,36 +4834,129 @@ mod tests {
     #[test]
     fn ninth_project_snapshot_evicts_the_first() {
         let mut snapshots = ProjectSnapshots::default();
-        let ids: Vec<_> = (0..9).map(|n| snapshots.insert(json!(n)).unwrap()).collect();
+        let ids: Vec<_> = (0..9).map(|n| snapshots.insert(json!(n).into()).unwrap()).collect();
         assert_eq!(ids.iter().collect::<HashSet<_>>().len(), 9);
         assert!(snapshots.snapshots.iter().all(|(id, _)| id != &ids[0]));
         assert_eq!(snapshots.snapshots.len(), 8);
         for (n, id) in ids.iter().enumerate().skip(1) {
-            assert_eq!(snapshots.get(id).unwrap(), &json!(n));
+            assert_eq!(snapshots.get(id).unwrap().as_ref(), &json!(n));
         }
     }
 
     #[test]
     fn expired_project_snapshot_errors() {
         let mut snapshots = ProjectSnapshots::default();
-        let expired = snapshots.insert(json!({})).unwrap();
+        let expired = snapshots.insert(json!({}).into()).unwrap();
         for _ in 0..8 {
-            snapshots.insert(json!({})).unwrap();
+            snapshots.insert(json!({}).into()).unwrap();
         }
         let error = crate::i18n::t("projects.error.snapshot-expired", &[]);
         assert_eq!(snapshots.get(&expired).unwrap_err(), error);
-        assert_eq!(snapshots.group_ids(&expired, "Group").unwrap_err(), error);
     }
 
     #[test]
     fn project_snapshot_matches_group_names_case_insensitively() {
-        let mut snapshots = ProjectSnapshots::default();
-        let snapshot = snapshots.insert(json!({"session_group": [
+        let snapshot = json!({"session_group": [
             {"session_id": id(1), "name": "Équipe"},
             {"session_id": id(2), "name": "Other"},
-        ]})).unwrap();
-        assert_eq!(snapshots.group_ids(&snapshot, "ÉQUIPE").unwrap(), vec![id(1)]);
-        assert_eq!(snapshots.group_ids(&snapshot, "équipe").unwrap(), vec![id(1)]);
+        ]});
+        assert_eq!(snapshot_group_ids(&snapshot, "ÉQUIPE").collect::<Vec<_>>(), vec![id(1)]);
+        assert_eq!(snapshot_group_ids(&snapshot, "équipe").collect::<Vec<_>>(), vec![id(1)]);
+    }
+
+    fn project_change_fixture() -> (Fixture, Vec<ProjectWrite>) {
+        let f = Fixture::new();
+        f.short();
+        f.write(2, &f.user("second chat", "2026-02-02T00:00:00Z"));
+        f.sync(2);
+        save_session_title(&f.db, &id(1), Some("Original")).unwrap();
+        save_workspace(&f.db, Some("Root"), Some("Work")).unwrap();
+        save_group_parent(&f.db, "Child", Some("Root")).unwrap();
+        save_workspace_parent(&f.db, "Work", "Outer").unwrap();
+        save_project_meta(&f.db, "workspace", "Work", "Before", None, None).unwrap();
+        let upload = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+        let image = json!({"type": "image", "value": "gif", "color": "sky"});
+        save_sidebar_icon(&f.db, &f.dir.0, "workspace", "Work", Some(image.clone()), Some(upload)).unwrap();
+        let writes = serde_json::from_value(json!([
+            {"write": "projects_meta_set", "kind": "workspace", "name": "Work", "description": "Updated"},
+            {"write": "groups_set_parent", "name": "Child", "parent": "Other"},
+            {"write": "workspaces_set_parent", "name": "Work", "parent": "New outer"},
+            {"write": "sessions_set_title", "id": id(1), "title": "First edit"},
+            {"write": "sessions_set_title", "id": id(1), "title": " Last edit "},
+            {"write": "sessions_set_title", "id": id(2), "title": "New title"},
+            {"write": "sidebar_icon_set", "kind": "workspace", "name": " Work ", "icon": image, "upload": upload},
+            {"write": "sessions_place", "placements": [{"id": id(1), "space": "Work", "group": "Child"}]},
+            {"write": "workspaces_rename", "from": "Work", "to": "Next"}
+        ])).unwrap();
+        (f, writes)
+    }
+
+    #[test]
+    fn project_change_restores_all_rows_on_failure() {
+        let (f, mut writes) = project_change_fixture();
+        let snapshots = Mutex::default();
+        let before = snapshot_projects(&f.db).unwrap();
+        let title_rows = "SELECT * FROM session_title ORDER BY session_id";
+        let titles = all(&f.db, title_rows, []).unwrap();
+        f.db.execute_batch("CREATE TEMP TRIGGER reject_parent BEFORE INSERT ON workspace_parent
+            WHEN NEW.parent = 'Rejected' BEGIN SELECT RAISE(ABORT, 'parent blocked'); END").unwrap();
+        writes.push(ProjectWrite::WorkspacesSetParent { name: "Next".into(), parent: "Rejected".into() });
+        let error = change_projects(&f.db, Some(&f.dir.0), &snapshots, writes, false).err().unwrap();
+        assert_eq!(error.to_string(), "parent blocked");
+        assert_eq!(snapshot_projects(&f.db).unwrap(), before);
+        assert_eq!(all(&f.db, title_rows, []).unwrap(), titles);
+        let snapshots = snapshots.lock().unwrap();
+        assert!(snapshots.snapshots.is_empty());
+        assert!(snapshots.images.is_empty());
+    }
+
+    #[test]
+    fn project_change_applies_in_order_and_undo_restores_titles() {
+        let (f, writes) = project_change_fixture();
+        let snapshots = Mutex::default();
+        let before = snapshot_projects(&f.db).unwrap();
+        let old_image = f.index()["sidebarIcons"]["workspace"]["Work"]["value"].as_str().unwrap().to_owned();
+        let title_rows = "SELECT * FROM session_title ORDER BY session_id";
+        let titles = all(&f.db, title_rows, []).unwrap();
+        let change = change_projects(&f.db, Some(&f.dir.0), &snapshots, writes, false).unwrap();
+        assert_eq!(change.index["projectMeta"]["workspace"]["Next"]["description"], "Updated");
+        assert_eq!(change.index["groupParents"]["Child"], "Other");
+        assert_eq!(change.index["workspaceParents"]["Next"], "New outer");
+        assert_eq!(change.index["sidebarIcons"]["workspace"]["Next"]["type"], "image");
+        assert_ne!(change.index["sidebarIcons"]["workspace"]["Next"]["value"], old_image);
+        assert_eq!(f.session(1)["space"], "Next");
+        assert_eq!(f.session(1)["userGroup"], "Child");
+        assert_eq!(f.session(1)["deckTitle"], "Last edit");
+        assert_eq!(f.session(2)["deckTitle"], "New title");
+        let snapshots = snapshots.lock().unwrap();
+        assert!(snapshots.images.contains(&old_image));
+        assert!(change.prune_images);
+        assert_eq!(change.scope_renames, vec![("workspace", "Work".into(), "Next".into())]);
+        restore_projects(&f.db, &snapshots.get(&change.id).unwrap()).unwrap();
+        assert_eq!(snapshot_projects(&f.db).unwrap(), before);
+        assert_eq!(all(&f.db, title_rows, []).unwrap(), titles);
+    }
+
+    #[test]
+    fn project_change_merges_unindexed_group_members_before_indexed_placements() {
+        let f = Fixture::new();
+        f.short();
+        save_group(&f.db, &id(1), Some("Source")).unwrap();
+        save_group(&f.db, &id(2), Some("Source")).unwrap();
+        assert_eq!(f.row(2), Value::Null);
+        f.db.execute_batch("CREATE TEMP TABLE placement_order (session_id TEXT);
+            CREATE TEMP TRIGGER track_placement AFTER INSERT ON session_group WHEN NEW.name = 'Target'
+            BEGIN INSERT INTO placement_order VALUES (NEW.session_id); END").unwrap();
+        let writes = serde_json::from_value(json!([
+            {"write": "groups_delete", "group": "Source", "ids": [id(1)], "merge_target": "Target"},
+            {"write": "sessions_place", "placements": [{"id": id(1), "space": "", "group": "Target"}]}
+        ])).unwrap();
+        change_projects(&f.db, None, &Mutex::default(), writes, false).unwrap();
+        assert_eq!(all(&f.db, "SELECT session_id FROM placement_order ORDER BY rowid", []).unwrap(),
+            vec![json!({"session_id": id(2)}), json!({"session_id": id(1)})]);
+        assert_eq!(snapshot_projects(&f.db).unwrap()["session_group"], json!([
+            {"session_id": id(1), "name": "Target"}, {"session_id": id(2), "name": "Target"},
+        ]));
     }
 
     #[test]
