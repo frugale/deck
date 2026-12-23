@@ -746,10 +746,10 @@ details[open] > summary > .disclosure { transform: rotate(90deg); }
   transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
 }
 
-.session:hover:not(:disabled) { background: var(--color-highlight); color: var(--color-ink); }
-.session:active:not(:disabled) { background: var(--color-paper-3); }
+.session:not(.navrow):hover:not(:disabled) { background: var(--color-highlight); color: var(--color-ink); }
+.session:not(.navrow):active:not(:disabled) { background: var(--color-paper-3); }
 .session:focus-visible { outline-offset: -2px; }
-.session[aria-current] { background: var(--color-select); color: var(--color-select-ink); }
+.session:not(.navrow)[aria-current] { background: var(--color-select); color: var(--color-select-ink); }
 .session.is-attention { background: var(--color-highlight); color: var(--color-ink); }
 
 .session__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
