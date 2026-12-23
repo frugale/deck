@@ -107,6 +107,12 @@ jobs:
           fi
           printf 'RELEASE_TITLE=%s\n' "$RELEASE_TITLE" >> "$GITHUB_ENV"
 
+          # One paged list: a call per commit took minutes.
+          declare -A LOGINS=()
+          while IFS=$'\t' read -r SHA LOGIN; do
+            LOGINS[$SHA]=$LOGIN
+          done < <(gh api --paginate "repos/$GITHUB_REPOSITORY/commits?sha=$HEAD_SHA&per_page=100" --jq '.[] | [.sha, .author.login // ""] | @tsv' || true)
+
           : > contributors
           {
             if [[ -f $NOTES_FILE ]]; then
@@ -116,7 +122,7 @@ jobs:
               echo
             fi
             while read -r SHA; do
-              LOGIN=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA" --jq '.author.login // empty' || true)
+              LOGIN=${LOGINS[$SHA]:-}
               if [[ -n $LOGIN ]]; then
                 echo "$LOGIN" >> contributors
               fi
