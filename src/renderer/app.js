@@ -4777,54 +4777,63 @@ let procData = null;
 const procValue = (proc, kind) => (kind === 'ram' ? proc.ram_bytes : kind === 'gpu' ? proc.gpu_pct ?? 0 : proc.cpu_pct);
 const procText = (kind, value) => (kind === 'ram' ? sizeText(value, 1024) : t('common.percent', { percent: Math.round(value) }));
 const procName = (kind) => t(`info.procs.${kind}.label`);
+const procTitle = (entry) => entry.title ?? t(`info.procs.kind.${entry.kind}`);
 
-function procRow(chat, proc) {
-  const row = node('li', proc.background ? 'proc is-left' : 'proc');
-  row.dataset.card = `proc:${proc.pid}:${proc.started_ms}`;
-  row.dataset.process = `${proc.pid}:${proc.started_ms}`;
-  const title = proc.name.replace(/\.exe$/i, '');
-  const main = node('button', 'act__main');
+// One line per name: `members` are the processes of one group, and only those with can_end are ever ended.
+function procRow(chat, group, members) {
+  const [first] = members;
+  const many = members.length > 1;
+  const name = procTitle(group);
+  const title = many ? `${name} ×${members.length}` : name;
+  const endable = members.filter((proc) => proc.can_end);
+  const endLabel = t(endable.length > 1 ? 'info.procs.background.confirm' : 'info.procs.end.action');
+  const end = () => (endable.length > 1 ? endGroup(chat, name, endable) : endProcess(chat, endable[0]));
+  const row = node('li', group.background ? 'navrow is-left' : 'navrow');
+  row.dataset.card = many ? `proc:${group.background}:${group.kind}:${group.title}` : `proc:${first.pid}:${first.started_ms}`;
+  row.dataset.process = members.map((proc) => `${proc.pid}:${proc.started_ms}`).join(' ');
+  const main = node('button', 'navrow__t', title);
   main.type = 'button';
   main.setAttribute('aria-expanded', 'false');
-  main.append(node('span', 'act__t', title), node('span', 'act__m', proc.name));
-  const value = procValue(proc, procSort);
-  row.append(main, node('span', `proc__v lv-${loadLevel(procSort, value)}`, procText(procSort, value)));
-  const canEnd = !proc.is_chat && !/^claude\.exe$/i.test(proc.name) && Boolean(proc.started_ms);
-  const end = node(canEnd ? 'button' : 'span', canEnd ? 'end' : 'lock');
-  const mark = icon(canEnd ? 'x' : 'lock');
-  mark.classList.add('icon--sm');
-  end.append(mark);
-  if (canEnd) {
-    end.type = 'button';
-    end.setAttribute('aria-label', `${t('info.procs.end.action')}: ${proc.name}`);
-    end.dataset.tip = t('info.procs.end.action');
-    end.onclick = () => endProcess(chat, proc);
-  } else {
-    end.setAttribute('role', 'img');
-    end.setAttribute('aria-label', t('info.procs.kept'));
+  row.append(icon(group.icon), main);
+  if (endable.length) {
+    const button = node('button', 'btn btn--ghost btn--xs btn--icon end');
+    button.type = 'button';
+    const mark = icon('x');
+    mark.classList.add('icon--sm');
+    button.append(mark);
+    button.setAttribute('aria-label', `${endLabel}: ${endable.length > 1 ? `${name} ×${endable.length}` : endable[0].name}`);
+    button.dataset.tip = endLabel;
+    button.onclick = end;
+    const acts = node('span', 'navrow__acts');
+    acts.append(button);
+    row.append(acts);
   }
-  row.append(end);
+  const value = procValue(group, procSort);
+  row.append(node('span', `navrow__meta lv-${loadLevel(procSort, value)}`, procText(procSort, value)));
+  const unique = (key) => [...new Set(members.map((proc) => proc[key]).filter(Boolean))];
+  const starts = unique('started_ms');
+  const cmd = unique('cmd').join('\n');
   row.card = () => ({
-    state: 'live', status: t('chat.state.running'), title, type: ['proc', proc.name],
-    sub: proc.started_ms ? t('info.procs.since', { time: infoTime(proc.started_ms) }) : '',
-    cmd: proc.cmd,
+    state: 'live', status: t('chat.state.running'), title, type: ['proc', unique('name').join(', ')],
+    sub: starts.length ? t('info.procs.since', { time: infoTime(Math.min(...starts)) }) : '',
+    cmd,
     rows: [
-      [t('info.procs.pid.label'), String(proc.pid)],
-      ...['cpu', 'ram', 'gpu'].filter((kind) => kind !== 'gpu' || proc.gpu_pct != null).map((kind) => [procName(kind), procText(kind, procValue(proc, kind))]),
+      [t('info.procs.pid.label'), members.map((proc) => proc.pid).join(', ')],
+      ...['cpu', 'ram', 'gpu'].filter((kind) => kind !== 'gpu' || group.gpu_pct != null).map((kind) => [procName(kind), procText(kind, procValue(group, kind))]),
     ],
-    hint: canEnd ? t('info.procs.end.hint') : t('info.procs.kept.hint'),
+    hint: t(endable.length > 1 ? 'info.procs.end.group.hint' : endable.length ? 'info.procs.end.hint' : 'info.procs.kept.hint'),
     actions: [
-      proc.cmd && ['copy', t('info.card.copy-command'), copyFromCard(proc.cmd)],
-      canEnd && ['end', t('info.procs.end.action'), () => {
+      cmd && ['copy', t('info.card.copy-command'), copyFromCard(cmd)],
+      endable.length && ['end', endLabel, () => {
         closeCard();
-        endProcess(chat, proc);
+        end();
       }, 'bad'],
     ].filter(Boolean),
   });
   return row;
 }
 function drawProcs(chat, data) {
-  const { processes, totals } = data;
+  const { processes, totals, groups = [] } = data;
   procData = { chat, data };
   if (procSort === 'gpu' && totals.gpu_pct == null) procSort = 'cpu';
   const total = { cpu: totals.cpu_pct, ram: totals.ram_bytes, gpu: totals.gpu_pct };
@@ -4845,21 +4854,18 @@ function drawProcs(chat, data) {
   $('info-procs-state').replaceChildren();
   showProcs(chat);
   $('info-procs-plist').hidden = !procListOpen || !processes.length;
-  const sorted = [...processes].sort((a, b) => procValue(b, procSort) - procValue(a, procSort));
-  const here = sorted.filter((proc) => !proc.background);
-  const background = sorted.filter((proc) => proc.background);
-  replaceRows($('info-procs-list'), here.map((proc) => procRow(chat, proc)));
+  const byPid = new Map(processes.map((proc) => [proc.pid, proc]));
+  const sorted = [...groups].sort((a, b) => procValue(b, procSort) - procValue(a, procSort));
+  const rows = (left) => sorted.filter((group) => group.background === left).map((group) => procRow(chat, group, group.pids.map((pid) => byPid.get(pid))));
+  const here = processes.filter((proc) => !proc.background);
+  const background = processes.filter((proc) => proc.background);
+  replaceRows($('info-procs-list'), rows(false));
   $('info-procs-left').hidden = !background.length;
-  replaceRows($('info-procs-background'), background.map((proc) => procRow(chat, proc)));
+  replaceRows($('info-procs-background'), rows(true));
   const end = $('info-procs-end');
   end.textContent = t('info.procs.end-all', { count: background.length });
   end.disabled = end.getAttribute('aria-busy') === 'true';
-  if (!background.length) $('info-procs-confirm').hidden = true;
-  $('info-procs-confirm-text').textContent = tp('info.procs.background.text', background.length);
-  $('info-procs-go').onclick = () => {
-    $('info-procs-confirm').hidden = true;
-    endBackground(chat, background);
-  };
+  end.onclick = () => endBackground(chat, background);
   // What runs here first, then what wants a look.
   $('info-procs-sum').replaceChildren(t('info.sum.here', { count: here.length }), ...(background.length ? [' · ', node('b', '', t('info.sum.background', { count: background.length }))] : []));
 }
@@ -4867,7 +4873,6 @@ function clearProcs() {
   procData = null;
   $('info-procs-res').hidden = true;
   $('info-procs-left').hidden = true;
-  $('info-procs-confirm').hidden = true;
   $('info-procs-plist').hidden = true;
   $('info-procs-state').hidden = true;
   $('info-procs-state').replaceChildren();
@@ -4882,15 +4887,6 @@ for (const button of $('info-procs-res').children) {
     if (procData) drawProcs(procData.chat, procData.data);
   };
 }
-$('info-procs-end').onclick = () => {
-  $('info-procs-confirm').hidden = false;
-  $('info-procs-cancel').focus();
-};
-$('info-procs-cancel').onclick = () => {
-  $('info-procs-confirm').hidden = true;
-  $('info-procs-end').focus();
-};
-
 function drawInfoLoadState(id, state, message, chat, retry) {
   const panel = $(id);
   if (state === 'loading') {
@@ -4955,7 +4951,14 @@ async function endProcess(chat, proc) {
   const text = t('info.procs.end.text', { name: proc.name, pid: proc.pid });
   if (await askConfirm(t('info.procs.end.title', { name: proc.name }), text, t('info.procs.end.action'), true)) endProcesses(chat, [proc]);
 }
+async function endGroup(chat, name, procs) {
+  const title = t('info.procs.end.title', { name: `${name} ×${procs.length}` });
+  const text = t('info.procs.end.group.text', { pids: procs.map((proc) => proc.pid).join(', ') });
+  if (await askConfirm(title, text, t('info.procs.background.confirm'), true)) endProcesses(chat, procs);
+}
 async function endBackground(chat, procs) {
+  const text = tp('info.procs.background.text', procs.length);
+  if (!await askConfirm(t('info.procs.background.title'), text, t('info.procs.background.confirm'), true)) return;
   const end = $('info-procs-end');
   end.disabled = true;
   end.setAttribute('aria-busy', 'true');

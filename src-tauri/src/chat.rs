@@ -992,7 +992,7 @@ async fn process_request(app: AppHandle, id: String, target: Option<(u32, Option
 
 #[tauri::command]
 pub async fn chat_processes(app: AppHandle, id: String) -> Result<Value, String> {
-    process_request(app, id, None).await
+    process_request(app, id, None).await.map(crate::proc_view::describe)
 }
 
 #[tauri::command]

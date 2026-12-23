@@ -25,6 +25,7 @@ mod migrate;
 mod organizer;
 mod plugins;
 mod os;
+mod proc_view;
 mod procs;
 mod projects_move;
 mod rec_windows;
