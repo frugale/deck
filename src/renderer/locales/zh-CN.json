@@ -2964,6 +2964,8 @@
   "move.stage.apps": "使用该文件夹的应用",
   "move.stage.changes": "待执行的更改",
   "move.stage.count": "{done} / {total}",
+  "move.stage-files.copy": "正在复制文件 {done} / {total}",
+  "move.stage-files.check": "正在检查文件 {done} / {total}",
   "move.review.reopens.other": "{count} 个聊天将关闭并重新打开",
   "move.review.reopening.other": "{count} 个重新打开",
   "move.review.waiting.other": "{count} 个等待完成",

@@ -3207,6 +3207,8 @@
   "move.stage.apps": "Приложения, использующие папку",
   "move.stage.changes": "Предстоящие изменения",
   "move.stage.count": "{done} из {total}",
+  "move.stage-files.copy": "Копирование файлов {done} / {total}",
+  "move.stage-files.check": "Проверка файлов {done} / {total}",
   "move.review.reopens.one": "{count} чат закроется и откроется снова",
   "move.review.reopens.few": "{count} чата закроются и откроются снова",
   "move.review.reopens.many": "{count} чатов закроются и откроются снова",

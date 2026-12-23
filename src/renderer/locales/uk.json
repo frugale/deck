@@ -3207,6 +3207,8 @@
   "move.stage.apps": "Застосунки, що використовують теку",
   "move.stage.changes": "Зміни, які треба внести",
   "move.stage.count": "{done} з {total}",
+  "move.stage-files.copy": "Копіювання файлів {done} / {total}",
+  "move.stage-files.check": "Перевірка файлів {done} / {total}",
   "move.review.reopens.one": "{count} чат закриється й відкриється знову",
   "move.review.reopens.few": "{count} чати закриються й відкриються знову",
   "move.review.reopens.many": "{count} чатів закриються й відкриються знову",

@@ -3047,6 +3047,8 @@
   "move.stage.apps": "Aplicações que usam a pasta",
   "move.stage.changes": "Alterações a fazer",
   "move.stage.count": "{done} de {total}",
+  "move.stage-files.copy": "A copiar ficheiros {done} / {total}",
+  "move.stage-files.check": "A verificar ficheiros {done} / {total}",
   "move.review.reopens.one": "{count} chat fecha e volta a abrir",
   "move.review.reopens.other": "{count} chats fecham e voltam a abrir",
   "move.review.reopening.one": "{count} volta a abrir",

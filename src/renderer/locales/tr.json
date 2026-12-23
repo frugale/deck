@@ -3045,6 +3045,8 @@
   "move.stage.apps": "Klasörü kullanan uygulamalar",
   "move.stage.changes": "Yapılacak değişiklikler",
   "move.stage.count": "{done} / {total}",
+  "move.stage-files.copy": "Dosyalar kopyalanıyor {done} / {total}",
+  "move.stage-files.check": "Dosyalar denetleniyor {done} / {total}",
   "move.review.reopens.one": "{count} sohbet kapanıp yeniden açılır",
   "move.review.reopens.other": "{count} sohbet kapanıp yeniden açılır",
   "move.review.reopening.one": "{count} yeniden açılır",

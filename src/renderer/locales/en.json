@@ -3045,6 +3045,8 @@
   "move.stage.apps": "Apps using the folder",
   "move.stage.changes": "Changes to make",
   "move.stage.count": "{done} of {total}",
+  "move.stage-files.copy": "Copying files {done} / {total}",
+  "move.stage-files.check": "Checking files {done} / {total}",
   "move.review.reopens.one": "{count} chat closes and reopens",
   "move.review.reopens.other": "{count} chats close and reopen",
   "move.review.reopening.one": "{count} reopens",

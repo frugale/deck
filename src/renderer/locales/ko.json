@@ -2964,6 +2964,8 @@
   "move.stage.apps": "폴더를 사용하는 앱",
   "move.stage.changes": "적용할 변경 사항",
   "move.stage.count": "{done} / {total}",
+  "move.stage-files.copy": "파일 복사 중 {done} / {total}",
+  "move.stage-files.check": "파일 확인 중 {done} / {total}",
   "move.review.reopens.other": "채팅 {count}개를 닫고 다시 엶",
   "move.review.reopening.other": "{count}개는 다시 엶",
   "move.review.waiting.other": "{count}개는 완료 대기",

@@ -3047,6 +3047,8 @@
   "move.stage.apps": "Apps que usan la carpeta",
   "move.stage.changes": "Cambios por hacer",
   "move.stage.count": "{done} de {total}",
+  "move.stage-files.copy": "Copiando archivos {done} / {total}",
+  "move.stage-files.check": "Comprobando archivos {done} / {total}",
   "move.review.reopens.one": "{count} chat se cierra y se reabre",
   "move.review.reopens.other": "{count} chats se cierran y se reabren",
   "move.review.reopening.one": "{count} se reabre",

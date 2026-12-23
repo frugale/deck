@@ -1,5 +1,5 @@
 use super::job::{Job, Stage};
-use super::{lexists, missing, one_line, plain, relocated};
+use super::{lexists, missing, one_line, plain, relocated, source_files, FileStage, Progress};
 use anyhow::{anyhow, ensure, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -741,11 +741,59 @@ fn equal_files(left: &Path, right: &Path) -> io::Result<bool> {
     Ok(left.read(&mut a[..1])? == 0 && right.read(&mut b[..1])? == 0)
 }
 
+struct FileCounts<'a, 'b> {
+    progress: &'a mut Progress<'b>,
+    total: usize,
+    copied: usize,
+    checked: usize,
+}
+
+impl<'a, 'b> FileCounts<'a, 'b> {
+    fn new(progress: &'a mut Progress<'b>, total: usize) -> Self {
+        progress.files(FileStage::Copy, 0, total);
+        Self {
+            progress,
+            total,
+            copied: 0,
+            checked: 0,
+        }
+    }
+
+    fn copied(&mut self) {
+        self.copied += 1;
+        self.progress
+            .files(FileStage::Copy, self.copied, self.total);
+    }
+
+    fn checking(&mut self) {
+        if self.copied == self.total {
+            self.progress
+                .files(FileStage::Check, self.checked, self.total);
+        }
+    }
+
+    fn checked(&mut self) {
+        self.checked += 1;
+        self.checking();
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn verify_copy(
     source: &Path,
     staged: &Path,
     original: &Tree,
     links: &Links,
+) -> Result<()> {
+    verify_copy_with(source, staged, original, links, || {})
+}
+
+fn verify_copy_with(
+    source: &Path,
+    staged: &Path,
+    original: &Tree,
+    links: &Links,
+    mut checked: impl FnMut(),
 ) -> Result<()> {
     require_unchanged_tree(source, original)?;
     let copied = tree(staged, None)?;
@@ -765,25 +813,38 @@ pub(crate) fn verify_copy(
             same_kind && (before.kind != Kind::File || equal_files(&from, &to)?)
         };
         ensure!(valid, "copy verification failed: {}", from.display());
+        if before.is_regular_file() {
+            checked();
+        }
     }
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn copy_across_drives(
     source: &Path,
     target: &Path,
     original: &Tree,
     links: &Links,
 ) -> Result<()> {
-    copy_project(source, target, original, links).map(|_| ())
+    copy_project(
+        source,
+        target,
+        original,
+        links,
+        &mut Progress::new(1, &mut |_| {}),
+    )
+    .map(|_| ())
 }
 
-fn copy_project(
+pub(super) fn copy_project(
     source: &Path,
     target: &Path,
     original: &Tree,
     links: &Links,
+    progress: &mut Progress<'_>,
 ) -> Result<([u128; 2], Tree)> {
+    let mut files = FileCounts::new(progress, source_files(original));
     let temp = Scratch::new(target.parent().unwrap(), ".frugale-move-")?;
     let staged = temp.0.join("project");
     fs::create_dir(&staged)?;
@@ -810,9 +871,11 @@ fn copy_project(
                 old.display()
             );
             copy_file(&old, &new)?;
+            files.copied();
         }
     }
-    verify_copy(source, &staged, original, links)?;
+    files.checking();
+    verify_copy_with(source, &staged, original, links, || files.checked())?;
     for (old, new) in directories.into_iter().rev() {
         if let Err(error) = set_stat(&old, &new) {
             if !cfg!(windows)
@@ -837,6 +900,7 @@ fn copy_project(
     Ok((inode, copied))
 }
 
+#[cfg(test)]
 pub(crate) fn move_folder(
     source: &Path,
     target: &Path,
@@ -850,9 +914,15 @@ pub(crate) fn move_folder(
         target,
         entries,
         links,
+        &mut Progress::new(1, &mut |_| {}),
         |copied| published(copied.is_some()),
         before_retarget,
     )
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static FORCE_COPY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 pub(super) fn publish_folder(
@@ -860,6 +930,7 @@ pub(super) fn publish_folder(
     target: &Path,
     entries: &Tree,
     links: &Links,
+    progress: &mut Progress<'_>,
     mut published: impl FnMut(Option<([u128; 2], Tree)>) -> Result<()>,
     mut before_retarget: impl FnMut(&Path) -> Result<()>,
 ) -> Result<bool> {
@@ -880,9 +951,16 @@ pub(super) fn publish_folder(
         }
         Some(stage)
     };
-    match rename(source, target) {
+    let rename_project = || {
+        #[cfg(test)]
+        if FORCE_COPY.with(|force| force.replace(false)) {
+            return Err(io::ErrorKind::CrossesDevices.into());
+        }
+        rename(source, target)
+    };
+    match rename_project() {
         Err(error) if cross_device(&error) => {
-            let copied = copy_project(source, target, entries, links)?;
+            let copied = copy_project(source, target, entries, links, progress)?;
             published(Some(copied))?;
             return Ok(true);
         }
@@ -1331,16 +1409,28 @@ impl Layout {
         target: &Path,
         staged: &Path,
         folder: &FolderPlan,
+        progress: &mut Progress<'_>,
     ) -> Result<()> {
         fs::create_dir(staged)?;
-        if let Some(entries) = self.destination.as_ref().filter(|_| self.merge) {
-            copy_layout(target, staged, entries, None, false)?;
+        let merged = self.destination.as_ref().filter(|_| self.merge);
+        let total = source_files(&folder.entries) + merged.map_or(0, source_files);
+        let mut files = FileCounts::new(progress, total);
+        if let Some(entries) = merged {
+            copy_layout(target, staged, entries, None, false, &mut files)?;
         }
         for group in &self.groups {
             fs::create_dir(staged.join(group))?;
         }
-        copy_layout(source, staged, &folder.entries, Some((self, target)), true)?;
-        if let Some(entries) = self.destination.as_ref().filter(|_| self.merge) {
+        copy_layout(
+            source,
+            staged,
+            &folder.entries,
+            Some((self, target)),
+            true,
+            &mut files,
+        )?;
+        files.checking();
+        if let Some(entries) = merged {
             for (path, _) in entries.iter().rev().filter(|(_, info)| info.is_directory()) {
                 set_stat(&target.join(path), &staged.join(path))?;
             }
@@ -1359,6 +1449,7 @@ fn copy_layout(
     entries: &Tree,
     layout: Option<(&Layout, &Path)>,
     directory_stats: bool,
+    files: &mut FileCounts<'_, '_>,
 ) -> Result<()> {
     let mut dirs = Vec::new();
     let mut hardlinks = BTreeMap::new();
@@ -1421,11 +1512,16 @@ fn copy_layout(
                     copy_file(&from, &to)?;
                     hardlinks.insert(info.inode, to.clone());
                 }
+                files.copied();
+                // Layout files are checked as they are copied. Show the check count
+                // once the final file has been copied.
+                files.checking();
                 ensure!(
                     equal_files(&from, &to)?,
                     "copy verification failed: {}",
                     from.display()
                 );
+                files.checked();
             }
             Kind::Other => anyhow::bail!("cannot copy special file: {}", from.display()),
         }
@@ -1436,8 +1532,15 @@ fn copy_layout(
     require_unchanged_tree(source, entries)
 }
 
-pub(super) fn snapshot_tree(source: &Path, target: &Path, entries: &Tree) -> Result<()> {
+pub(super) fn snapshot_tree(
+    source: &Path,
+    target: &Path,
+    entries: &Tree,
+    progress: &mut Progress<'_>,
+) -> Result<()> {
     fs::create_dir(target)?;
-    copy_layout(source, target, entries, None, true)?;
+    let mut files = FileCounts::new(progress, source_files(entries));
+    copy_layout(source, target, entries, None, true, &mut files)?;
+    files.checking();
     set_stat(source, target)
 }

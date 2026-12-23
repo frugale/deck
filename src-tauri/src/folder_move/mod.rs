@@ -31,7 +31,7 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub(crate) struct Locations {
     pub home: PathBuf,
@@ -537,9 +537,107 @@ pub(crate) struct MoveRequest<'a> {
 }
 
 #[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct MoveProgress {
     pub done: usize,
     pub total: usize,
+    pub percent: u8,
+    pub files: Option<FileProgress>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum FileStage {
+    Copy,
+    Check,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FileProgress {
+    pub stage: FileStage,
+    pub done: usize,
+    pub total: usize,
+}
+
+struct Progress<'a> {
+    emit: &'a mut dyn FnMut(MoveProgress),
+    status: MoveProgress,
+    sent: Instant,
+    copy_percent: [u8; 3],
+}
+
+impl<'a> Progress<'a> {
+    const INTERVAL: Duration = Duration::from_millis(100);
+
+    fn new(total: usize, emit: &'a mut dyn FnMut(MoveProgress)) -> Self {
+        let status = MoveProgress {
+            done: 0,
+            total,
+            percent: 0,
+            files: None,
+        };
+        emit(status);
+        Self {
+            emit,
+            status,
+            sent: Instant::now(),
+            copy_percent: [5, 47, 90],
+        }
+    }
+
+    /// Gives copy `index` of `count` its share of the bar. A rollback keeps its flat band.
+    fn copy_band(&mut self, index: usize, count: usize) {
+        if self.copy_percent[0] != self.copy_percent[2] {
+            self.copy_percent = [0, 1, 2].map(|half| (5 + 85 * (2 * index + half) / (2 * count)) as u8);
+        }
+    }
+
+    fn send(&mut self, percent: u8, files: Option<FileProgress>) {
+        self.status.percent = self.status.percent.max(percent);
+        self.status.files = files;
+        (self.emit)(self.status);
+        self.sent = Instant::now();
+    }
+
+    fn advance(&mut self, percent: u8) {
+        self.status.done += 1;
+        self.send(percent, None);
+    }
+
+    fn update(&mut self, percent: u8) {
+        if self.status.files.is_some() || self.sent.elapsed() >= Self::INTERVAL {
+            self.send(percent, None);
+        }
+    }
+
+    fn clear_files(&mut self) {
+        if self.status.files.is_some() {
+            self.send(self.status.percent, None);
+        }
+    }
+
+    fn files(&mut self, stage: FileStage, done: usize, total: usize) {
+        let files = FileProgress { stage, done, total };
+        if self.status.files == Some(files)
+            || (self.status.files.is_some_and(|last| last.stage == stage)
+                && done != total
+                && self.sent.elapsed() < Self::INTERVAL)
+        {
+            return;
+        }
+        let [start, middle, end] = self.copy_percent;
+        let (from, to) = match stage {
+            FileStage::Copy => (start, middle),
+            FileStage::Check => (middle, end),
+        };
+        let percent = if total == 0 {
+            to
+        } else {
+            from + (((to - from) as u128 * done as u128) / total as u128) as u8
+        };
+        self.send(percent, Some(files));
+    }
 }
 
 fn source_files(tree: &filesystem::Tree) -> usize {
@@ -702,15 +800,7 @@ fn run_in(
     });
     let time = registry::timestamp()?;
     let mut backup_path = locations.plugin().join("move-backups").join(&time);
-    let mut status = MoveProgress {
-        done: 0,
-        total: if dry_run { 1 } else { 8 },
-    };
-    progress(status);
-    let mut advance = || {
-        status.done += 1;
-        progress(status);
-    };
+    let mut progress = Progress::new(if dry_run { 1 } else { 8 }, &mut progress);
     let mut plan = AppPlan::new(&source, &target, &locations.home);
     plan.job = job.clone();
     plan.lean = dry_run;
@@ -879,7 +969,7 @@ fn run_in(
             value["source_files"] = json!(source_files(&folder.entries));
             value["open_chats"] = json!(diagnostics.open_chats);
             value["busy_chats"] = json!(diagnostics.busy);
-            advance();
+            progress.advance(100);
             return Ok(value);
         }
         if !folder.blockers.is_empty() {
@@ -902,7 +992,7 @@ fn run_in(
             ));
         }
         filesystem::check_windows_locks(&source, &folder.entries)?;
-        advance();
+        progress.advance(3);
 
         let mut backup = backup::Backup::create_at(&source, &target, &data, backup_path.clone())?;
         let (ok, rolled_back, cross_drive, copied_bytes) = backup.execute(
@@ -915,7 +1005,7 @@ fn run_in(
             locations,
             request.from_deck,
             &mut items,
-            &mut advance,
+            &mut progress,
         );
         report.copied_bytes = copied_bytes;
         let rolled_back = if ok {
@@ -926,7 +1016,7 @@ fn run_in(
             plan.finish_updates(&mut items);
             report.links = recreated_links(&target, &folder.links, cross_drive);
             report.worktrees = worktrees.relocated(&source, &target).paths;
-            advance();
+            progress.advance(100);
             false
         } else {
             restart::reopen_apps(&closed, &mut items, None, Some(&source)) && rolled_back

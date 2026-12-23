@@ -1,8 +1,8 @@
 use super::apps::{move_item, AppPlan, Content};
 use super::filesystem::{
     atomic_write, check_windows_locks, cleanup_source, copy_file, link_targets, linked,
-    move_folder, recreated_links, rename, retarget_link, set_stat, signature, tree, RecreatedLink,
-    Scratch, Signature, Tree,
+    recreated_links, rename, retarget_link, set_stat, signature, tree, RecreatedLink, Scratch,
+    Signature, Tree,
 };
 use super::git::Worktrees;
 use super::job::Job;
@@ -13,7 +13,7 @@ use super::registry::{
 use super::sessions::{claude_entry, claude_session, deck_tail, session_id, SessionPlan};
 use super::{
     has_parent, lexists, missing, one_line, path_key, plain, relative, relocated, resolve,
-    Locations, MoveRequest,
+    Locations, MoveRequest, Progress,
 };
 use anyhow::{anyhow, bail, ensure, Result};
 use rusqlite::{backup::Backup as SqlBackup, Connection, OpenFlags};
@@ -681,6 +681,7 @@ impl FolderChanges {
         folder: &FolderPlan,
         complete: bool,
         skipped: &mut Vec<String>,
+        progress: &mut Progress<'_>,
     ) -> Result<()> {
         if let Some(copied) = &self.copied {
             ensure!(complete, "verified copy kept at {}", target.display());
@@ -712,7 +713,7 @@ impl FolderChanges {
                 let mut blockers = Vec::new();
                 let links = link_targets(target, source, &entries, &mut blockers);
                 ensure!(blockers.is_empty(), "{}", blockers.join("\n"));
-                filesystem::copy_across_drives(target, source, &entries, &links)?;
+                filesystem::copy_project(target, source, &entries, &links, progress)?;
                 for (path, link) in &folder.links {
                     restore_link(
                         &source.join(path),
@@ -763,6 +764,7 @@ impl Backup {
         changes: &mut FolderChanges,
         skipped: &mut Vec<String>,
         items: &mut Vec<Value>,
+        progress: &mut Progress<'_>,
     ) -> bool {
         let mut complete = true;
         let mut groups = BTreeMap::new();
@@ -779,7 +781,7 @@ impl Backup {
                 match reverse {
                     Reverse::Unchanged => Ok(()),
                     Reverse::Folder => {
-                        changes.reverse_folder(source, target, folder, complete, skipped)
+                        changes.reverse_folder(source, target, folder, complete, skipped, progress)
                     }
                     Reverse::Parked => changes.reverse_parked(source, folder, skipped),
                     Reverse::Layout => {
@@ -876,6 +878,7 @@ impl Backup {
         groups: &BTreeMap<String, PathBuf>,
         folder: &FolderPlan,
         changes: &mut FolderChanges,
+        progress: &mut Progress<'_>,
     ) -> Result<()> {
         let (source, target) = (self.manifest.from.clone(), self.manifest.to.clone());
         let source_root = signature(&source)?;
@@ -883,7 +886,13 @@ impl Backup {
         fs::create_dir_all(target.parent().unwrap())?;
         let temp = Scratch::new(target.parent().unwrap(), ".frugale-move-")?;
         let staged = temp.0.join("project");
-        layout.stage(&source, &target, &staged, folder)?;
+        let mut copies = 1 + usize::from(filesystem::different_volume(&source, &self.path)?);
+        if layout.destination.is_some() {
+            copies += usize::from(filesystem::different_volume(&target, &self.path)?);
+        }
+        let mut copy = 0;
+        progress.copy_band(copy, copies);
+        layout.stage(&source, &target, &staged, folder, progress)?;
         let mut originals = vec![(&source, "source", &folder.entries)];
         if let Some(entries) = &layout.destination {
             originals.insert(0, (&target, "destination", entries));
@@ -899,7 +908,9 @@ impl Backup {
             let snapshot = self.path.join(name);
             let copied = filesystem::different_volume(original, &self.path)?;
             let parked = if copied {
-                filesystem::snapshot_tree(original, &snapshot, entries)?;
+                copy += 1;
+                progress.copy_band(copy, copies);
+                filesystem::snapshot_tree(original, &snapshot, entries, progress)?;
                 layout_park(original, name, &self.path)
             } else {
                 snapshot
@@ -952,7 +963,7 @@ impl Backup {
         locations: &Locations,
         from_deck: bool,
         items: &mut Vec<Value>,
-        advance: &mut impl FnMut(),
+        progress: &mut Progress<'_>,
     ) -> (bool, bool, bool, u64) {
         let (source, target) = (plan.source.clone(), plan.target.clone());
         let mut changes = FolderChanges {
@@ -974,7 +985,7 @@ impl Backup {
             self.snapshot_index(&index)?;
             self.snapshot_sessions(sessions)?;
             let refs = self.snapshot_apps(plan, worktrees, locations)?;
-            advance();
+            progress.advance(5);
             let apps = restart::diagnostics(
                 plan,
                 sessions,
@@ -996,55 +1007,56 @@ impl Backup {
             let source_inode = signature(&source)?.inode;
             self.manifest.folder = FolderState::Pending("pending".into());
             if let Some(layout) = layout {
-                self.publish_layout(layout, &plan.group_folders, folder, &mut changes)?;
+                self.publish_layout(layout, &plan.group_folders, folder, &mut changes, progress)?;
             } else {
                 self.step("Project", &target, Reverse::Folder)?;
                 cross_drive = filesystem::publish_folder(
-                &source,
-                &target,
-                &folder.entries,
-                &folder.links,
-                |copied| {
-                    changes.published = true;
-                    changes.target_inode = copied
-                        .as_ref()
-                        .map_or(Some(source_inode), |(inode, _)| Some(*inode));
-                    changes.copied = copied.map(|(_, tree)| tree);
-                    Ok(())
-                },
-                |item| {
-                    let path = target.join(item);
-                    let link = &folder.links[item];
-                    ensure!(
-                        fs::read_link(&path)? == link.original,
-                        "link changed before rewriting: {}",
-                        path.display()
-                    );
-                    self.step(
-                        "Project links",
-                        &path,
-                        Reverse::Link(
-                            path.clone(),
-                            link.original.clone(),
-                            link.junction,
-                            link.directory,
-                        ),
-                    )
-                },
+                    &source,
+                    &target,
+                    &folder.entries,
+                    &folder.links,
+                    progress,
+                    |copied| {
+                        changes.published = true;
+                        changes.target_inode = copied
+                            .as_ref()
+                            .map_or(Some(source_inode), |(inode, _)| Some(*inode));
+                        changes.copied = copied.map(|(_, tree)| tree);
+                        Ok(())
+                    },
+                    |item| {
+                        let path = target.join(item);
+                        let link = &folder.links[item];
+                        ensure!(
+                            fs::read_link(&path)? == link.original,
+                            "link changed before rewriting: {}",
+                            path.display()
+                        );
+                        self.step(
+                            "Project links",
+                            &path,
+                            Reverse::Link(
+                                path.clone(),
+                                link.original.clone(),
+                                link.junction,
+                                link.directory,
+                            ),
+                        )
+                    },
                 )?;
             }
             self.set_folder_state(FolderState::Done(true))?;
-            advance();
+            progress.advance(90);
             self.step("Frugale", &index, Reverse::File(index.clone()))?;
             update_registry(locations, data, &source, &target)?;
-            advance();
+            progress.advance(92);
             self.apply_session_edits(sessions, locations)?;
             self.apply_apps_with_layout(plan, locations, items, layout)?;
             items.retain(|item| item["status"] != "updated");
-            advance();
+            progress.advance(94);
             self.repair_apps_worktrees(worktrees, &refs, &mut Vec::new())?;
             self.apply_session_moves(sessions)?;
-            advance();
+            progress.advance(96);
             if let Some(saved) = &mut self.manifest.layout {
                 saved.published = Some((signature(&target)?, tree(&target, None)?));
                 self.write_manifest()?;
@@ -1076,7 +1088,7 @@ impl Backup {
                 filesystem::require_unchanged_tree(&parked, &folder.entries)?;
                 filesystem::remove_tree(&parked)?;
             }
-            advance();
+            progress.advance(98);
             Ok(())
         })();
         let copied_bytes = self.copied_bytes().unwrap_or_else(|error| {
@@ -1112,8 +1124,11 @@ impl Backup {
                     "failed",
                     json!({"error": one_line(error)}),
                 );
+                progress.clear_files();
+                progress.copy_percent = [progress.status.percent; 3];
                 let rolled_back =
-                    self.rollback_move(folder, &mut changes, &mut plan.skipped, items);
+                    self.rollback_move(folder, &mut changes, &mut plan.skipped, items, progress);
+                progress.clear_files();
                 (false, rolled_back, cross_drive, copied_bytes)
             }
         }
@@ -1439,11 +1454,28 @@ pub(crate) struct UndoChange {
     count: usize,
 }
 
+#[cfg(test)]
 pub(crate) fn undo(
     locations: &Locations,
     time: &str,
     cwd: &Path,
     hooks: &mut impl UndoHooks,
+) -> Result<UndoReport> {
+    undo_with_progress(
+        locations,
+        time,
+        cwd,
+        hooks,
+        &mut Progress::new(1, &mut |_| {}),
+    )
+}
+
+fn undo_with_progress(
+    locations: &Locations,
+    time: &str,
+    cwd: &Path,
+    hooks: &mut impl UndoHooks,
+    progress: &mut Progress<'_>,
 ) -> Result<UndoReport> {
     ensure!(valid_timestamp(time), "invalid backup timestamp: {time}");
     let backups = backup_root(locations)?;
@@ -1698,13 +1730,14 @@ pub(crate) fn undo(
             restore_saved(&backup.path, entry, &file, &mut groups)?;
         }
     }
+    progress.update(5);
     let mut links = Default::default();
     let mut cross_drive = false;
     let mut warning = None;
     let mut leftover = None;
     if backup.manifest.layout.is_some() {
         if folder {
-            leftover = backup.restore_layout()?;
+            leftover = backup.restore_layout(progress)?;
             warning = log_move(locations, &target, &source);
         }
         hooks.repair_worktrees(&repo, &worktrees)?;
@@ -1714,7 +1747,15 @@ pub(crate) fn undo(
         if let Some(message) = blockers.first() {
             bail!("{message}");
         }
-        cross_drive = move_folder(&target, &source, &entries, &links, |_| Ok(()), |_| Ok(()))?;
+        cross_drive = filesystem::publish_folder(
+            &target,
+            &source,
+            &entries,
+            &links,
+            progress,
+            |_| Ok(()),
+            |_| Ok(()),
+        )?;
         warning = log_move(locations, &target, &source);
         if backup.manifest.folder.started() && source.is_dir() {
             hooks.repair_worktrees(&repo, &worktrees)?;
@@ -1725,6 +1766,7 @@ pub(crate) fn undo(
     } else if backup.manifest.folder.started() && source.is_dir() {
         hooks.repair_worktrees(&repo, &worktrees)?;
     }
+    progress.update(95);
     let update_index = backup.manifest.folder.finished() || folder;
     if update_index {
         restore_index(locations, &source, &target, &backup.manifest.index)?;
@@ -1817,7 +1859,7 @@ impl Backup {
         Ok(())
     }
 
-    fn restore_layout(&mut self) -> Result<Option<String>> {
+    fn restore_layout(&mut self, progress: &mut Progress<'_>) -> Result<Option<String>> {
         self.check_layout_undo()?;
         let (source, target) = (self.manifest.from.clone(), self.manifest.to.clone());
         let mut paths = vec![("source", &source)];
@@ -1825,7 +1867,9 @@ impl Backup {
             paths.push(("destination", &target));
         }
         let mut staged = Vec::new();
-        for (name, original) in paths {
+        let count = paths.len();
+        for (index, (name, original)) in paths.into_iter().enumerate() {
+            progress.copy_band(index, count);
             let snapshot = self.path.join(name);
             let parent = original.parent().unwrap();
             let temp = if filesystem::different_volume(&snapshot, parent)? {
@@ -1834,6 +1878,7 @@ impl Backup {
                     &snapshot,
                     &temp.0.join("project"),
                     &tree(&snapshot, None)?,
+                    progress,
                 )?;
                 Some(temp)
             } else {
@@ -1945,8 +1990,7 @@ pub(super) fn reverse(
     let path = backup_root(locations)?.join(time);
     let mut plan = AppPlan::new(from, to, &locations.home);
     let mut items = Vec::new();
-    let step = |done| super::MoveProgress { done, total: 1 };
-    progress(step(0));
+    let mut progress = Progress::new(1, &mut progress);
     let processes = restart::process_list()?;
     if dry_run {
         plan.job = job.clone();
@@ -1983,7 +2027,7 @@ pub(super) fn reverse(
         result["source_files"] = json!(super::source_files(&found.0));
         result["open_chats"] = json!(diagnostics.open_chats);
         result["busy_chats"] = json!(diagnostics.busy);
-        progress(step(1));
+        progress.advance(100);
         return Ok(result);
     }
     let Some(closed) = restart::close_for_move(request.close_apps, &processes, from, &mut items)
@@ -1998,7 +2042,7 @@ pub(super) fn reverse(
     let mut hooks = restart::NativeUndoHooks {
         home: &locations.home,
     };
-    let result = undo(locations, time, request.cwd, &mut hooks);
+    let result = undo_with_progress(locations, time, request.cwd, &mut hooks, &mut progress);
     let (report, ok) = match result {
         Ok(report) => {
             restart::finish_closed(&closed, &mut items, &plan, request.reopen);
@@ -2016,6 +2060,6 @@ pub(super) fn reverse(
             (json!({"from": from, "to": to, "backup": path}), false)
         }
     };
-    progress(step(1));
+    progress.advance(if ok { 100 } else { progress.status.percent });
     Ok(super::move_result(report, ok, false, items))
 }

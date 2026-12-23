@@ -3045,6 +3045,8 @@
   "move.stage.apps": "Apps, die den Ordner nutzen",
   "move.stage.changes": "Vorzunehmende Änderungen",
   "move.stage.count": "{done} von {total}",
+  "move.stage-files.copy": "Dateien werden kopiert: {done} / {total}",
+  "move.stage-files.check": "Dateien werden geprüft: {done} / {total}",
   "move.review.reopens.one": "{count} Chat wird geschlossen und neu geöffnet",
   "move.review.reopens.other": "{count} Chats werden geschlossen und neu geöffnet",
   "move.review.reopening.one": "{count} wird neu geöffnet",

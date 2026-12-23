@@ -308,7 +308,10 @@ pub async fn projects_move_run(app: AppHandle, movement: MoveRun) -> MoveRunResu
                 close_apps: &plan.pids,
                 reopen: movement.reopen && !plan.pids.is_empty(),
                 ..request
-            }, false, |progress| {
+            }, false, |mut progress| {
+                if undoing && progress.percent < 100 {
+                    progress.percent = progress.percent.min(95);
+                }
                 let _ = events.emit(PROGRESS_EVENT, [progress]);
             })?;
             let outcome = folder_move::view::outcome(&result);

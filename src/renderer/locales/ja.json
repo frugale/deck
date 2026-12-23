@@ -2964,6 +2964,8 @@
   "move.stage.apps": "フォルダーを使うアプリ",
   "move.stage.changes": "必要な変更",
   "move.stage.count": "{done} / {total}",
+  "move.stage-files.copy": "ファイルをコピー中 {done} / {total}",
+  "move.stage-files.check": "ファイルを確認中 {done} / {total}",
   "move.review.reopens.other": "{count} 件のチャットを閉じて開き直す",
   "move.review.reopening.other": "{count} 件は開き直す",
   "move.review.waiting.other": "{count} 件は完了を待つ",

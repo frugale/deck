@@ -1203,6 +1203,127 @@ fn coordinated_move_and_undo_round_trip() {
 }
 
 #[test]
+fn move_and_undo_report_cross_volume_file_progress() {
+    let f = Fixture::new();
+    let source = f.locations.home.join("old");
+    let target = f.locations.home.join("new");
+    f.create(&source.join("first.txt"), "first");
+    f.create(&source.join("nested/second.txt"), "second");
+    f.create(&source.join("nested/third.txt"), "third");
+    fs::create_dir(source.join("empty")).unwrap();
+
+    let mut moved = Vec::new();
+    filesystem::FORCE_COPY.with(|force| force.set(true));
+    let result = run(planned_move(&f, &source, &target), false, |step| {
+        moved.push(step)
+    })
+    .unwrap();
+    assert_eq!(result["ok"], true, "{result:#}");
+    assert!(!lexists(&source));
+    assert_eq!(fs::read(target.join("nested/third.txt")).unwrap(), b"third");
+    let time = Path::new(result["backup"].as_str().unwrap())
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap();
+
+    let mut undone = Vec::new();
+    filesystem::FORCE_COPY.with(|force| force.set(true));
+    let result = backup::reverse(
+        planned_move(&f, &target, &source),
+        &target,
+        &source,
+        time,
+        false,
+        |step| undone.push(step),
+        &Arc::new(Job::new()),
+    )
+    .unwrap();
+    assert_eq!(result["ok"], true, "{result:#}");
+    assert!(!lexists(&target));
+    assert_eq!(fs::read(source.join("nested/third.txt")).unwrap(), b"third");
+
+    for (reports, steps, publish_step) in [(moved, 8, 2), (undone, 1, 0)] {
+        assert_eq!(reports[0].percent, 0);
+        assert_eq!(
+            json!(reports.last().unwrap()),
+            json!({"done": steps, "total": steps, "percent": 100, "files": null})
+        );
+        assert!(reports[..reports.len() - 1]
+            .iter()
+            .all(|event| event.percent < 100));
+        assert!(reports
+            .windows(2)
+            .all(|events| events[0].percent <= events[1].percent));
+        for (stage, name, percent) in [
+            (FileStage::Copy, "copy", 47),
+            (FileStage::Check, "check", 90),
+        ] {
+            let completed = reports
+                .iter()
+                .rfind(|event| event.files.is_some_and(|files| files.stage == stage))
+                .unwrap();
+            assert_eq!(
+                json!(completed),
+                json!({
+                    "done": publish_step, "total": steps, "percent": percent,
+                    "files": {"stage": name, "done": 3, "total": 3}
+                })
+            );
+        }
+    }
+}
+
+#[test]
+fn move_progress_throttle_keeps_boundaries() {
+    let mut reports = Vec::new();
+    let mut emit = |event| reports.push(event);
+    let mut progress = Progress::new(8, &mut emit);
+    // Keep the clock inside the interval even if the test thread is preempted.
+    let recent = Instant::now() + Duration::from_secs(60);
+    progress.files(FileStage::Copy, 0, 3);
+    progress.sent = recent;
+    progress.files(FileStage::Copy, 1, 3);
+    progress.files(FileStage::Copy, 2, 3);
+    progress.files(FileStage::Copy, 3, 3);
+    progress.sent = recent;
+    progress.files(FileStage::Check, 0, 3);
+    progress.sent = Instant::now() - Progress::INTERVAL;
+    progress.files(FileStage::Check, 1, 3);
+    progress.sent = recent;
+    progress.files(FileStage::Check, 2, 3);
+    progress.files(FileStage::Check, 3, 3);
+    progress.sent = recent;
+    progress.clear_files();
+    progress.sent = recent;
+    progress.advance(92);
+    progress.sent = recent;
+    progress.advance(100);
+
+    assert_eq!(
+        reports
+            .iter()
+            .map(|event| (
+                event.done,
+                event.files.map(|files| (files.stage, files.done))
+            ))
+            .collect::<Vec<_>>(),
+        [
+            (0, None),
+            (0, Some((FileStage::Copy, 0))),
+            (0, Some((FileStage::Copy, 3))),
+            (0, Some((FileStage::Check, 0))),
+            (0, Some((FileStage::Check, 1))),
+            (0, Some((FileStage::Check, 3))),
+            (0, None),
+            (1, None),
+            (2, None),
+        ]
+    );
+    assert_eq!(reports.last().unwrap().percent, 100);
+}
+
+#[test]
 fn coordinated_move_rolls_back_after_late_failure() {
     let f = Fixture::new();
     let source = f.locations.home.join("Project");
@@ -1953,4 +2074,21 @@ fn default_root_keeps_an_existing_old_projects_folder() {
     assert_eq!(f.locations.default_root(), at("Frugal Deck/Projects"));
     fs::create_dir_all(at("Frugale Deck/Projects")).unwrap();
     assert_eq!(f.locations.default_root(), at("Frugale Deck/Projects"));
+}
+
+#[test]
+fn several_copies_share_the_bar() {
+    let mut sent = Vec::new();
+    let mut emit = |progress: MoveProgress| sent.push(progress.percent);
+    let mut progress = Progress::new(8, &mut emit);
+    for index in 0..3 {
+        progress.copy_band(index, 3);
+        for stage in [FileStage::Copy, FileStage::Check] {
+            progress.files(stage, 4, 4);
+        }
+    }
+    progress.copy_percent = [90; 3];
+    progress.copy_band(0, 1);
+    assert_eq!(progress.copy_percent, [90; 3]);
+    assert_eq!(sent, [0, 19, 33, 47, 61, 75, 90]);
 }

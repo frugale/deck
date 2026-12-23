@@ -3207,6 +3207,8 @@
   "move.stage.apps": "Aplikacje używające folderu",
   "move.stage.changes": "Zmiany do wprowadzenia",
   "move.stage.count": "{done} z {total}",
+  "move.stage-files.copy": "Kopiowanie plików {done} / {total}",
+  "move.stage-files.check": "Sprawdzanie plików {done} / {total}",
   "move.review.reopens.one": "{count} czat zostanie zamknięty i otwarty ponownie",
   "move.review.reopens.few": "{count} czaty zostaną zamknięte i otwarte ponownie",
   "move.review.reopens.many": "{count} czatów zostanie zamkniętych i otwartych ponownie",

@@ -12839,8 +12839,11 @@ let move = null;
 
 window.__TAURI__.event.listen('projects:move-progress', ({ payload: [progress] }) => {
   const key = 'folder-move-progress';
-  if (progress) notifications.show({ key, kind: 'progress', title: t('notify.projects.move'), progress });
-  else notifications.closeKey(key);
+  if (!progress) return notifications.closeKey(key);
+  notifications.show({ key, kind: 'progress', title: t('notify.projects.move'), body: moveFilesText(progress), progress });
+  if (move?.phase !== 'progress') return;
+  move.moving = progress;
+  paintMoving();
 });
 
 window.__TAURI__.event.listen('projects:move-step', ({ payload: [step] }) => {
@@ -13583,12 +13586,37 @@ function moveWhere() {
   return [moveEntity(), section, moveConflicts()];
 }
 
+function moveFilesText({ files }) {
+  if (!files) return '';
+  const [done, total] = [files.done, files.total].map((count) => count.toLocaleString(currentLanguage()));
+  return t('move.stage-files.' + files.stage, { done, total });
+}
+
+// Moving the folder takes nearly all the time, so its step fills the bar from 5 to 95 percent.
+function movePercent() {
+  const run = move.steps.indexOf(move.undo ? 'undo-move' : 'run');
+  if (move.at < run) return 5 * move.at / run;
+  if (move.at === run) return 5 + 0.9 * (move.moving?.percent ?? 0);
+  return 95 + 5 * (move.at - run) / (move.steps.length - run);
+}
+
+// Updates the bar and the file count in place, so the step's spinner keeps turning.
+function paintMoving(view = moveDialog) {
+  const meter = view.querySelector('[data-moving]');
+  if (!meter) return;
+  const percent = movePercent();
+  meter.setAttribute('aria-valuenow', String(Math.round(percent)));
+  meter.firstChild.style.transform = `scaleX(${percent / 100})`;
+  const count = view.querySelector('.steps li[data-s="active"] .rows__end');
+  if (count) count.textContent = move.moving ? moveFilesText(move.moving) : '';
+}
+
 function moveProgress() {
   const list = node('ol', 'steps');
   for (const [index, key] of move.steps.entries()) {
     const item = node('li');
     item.dataset.s = index < move.at ? 'done' : index === move.at ? 'active' : 'pending';
-    item.append(node('i'), t('move.step.' + key));
+    item.append(node('i'), t('move.step.' + key), node('span', 'rows__end measured'));
     list.append(item);
   }
   const meter = node('div', 'meter');
@@ -13596,10 +13624,11 @@ function moveProgress() {
   meter.setAttribute('aria-label', t('move.progress'));
   meter.setAttribute('aria-valuemin', '0');
   meter.setAttribute('aria-valuemax', '100');
-  meter.setAttribute('aria-valuenow', String(Math.round(move.at / move.steps.length * 100)));
-  const fill = node('i');
-  fill.style.transform = `scaleX(${move.at / move.steps.length})`;
-  meter.append(fill);
+  meter.dataset.moving = '';
+  meter.append(node('i'));
+  const view = node('div');
+  view.append(list, meter);
+  paintMoving(view);
   return [list, meter];
 }
 
@@ -13869,7 +13898,7 @@ async function runFolderMove() {
   const closing = !undoing && reviewed.blockers.some((blocker) => blocker.pid);
   const waits = () => moveChats().some((chat) => chat.busy && move.wait.has(chat.id));
   Object.assign(move, {
-    phase: 'progress', at: 0, notice: '', warning: '', cancelled: false, reopened: 0, waiting: waits(),
+    phase: 'progress', at: 0, moving: null, notice: '', warning: '', cancelled: false, reopened: 0, waiting: waits(),
     status: { text: '', bad: false },
     steps: undoing ? ['undo-chats', 'undo-restore', 'undo-move', 'undo-reopen']
       : [waits() && 'wait', 'chats', closing && 'apps', 'run', 'save', 'reopen'].filter(Boolean),

@@ -205,7 +205,7 @@ export function mountNotifications(stack, t, { onChange, renderTitle } = {}) {
     }
     bar.hidden = !item.progress;
     close.hidden = !item.dismissible || Boolean(item.progress);
-    if (item.progress) bar.firstChild.style.setProperty('--p', item.progress.done / item.progress.total);
+    if (item.progress) bar.firstChild.style.setProperty('--p', (item.progress.percent ?? 100 * item.progress.done / item.progress.total) / 100);
 
     const actions = JSON.stringify(item.actions.map(({ label, tip, icon }) => [label, tip, icon]));
     if (toast.actions === actions) return;

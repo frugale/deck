@@ -3045,6 +3045,8 @@
   "move.stage.apps": "Apps die de map gebruiken",
   "move.stage.changes": "Door te voeren wijzigingen",
   "move.stage.count": "{done} van {total}",
+  "move.stage-files.copy": "Bestanden kopiëren {done} / {total}",
+  "move.stage-files.check": "Bestanden controleren {done} / {total}",
   "move.review.reopens.one": "{count} chat sluit en heropent",
   "move.review.reopens.other": "{count} chats sluiten en heropenen",
   "move.review.reopening.one": "{count} heropent",

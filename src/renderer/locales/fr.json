@@ -3047,6 +3047,8 @@
   "move.stage.apps": "Applications utilisant le dossier",
   "move.stage.changes": "Changements à effectuer",
   "move.stage.count": "{done} sur {total}",
+  "move.stage-files.copy": "Copie des fichiers {done} / {total}",
+  "move.stage-files.check": "Vérification des fichiers {done} / {total}",
   "move.review.reopens.one": "{count} chat se ferme et se rouvre",
   "move.review.reopens.other": "{count} chats se ferment et se rouvrent",
   "move.review.reopening.one": "{count} se rouvre",
