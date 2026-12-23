@@ -144,8 +144,8 @@ select.select { height: var(--size-control-sm); min-width: 9rem; padding-inline:
 .navrow:hover { color: var(--color-ink); }
 .navrow:hover::before { opacity: 0.4; scale: 1; } /* hover is clearly weaker than the selected row */
 .navrow:active:not(:disabled)::before { scale: 0.98 0.92; }
-.navrow[aria-current="page"], .navrow[aria-current="true"], .navrow[aria-selected="true"] { color: var(--color-ink); font-weight: 500; }
-.navrow[aria-current="page"]::before, .navrow[aria-current="true"]::before, .navrow[aria-selected="true"]::before { background: var(--color-select); opacity: 1; scale: 1; }
+.navrow[aria-current="page"], .navrow[aria-current="true"], .navrow[aria-selected="true"], .project-branch:has(> [aria-current="true"]) { color: var(--color-ink); font-weight: 500; }
+.navrow[aria-current="page"]::before, .navrow[aria-current="true"]::before, .navrow[aria-selected="true"]::before, .project-branch:has(> [aria-current="true"])::before { background: var(--color-select); opacity: 1; scale: 1; }
 .navrow:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
 .navrow:disabled::before { opacity: 0; }
 #palette-list .navrow { content-visibility: auto; } /* thousands of chats: only visible rows are laid out */
@@ -194,7 +194,7 @@ select.select { height: var(--size-control-sm); min-width: 9rem; padding-inline:
 .sidebar-mark.tree__glyph { color: var(--glyph); }
 /* large-group note (v3 lgnote): a neutral chip beside the group name */
 .navrow .icon--pin { color: var(--color-ink-2); flex: none; }
-.navrow.has-lg > .navrow__t { flex: 0 1 auto; }
+.navrow.has-lg > :is(.navrow__t, .project-name) { flex: 0 1 auto; }
 .lgnote { display: inline-flex; flex: none; align-items: center; margin-inline-end: auto; }
 .lgnote__go { border: 0; cursor: pointer; transition: background-color var(--dur-short) var(--ease-out), box-shadow var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out); }
 .lgnote__go:hover, .lgnote__go:focus-visible { background: color-mix(in oklab, var(--chip) 26%, transparent); box-shadow: inset 0 0 0 var(--rule-hair) color-mix(in oklab, var(--chip) 55%, transparent); outline: none; }
@@ -512,18 +512,6 @@ body { container: deck / inline-size; zoom: var(--ui-zoom); height: calc(100dvh 
 #space-filter option { padding-inline-start: calc(var(--space-xs) + var(--depth, 0) * var(--space-sm)); }
 .ws-list { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; margin: 0 calc(-1 * var(--space-2xs)); padding-inline: var(--space-2xs); scrollbar-color: var(--color-control) transparent; scrollbar-width: thin; overflow-anchor: none; }
 .ws { position: relative; }
-.ws > summary { list-style: none; }
-.ws > summary::-webkit-details-marker { display: none; }
-.side .row { display: flex; align-items: center; gap: var(--space-xs); width: 100%; min-width: 0; min-height: var(--size-row); padding-block: 0; padding-inline: var(--space-xs); border: 0; border-radius: var(--radius-pill); background: none; color: var(--color-ink-2); font-size: var(--text-sm); text-align: start; cursor: pointer; }
-.side .row:hover { background: var(--color-highlight); color: var(--color-ink); }
-.side .row[aria-current] { background: var(--color-select); color: var(--color-select-ink); }
-.side .row[aria-current] > .icon { color: var(--color-ink); }
-.side .row.is-attention { background: var(--color-highlight); color: var(--color-ink); }
-.side .row:focus-visible { outline-offset: -2px; }
-.side .row__t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.side .count { margin-inline-start: auto; color: var(--color-muted); font-size: var(--text-xs); font-weight: 400; font-variant-numeric: tabular-nums; }
-.ws > summary .chev { color: var(--color-muted); transition: rotate var(--dur-short) var(--ease-out); }
-.ws[open] > summary .chev { rotate: 90deg; }
 .sidebar-section-title { margin: var(--space-xs) var(--space-xs) var(--space-2xs); color: var(--color-muted); font-size: var(--text-xs); font-weight: 500; }
 .sidebar-section-title:first-child { margin-block-start: 0; }
 .sidebar-mark { display: inline-grid; flex: none; place-items: center; width: var(--icon); height: var(--icon); color: var(--glyph, var(--color-muted)); }
@@ -532,19 +520,9 @@ body { container: deck / inline-size; zoom: var(--ui-zoom); height: calc(100dvh 
 .sidebar-mark__emoji { font-size: var(--icon); line-height: 1; }
 .sidebar-mark :is(.sidebar-mark__emoji, img) { filter: grayscale(1); opacity: 0.78; }
 .sidebar-mark .sidebar-mark__emoji { font-size: var(--icon-sm); }
-.ws[open] > summary { color: var(--color-ink); font-weight: 500; }
 .chats { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3xs); margin: var(--space-3xs) 0 var(--space-xs) calc(var(--space-xs) + var(--icon-sm) / 2); padding: 0 0 0 var(--space-xs); border-inline-start: var(--rule-hair) solid var(--color-rule); list-style: none; }
 .chats--flat { margin: 0; padding: 0; border: 0; }
 .chats li { min-width: 0; }
-.chats .row > .icon { color: var(--color-muted); }
-.chats .row.is-running > .icon, .chats .row.is-replied > .icon { color: var(--color-ok); }
-.chats .row.is-waiting > .icon { color: var(--color-warn); }
-.side .row.more { color: var(--color-muted); font-size: var(--text-xs); }
-/* Chat rows start on the parent's icon column, right after its guide line. Loose chats at the root have no line and keep the same column as a root group's icon. */
-.side .chats { --chat-pad: calc(var(--icon-sm) / 2 - var(--rule-hair)); }
-.side .chats--flat { --chat-pad: calc(var(--icon-sm) + 2 * var(--space-xs)); }
-.side .chats > li > :is(.row.session, .row.more) { padding-inline-start: var(--chat-pad); }
-.side .chats .row.session { font-weight: 400; }
 .side .session .status { flex: none; width: var(--icon-sm); height: var(--icon-sm); }
 /* chat rows sit closer than group rows (feedback 2026-12-20) */
 .side .navrow.session { align-items: center; height: calc(var(--size-row) - var(--space-2xs)); min-height: 0; padding-block: 0; }
@@ -556,9 +534,6 @@ body { container: deck / inline-size; zoom: var(--ui-zoom); height: calc(100dvh 
 /* The line beside an open group or workspace folds it; pointing at it lights the line. */
 .tree-rail { position: absolute; top: var(--size-row); bottom: 0; inset-inline-start: calc(var(--icon-sm) / 2); width: var(--space-md); cursor: pointer; }
 .ws:has(> .tree-rail:hover) > .chats { border-color: var(--color-tree-on); }
-.ws > summary .group__new { width: 0; min-height: var(--size-control-xs); height: var(--size-control-xs); margin-inline-start: calc(-1 * var(--space-xs)); padding: 0; overflow: hidden; background: none; opacity: 0; transition: opacity var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out); }
-.ws > summary .group__new:hover:not(:disabled) { background: var(--color-highlight); filter: none; }
-.ws > summary:hover .group__new, .ws > summary:focus-within .group__new { width: var(--size-control-xs); margin-inline-start: 0; opacity: 1; }
 
 /* Details panel */
 .info { grid-column: 3; grid-row: 2; display: flex; flex-direction: column; min-height: 0; overflow: hidden; border-start-start-radius: var(--radius-card); border-end-start-radius: var(--radius-card); background: var(--color-paper-2); }
@@ -1347,9 +1322,6 @@ body { transition: opacity var(--dur-short) var(--ease-out); }
   .is-row-new { animation: row-in var(--dur-short) var(--ease-out); }
   .is-row-out { animation: row-out var(--dur-short) var(--ease-out) forwards; }
 }
-
-.ws::details-content { opacity: 0; transition: opacity var(--dur-short) var(--ease-out), content-visibility var(--dur-short) allow-discrete; }
-.ws[open]::details-content { opacity: 1; }
 
 .organize { opacity: 0; translate: 0 8px; scale: 0.98; transition: opacity var(--dur-short) var(--ease-out), translate var(--dur-short) var(--ease-out), scale var(--dur-short) var(--ease-out), display var(--dur-short) allow-discrete, overlay var(--dur-short) allow-discrete; }
 .organize[open] { opacity: 1; translate: 0 0; scale: 1; }
@@ -2214,15 +2186,14 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 
 /* Projects: the tree is the sidebar's own rows inside a settings surface. */
 .tree.side { display: block; padding: 0; border-radius: 0; background: none; }
-#settings-dialog .tree .row { display: flex; grid-template-columns: none; align-items: center; gap: var(--space-xs); min-height: var(--size-row); padding: 0 var(--space-xs); border-radius: var(--radius-pill); }
 .tree .chats { margin-block: var(--space-3xs) 0; }
 .tree .tree-roots { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3xs); margin: 0; padding: 0; list-style: none; }
 .tree .tree-roots > li { min-width: 0; }
 .tree .chats > li.is-loose + li.is-loose { margin-block-start: calc(-1 * var(--space-3xs)); }
 .chatline { position: relative; }
-.chatline .chatline__more { position: absolute; inset-block-start: var(--space-2xs); inset-inline-end: var(--space-2xs); width: var(--size-control-xs); min-height: var(--size-control-xs); background: var(--color-control-2); opacity: 0; transition: opacity var(--dur-micro) var(--ease-out); }
+.chatline .chatline__more { position: absolute; inset-block: 0; margin-block: auto; inset-inline-end: var(--space-2xs); width: var(--size-control-xs); height: var(--size-control-xs); background: var(--color-control-2); opacity: 0; transition: opacity var(--dur-micro) var(--ease-out); }
 .chatline:hover .chatline__more, .chatline:focus-within .chatline__more { opacity: 1; }
-#settings-dialog .tree .ws > summary .group__new { display: inline-flex; min-height: var(--size-control-xs); padding: 0; color: var(--color-ink-2); background: none; }
+.chatline:hover > .navrow:not([aria-current])::before { opacity: 0.4; scale: 1; } /* the row stays lit under its sibling button */
 .tree .empty-line { margin: 0; min-height: var(--size-row); display: flex; align-items: center; color: var(--color-muted); font-size: var(--text-xs); }
 .dlg label.dlg__f { display: grid; gap: var(--space-2xs); color: var(--color-muted); font-size: var(--text-xs); }
 .dlg input[type="text"], .dlg select:not(.cvstep *) { width: 100%; min-height: var(--size-control); box-sizing: border-box; border: 0; border-radius: var(--radius-pill); background: var(--field-bg); box-shadow: var(--field-edge); color: var(--color-ink); font-size: var(--text-sm); outline: none; }
@@ -2251,36 +2222,24 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 .tree .sidebar-section-title { margin-block-start: var(--space-sm); }
 .tree .sidebar-section-title:first-child { margin-block-start: 0; }
 .tree .tree-groups + .chats { margin-block-start: var(--space-2xs); }
-#settings-dialog .tree .project-branch { gap: var(--space-xs); }
-#settings-dialog .tree .project-branch .btn { flex: none; }
-#settings-dialog .tree .project-fold { width: var(--icon-sm); min-height: var(--size-row); border-radius: var(--radius-sm); }
-.project-fold .icon { width: var(--icon-sm); height: var(--icon-sm); color: var(--color-muted); transition: rotate var(--dur-short) var(--ease-out); }
+.project-fold, .project-name { align-self: stretch; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; cursor: pointer; }
+.project-fold { display: grid; flex: none; place-items: center; width: var(--icon-sm); color: var(--color-muted); }
+.project-fold .icon { transition: rotate var(--dur-short) var(--ease-out); }
 .project-fold[aria-expanded="true"] .icon { rotate: 90deg; }
-.project-name { display: flex; flex: 1; align-items: center; gap: var(--space-xs); align-self: stretch; min-width: 0; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; text-align: start; cursor: pointer; }
-.project-name:focus-visible { outline-offset: -2px; }
-.project-name:active, .tree .session:active { color: var(--color-ink); }
-.project-branch:has(.project-name[aria-current]) { background: var(--color-select); color: var(--color-select-ink); }
-.ws--workspace .project-branch, .project-branch:has(.project-fold[aria-expanded="true"]) { font-weight: 500; color: var(--color-ink); }
-#settings-dialog .tree .project-branch .group__new { width: var(--size-control-xs); min-height: var(--size-control-xs); margin: 0; opacity: 0; background: none; color: var(--color-ink-2); }
-#settings-dialog .tree .project-branch:is(:hover, :focus-within, :has([aria-expanded="true"][aria-haspopup])) .group__new { opacity: 1; }
-#settings-dialog .tree .project-branch .group__new:hover { background: var(--color-highlight); }
+.project-name { display: flex; flex: 1; align-items: center; gap: var(--space-xs); min-width: 0; color: inherit; text-align: start; }
+.project-name:focus-visible { outline: none; }
+.project-branch:has(> .project-name:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: -2px; } /* the ring goes round the row, not across its icon */
+.ws--workspace > .project-branch { font-weight: 500; color: var(--color-ink); }
+.project-branch > .navrow__acts { display: inline-flex; } /* always laid out: focus returns to these buttons */
+.project-branch:has([aria-expanded="true"][aria-haspopup]) > .navrow__acts { opacity: 1; }
 .project-rail { border: 0; background: none; color: transparent; padding: 0; }
 .project-rail .icon { visibility: hidden; }
-#settings-dialog .tree .chats .row.session { padding-inline-end: var(--space-xs); }
-#settings-dialog .tree .chats .row.session .status { width: var(--icon-sm); height: var(--icon-sm); }
 #settings-dialog .tree .chatline:has(:is(:focus-within, :hover, [aria-expanded="true"])) .session { padding-inline-end: calc(var(--size-control-xs) + var(--space-xs)); }
-#settings-dialog .tree .session .status--working { color: var(--color-ink-2); }
-#settings-dialog .tree .session .status--waiting { color: var(--color-warn); }
-#settings-dialog .tree .session .status--replied { color: var(--color-ok); }
-#settings-dialog .tree .session .status--compacted { color: var(--color-ink-2); }
-#settings-dialog .tree .session .status--failed { color: var(--color-bad); }
-#settings-dialog .tree .chatline__more { padding: 0; min-height: var(--size-control-xs); width: var(--size-control-xs); }
 #settings-dialog .tree .chatline:has([aria-expanded="true"]) .chatline__more { opacity: 1; }
 @media (hover: none) {
-  #settings-dialog .tree .project-branch .group__new, #settings-dialog .tree .chatline__more { opacity: 1; }
+  .project-branch > .navrow__acts, #settings-dialog .tree .chatline__more { opacity: 1; }
   #settings-dialog .tree .chatline .session { padding-inline-end: calc(var(--size-control-xs) + var(--space-xs)); }
 }
-#project-tree :is(.project-branch, .chatline) { position: relative; }
 #project-tree .is-dragging { opacity: 0.45; }
 #project-tree :is(.is-drop-before, .is-drop-after)::after { content: ""; position: absolute; inset-inline: 0; height: 2px; border-radius: var(--radius-sm); background: var(--color-ink); pointer-events: none; }
 #project-tree .is-drop-before::after { inset-block-start: 0; }
@@ -2343,14 +2302,13 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 #project-dialog, #project-dialog .dlg__body { overflow-x: clip; }
 #project-dialog .dlg__body { grid-template-columns: minmax(0, 1fr); }
 #project-dialog :is(.dialog__title, .dlg__note, .dlg__err, .project-hint) { min-width: 0; overflow-wrap: anywhere; }
+/* Chat rows start on the parent's icon column, right after its guide line. Loose chats at the root have no line and keep the same column as a root group's icon. */
 #settings-dialog .tree .chats { --chat-pad: calc(var(--icon-sm) / 2 - var(--rule-hair)); }
 #settings-dialog .tree .chats--flat { --chat-pad: calc(var(--icon-sm) + 2 * var(--space-xs)); }
-#settings-dialog .tree .chats > li > :is(.row.session, .row.more), #settings-dialog .tree .chats > .empty-line { padding-inline-start: var(--chat-pad); }
-#settings-dialog .tree .chats .row.session { font-weight: 400; }
+#settings-dialog .tree .chats > li > .navrow, #settings-dialog .tree .chats > .empty-line { padding-inline-start: var(--chat-pad); }
 #settings-dialog .project-tools .field input { border: 0; background: none; color: var(--color-ink); outline: none; }
 #settings-dialog .pview--tree .btn--accent { background: var(--color-accent); color: var(--color-accent-ink); }
 #settings-dialog .pview--tree .btn:disabled { opacity: .6; cursor: not-allowed; }
-#settings-dialog .tree .chatline:hover .session, #settings-dialog .tree .chatline:focus-within .session { padding-inline-end: calc(var(--size-control-xs) + var(--space-xs)); }
 .project-folder h4 { color: var(--color-ink-2); font-size: var(--text-xs); font-weight: 400; letter-spacing: normal; }
 .dlg .dlg__head .dialog__title { margin: 0; }
 #project-dialog .dlg__head .dialog__title { flex: 1; }

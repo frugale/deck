@@ -10334,7 +10334,7 @@ function showSettingsSection(name, sub, atSection = false) {
   return name;
 }
 
-const SETTINGS_ITEMS = '.row, .settings__row, .acct, .ent, .form-area, .perf, .area, .feed';
+const SETTINGS_ITEMS = '.row, #project-tree .navrow, .settings__row, .acct, .ent, .form-area, .perf, .area, .feed';
 // The search box keeps the rows, cards and groups that match, and the sections that hold any. A section whose tab matches stays whole.
 function clearSettingsFilter() {
   for (const element of settingsDialog.querySelectorAll('.is-filtered')) element.classList.remove('is-filtered');
@@ -10842,10 +10842,10 @@ function projectChatRows(list, key, loose = false) {
   const rows = (all ? list : list.slice(0, 6)).map((item) => {
     const row = node('li', loose ? 'chatline is-loose' : 'chatline');
     row.dataset.dropNode = item.id;
-    const button = projectNodeButton(projectButton('', (event) => selectProject(item, event), 'row session'), item, 'main');
+    const button = projectNodeButton(projectButton('', (event) => selectProject(item, event), 'navrow session'), item, 'main');
     button.draggable = !item.session.projectPending;
     button.dataset.projectSession = item.session.id;
-    button.append(projectChatStatus(item), node('span', 'session__title row__t', item.name), projectDate(item.session, 'count'));
+    button.append(projectChatStatus(item), node('span', 'session__title navrow__t', item.name), projectDate(item.session, 'navrow__meta'));
     setProjectChatTip(button, item);
     row.append(button, projectMore(item, 'btn btn--icon chatline__more'));
     return row;
@@ -10856,7 +10856,7 @@ function projectChatRows(list, key, loose = false) {
       if (all) projectShowAll.delete(key);
       else projectShowAll.add(key);
       renderProjectTree();
-    }, 'row more');
+    }, 'navrow more');
     button.dataset.limit = key;
     row.append(button);
     rows.push(row);
@@ -10866,7 +10866,9 @@ function projectChatRows(list, key, loose = false) {
 
 function projectBranch(key, label, mark, body, item) {
   const branch = node('div', 'ws ' + (item?.kind === 'workspace' ? 'ws--workspace' : 'ws--group'));
-  const row = node('div', 'row project-branch');
+  const row = node('div', 'navrow project-branch');
+  const acts = node('span', 'navrow__acts');
+  const act = 'btn btn--ghost btn--xs btn--icon';
   const list = node('ul', 'chats');
   list.id = 'project-branch-' + encodeURIComponent(key);
   list.append(...body);
@@ -10876,7 +10878,9 @@ function projectBranch(key, label, mark, body, item) {
     if (!set.delete(key)) set.add(key);
     paint();
     syncProjectFoldAll();
-  }, 'btn btn--icon btn--ghost project-fold');
+  }, 'project-fold');
+  fold.firstElementChild.classList.add('icon--sm', 'tree__chev');
+  mark.classList.add('tree__glyph');
   fold.dataset.fold = key;
   fold.setAttribute('aria-controls', list.id);
   const rail = projectIconButton('chevron', projectFoldLabel(label, true), () => {
@@ -10900,29 +10904,30 @@ function projectBranch(key, label, mark, body, item) {
       if (!event.shiftKey && !event.ctrlKey && !event.metaKey) fold.click();
     }, 'project-name'), item, 'main');
     title.draggable = true;
-    title.append(mark, node('span', 'row__t', label));
+    title.append(mark, node('span', 'navrow__t', label));
     row.append(title);
     if (item.kind === 'group' && projectLargeNote(item.id, item.count)) {
       row.classList.add('has-lg');
-      row.append(largeChip(item.count, (button) => convertProjectDialog(item, button)),
-        projectIconButton('eye-off', t('projects.large-skip'), () => setProjectNoSuggest([item], true)));
+      row.append(largeChip(item.count, (button) => convertProjectDialog(item, button)));
+      acts.append(projectIconButton('eye-off', t('projects.large-skip'), () => setProjectNoSuggest([item], true), act));
     }
-    row.append(projectIconButton('plus', t('projects.new-group-in', { label }), (event) => newProjectDialog('group', item, event.currentTarget)), projectMore(item));
+    acts.append(projectIconButton('plus', t('projects.new-group-in', { label }), (event) => newProjectDialog('group', item, event.currentTarget), act), projectMore(item, act));
   } else {
     row.dataset.dropLoose = key.slice(('loose:' + projectLoose + ':').length);
-    row.append(mark, node('span', 'row__t', label));
+    row.append(mark, node('span', 'navrow__t', label));
     if (projectLoose === 'folder') {
       const edit = projectIconButton('edit', t('projects.change-folder-for-menu', { name: label }), (event) => {
         if (key === 'loose:folder:root') mainProjectFolderDialog(event.currentTarget);
         else projectFolderDialog(projectModel.items.get(key.slice('loose:folder:'.length)), event.currentTarget);
-      });
+      }, act);
       if (key === 'loose:folder:root') {
         edit.dataset.mainFolder = '';
         edit.disabled = projectMainFolderState().disabled;
       }
-      row.append(edit);
+      acts.append(edit);
     }
   }
+  row.append(acts);
   branch.append(row, rail, list);
   paint();
   const entry = node('li');
