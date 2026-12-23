@@ -835,6 +835,7 @@
   "menu.label": "Opties",
   "sidebar.archived.empty-text": "Archiveer een chat via het menu en hij verschijnt hier.",
   "tools.section": "{name} · {count} aan",
+  "tools.rest": "Uit · {count}",
   "tools.rec.menu": "Scherm opnemen…",
   "tools.snap.menu": "Scherm vastleggen…",
   "menu.move-group": "Naar groep verplaatsen",

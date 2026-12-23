@@ -816,6 +816,7 @@
   "menu.label": "オプション",
   "sidebar.archived.empty-text": "メニューからチャットをアーカイブすると、ここに表示されます。",
   "tools.section": "{name} · {count} 件オン",
+  "tools.rest": "オフ · {count}",
   "tools.rec.menu": "画面を録画…",
   "tools.snap.menu": "画面をキャプチャ…",
   "menu.move-group": "グループへ移動",

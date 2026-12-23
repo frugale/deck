@@ -873,6 +873,7 @@
   "menu.label": "Параметры",
   "sidebar.archived.empty-text": "Архивируйте чат через его меню, и он появится здесь.",
   "tools.section": "{name} · включено: {count}",
+  "tools.rest": "Выключено · {count}",
   "tools.rec.menu": "Записать экран…",
   "tools.snap.menu": "Снимок экрана…",
   "menu.move-group": "Переместить в группу",

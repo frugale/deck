@@ -16699,6 +16699,24 @@ function rulesRow(kind, item, active) {
   return row;
 }
 
+// The servers or plugins that are off, folded so the popover stays short.
+function rulesRest(kind, view, items, active) {
+  const details = node('details', 'tools__rest');
+  const summary = node('summary', 'navrow');
+  summary.append(icon('chevron'), node('span', 'navrow__t', t('tools.rest', { count: items.length })));
+  const rows = node('div', 'tools__rows');
+  rows.append(...items.map((item) => rulesRow(kind, item, active.has(item.id))));
+  rows.onscroll = () => { view.scroll = rows.scrollTop; };
+  details.open = Boolean(view.open);
+  details.ontoggle = () => {
+    if (!details.isConnected) return;
+    view.open = details.open;
+    popPosition(rulesPop, rulesTrigger && dockAnchor(rulesTrigger), true);
+  };
+  details.append(summary, rows);
+  return details;
+}
+
 function drawRules() {
   for (const section of rulesPop.querySelectorAll('.tools__sec')) {
     const { kind } = section.dataset;
@@ -16726,8 +16744,13 @@ function drawRules() {
     } else {
       const active = withChain(view.inherited, chainOf(rules.diff, kind));
       label.textContent = t('tools.section', { name: title, count: view.items.filter((item) => active.has(item.id)).length });
-      list.replaceChildren(...(view.items.length ? view.items.map((item) => rulesRow(kind, item, active.has(item.id)))
-        : [node('p', 'pop-state', t(`rules.empty.${kind}`))]));
+      // What is on when the popover opens stays listed, so a row never jumps under the pointer.
+      view.shown ??= active;
+      const main = view.items.filter((item) => view.shown.has(item.id));
+      const rest = view.items.filter((item) => !view.shown.has(item.id));
+      list.replaceChildren(...(main.length ? main.map((item) => rulesRow(kind, item, active.has(item.id)))
+        : [node('p', 'pop-state', t(`rules.empty.${kind}`))]), ...(rest.length ? [rulesRest(kind, view, rest, active)] : []));
+      if (view.open) list.lastChild.lastChild.scrollTop = view.scroll;
     }
   }
   const failed = $('rules-error');

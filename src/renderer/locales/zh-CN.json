@@ -816,6 +816,7 @@
   "menu.label": "选项",
   "sidebar.archived.empty-text": "从聊天菜单中归档后，它会显示在这里。",
   "tools.section": "{name} · {count} 个已开启",
+  "tools.rest": "已关闭 · {count}",
   "tools.rec.menu": "录制屏幕…",
   "tools.snap.menu": "截取屏幕…",
   "menu.move-group": "移到分组",

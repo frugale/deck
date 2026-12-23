@@ -835,6 +835,7 @@
   "menu.label": "Options",
   "sidebar.archived.empty-text": "Archive a chat from its menu and it shows up here.",
   "tools.section": "{name} · {count} on",
+  "tools.rest": "Off · {count}",
   "tools.rec.menu": "Record the screen…",
   "tools.snap.menu": "Capture the screen…",
   "menu.move-group": "Move to group",

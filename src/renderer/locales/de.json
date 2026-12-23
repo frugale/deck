@@ -835,6 +835,7 @@
   "menu.label": "Optionen",
   "sidebar.archived.empty-text": "Archiviere einen Chat über sein Menü, dann erscheint er hier.",
   "tools.section": "{name} · {count} an",
+  "tools.rest": "Aus · {count}",
   "tools.rec.menu": "Bildschirm aufnehmen…",
   "tools.snap.menu": "Bildschirm erfassen…",
   "menu.move-group": "In Gruppe verschieben",

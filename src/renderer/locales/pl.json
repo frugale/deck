@@ -873,6 +873,7 @@
   "menu.label": "Opcje",
   "sidebar.archived.empty-text": "Zarchiwizuj czat z jego menu, a pojawi się tutaj.",
   "tools.section": "{name} · włączone: {count}",
+  "tools.rest": "Wyłączone · {count}",
   "tools.rec.menu": "Nagraj ekran…",
   "tools.snap.menu": "Przechwyć ekran…",
   "menu.move-group": "Przenieś do grupy",

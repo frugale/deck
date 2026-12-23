@@ -835,6 +835,7 @@
   "menu.label": "Seçenekler",
   "sidebar.archived.empty-text": "Bir sohbeti menüsünden arşivleyin, burada görünür.",
   "tools.section": "{name} · {count} açık",
+  "tools.rest": "Kapalı · {count}",
   "tools.rec.menu": "Ekranı kaydet…",
   "tools.snap.menu": "Ekranı yakala…",
   "menu.move-group": "Gruba taşı",

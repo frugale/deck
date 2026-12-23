@@ -836,6 +836,7 @@
   "menu.label": "Opções",
   "sidebar.archived.empty-text": "Arquive um chat no menu dele e ele aparece aqui.",
   "tools.section": "{name} · {count} ativos",
+  "tools.rest": "Inativos · {count}",
   "tools.rec.menu": "Gravar o ecrã…",
   "tools.snap.menu": "Capturar o ecrã…",
   "menu.move-group": "Mover para grupo",
