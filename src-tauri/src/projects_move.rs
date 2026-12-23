@@ -473,6 +473,8 @@ pub(crate) struct MoveDestination {
     destination: Value,
     conflict: Option<ConflictMode>,
     error: Option<String>,
+    // Set when the source's files must stay where they are; `error` is then about the new folder alone.
+    protected: Option<folder_move::Protection>,
 }
 
 // The same destination and default conflict as `check_move` gives.
@@ -491,7 +493,7 @@ fn destination_answer(
             destination["path"].as_str().unwrap_or_default()
         ));
     }
-    MoveDestination { destination, conflict, error }
+    MoveDestination { destination, conflict, error, protected: None }
 }
 
 fn one_line(error: impl std::fmt::Display) -> String {
@@ -550,11 +552,19 @@ pub async fn projects_move_destination(
     conflict: Option<ConflictMode>,
 ) -> Result<MoveDestination, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let mut protected = None;
         let found = with_move_request(&from, &to, |request| {
             folder_move::destination(MoveRequest { conflict: conflict.unwrap_or_default(), ..request })
-                .map_err(one_line)
+                .or_else(|error| match error.downcast_ref::<folder_move::Protected>() {
+                    Some(folder) => {
+                        protected = Some(folder.0);
+                        request.to.and_then(|to| folder_move::unusable(to, &request.locations.home))
+                            .map_or(Ok(None), Err)
+                    }
+                    None => Err(one_line(error)),
+                })
         });
-        destination_answer(conflict, found)
+        MoveDestination { protected, ..destination_answer(conflict, found) }
     })
     .await
     .map_err(|error| error.to_string())

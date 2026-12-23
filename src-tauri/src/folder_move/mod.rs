@@ -231,7 +231,63 @@ fn windows_error(error: &io::Error) -> String {
     )
 }
 
+/// Why a folder's files must stay where they are. The dialog then offers to only use another folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Protection {
+    Data,
+    Home,
+    System,
+}
+
+impl Protection {
+    fn reason(self) -> &'static str {
+        match self {
+            Self::Data => "this folder holds Frugale's or Claude's own data",
+            Self::Home => "this is your user folder or a folder that contains it",
+            Self::System => "this is a system or tool folder",
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Protected(pub Protection, String);
+
+impl std::fmt::Display for Protected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.1)
+    }
+}
+
+impl std::error::Error for Protected {}
+
+fn protection(path: &Path, home: &Path, allow_temp: bool) -> Option<Protection> {
+    if relative(home, path).is_some() {
+        Some(Protection::Home)
+    } else {
+        excluded_as(path, home, allow_temp)
+    }
+}
+
+/// Why a workspace can't just use `target`, which is never created, read or moved here.
+pub(crate) fn unusable(target: &Path, home: &Path) -> Option<String> {
+    let target = match absolute(target, home).and_then(|path| resolve(&path)) {
+        Ok(path) => path,
+        Err(error) => return Some(format!("cannot use {}: {error}", target.display())),
+    };
+    if let Some(found) = target.ancestors().find(|path| lexists(path)) {
+        if !found.is_dir() {
+            return Some(format!("this is a file, not a folder: {}", found.display()));
+        }
+    }
+    protection(&target, home, true).map(|kind| format!("{}: {}", kind.reason(), target.display()))
+}
+
 fn excluded(path: &Path, home: &Path, allow_temp: bool) -> bool {
+    excluded_as(path, home, allow_temp).is_some()
+}
+
+fn excluded_as(path: &Path, home: &Path, allow_temp: bool) -> Option<Protection> {
     let parts = relative(path, home);
     let mut names = parts
         .unwrap_or(path)
@@ -240,8 +296,10 @@ fn excluded(path: &Path, home: &Path, allow_temp: bool) -> bool {
     // The user's own folders sit inside the Deck's data folder.
     let mut head = names.clone();
     let user = head.next().as_deref() == Some(".frugale")
-        && head.next().as_deref() == Some("deck")
-        && matches!(head.next().as_deref(), Some("projects" | "sessions"));
+        && matches!(
+            (head.next().as_deref(), head.next().as_deref()),
+            (Some("deck"), Some("projects" | "sessions")) | (Some("plugin"), Some("sessions"))
+        );
     if parts.is_some()
         && !user
         && names
@@ -249,7 +307,7 @@ fn excluded(path: &Path, home: &Path, allow_temp: bool) -> bool {
             .next()
             .is_some_and(|n| n.starts_with(".claude") || n.starts_with(".frugal"))
     {
-        return true;
+        return Some(Protection::Data);
     }
     if parts.is_none() {
         names.next();
@@ -258,7 +316,7 @@ fn excluded(path: &Path, home: &Path, allow_temp: bool) -> bool {
             names.next();
         }
     }
-    names.any(|name| {
+    let system = names.any(|name| {
         name.starts_with("program files")
             || (!allow_temp && matches!(name.as_str(), "temp" | "tmp"))
             || matches!(
@@ -277,7 +335,8 @@ fn excluded(path: &Path, home: &Path, allow_temp: bool) -> bool {
                     | "scratchpad"
                     | "scratchpads"
             )
-    })
+    });
+    system.then_some(Protection::System)
 }
 
 pub(crate) fn move_paths(
@@ -347,31 +406,38 @@ fn validate_move_paths(
     if !allow_existing && lexists(&target) {
         bail!("target already exists: {}", target.display());
     }
+    // Before the other target checks: a folder that can't move may still be replaced by one inside it.
+    if !link {
+        if !source.is_dir() {
+            bail!("this is a file, not a folder: {}", source.display());
+        }
+        if let Some(kind) = protection(&source, &locations.home, false) {
+            let inside = relative(&source, &locations.home);
+            let temporary = inside
+                .unwrap_or(&source)
+                .components()
+                .skip(if inside.is_some() { 0 } else { 1 })
+                .any(|p| {
+                    matches!(
+                        p.as_os_str().to_string_lossy().to_lowercase().as_str(),
+                        "appdata" | "temp" | "tmp"
+                    )
+                })
+                || (inside.is_none()
+                    && relative(&source, &resolve(&std::env::temp_dir())?).is_some());
+            let message = if kind == Protection::System && temporary {
+                "Folders inside AppData or Temp can't be moved".to_owned()
+            } else {
+                format!("{}: {}", kind.reason(), source.display())
+            };
+            bail!(Protected(kind, message));
+        }
+    }
     if relative(&target, &source).is_some() {
         bail!("target is inside the source: {}", target.display());
     }
     if link {
         bail!("source is a junction or symlink: {}", source.display());
-    }
-    if !source.is_dir()
-        || excluded(&source, &locations.home, false)
-        || relative(&locations.home, &source).is_some()
-    {
-        let inside = relative(&source, &locations.home);
-        let parts = inside
-            .unwrap_or(&source)
-            .components()
-            .skip(if inside.is_some() { 0 } else { 1 });
-        if parts.into_iter().any(|p| {
-            matches!(
-                p.as_os_str().to_string_lossy().to_lowercase().as_str(),
-                "appdata" | "temp" | "tmp"
-            )
-        }) || relative(&source, &resolve(&std::env::temp_dir())?).is_some()
-        {
-            bail!("Folders inside AppData or Temp can't be moved");
-        }
-        bail!("cannot move this directory: {}", source.display());
     }
     Ok((source, target))
 }

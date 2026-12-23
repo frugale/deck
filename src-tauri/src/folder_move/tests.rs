@@ -1891,6 +1891,8 @@ fn only_the_user_folders_inside_the_deck_data_can_move() {
         ".frugale/deck/Projects/x",
         ".frugale/deck/Sessions",
         ".Frugale/Deck/PROJECTS/x",
+        ".frugale/plugin/sessions",
+        ".Frugale/Plugin/Sessions/x",
     ] {
         assert!(!check(path), "{path}");
     }
@@ -1906,6 +1908,36 @@ fn only_the_user_folders_inside_the_deck_data_can_move() {
     ] {
         assert!(check(path), "{path}");
     }
+}
+
+#[test]
+fn a_protected_folder_says_why_and_checks_its_replacement() {
+    let f = Fixture::new();
+    let home = &f.locations.home;
+    let file = home.join("file.txt");
+    f.create(&file, "x");
+    let refusal = |source: &Path| {
+        let target = home.join("elsewhere");
+        validate_paths(source, Some(&target), &f.root, &f.locations, true, true).unwrap_err()
+    };
+    let data = home.join(".frugale");
+    for (source, kind) in [
+        (data.clone(), Protection::Data),
+        (home.clone(), Protection::Home),
+        (home.join("code/.git"), Protection::System),
+    ] {
+        fs::create_dir_all(&source).unwrap();
+        let error = refusal(&source);
+        assert_eq!(error.downcast_ref::<Protected>().map(|p| p.0), Some(kind), "{error}");
+    }
+    assert!(refusal(&data).to_string().contains("own data"));
+    let error = refusal(&file);
+    assert!(error.downcast_ref::<Protected>().is_none());
+    assert!(error.to_string().contains("not a folder"), "{error}");
+
+    assert_eq!(unusable(&home.join("new/folder"), home), None);
+    assert!(unusable(&data, home).unwrap().contains("own data"));
+    assert!(unusable(&file.join("x"), home).unwrap().contains("not a folder"));
 }
 
 #[test]
