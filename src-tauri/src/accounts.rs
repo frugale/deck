@@ -234,6 +234,10 @@ impl Accounts {
     pub fn set_roles(&self, on: bool) -> Result<()> { self.set("roles", json!(on)) }
     pub fn mouse(&self) -> bool { self.load()["mouse"] != false }
     pub fn set_mouse(&self, on: bool) -> Result<()> { self.set("mouse", json!(on)) }
+    pub fn artifacts(&self) -> bool { self.load()["artifacts"] == true }
+    pub fn set_artifacts(&self, on: bool) -> Result<()> { self.set("artifacts", json!(on)) }
+    pub fn workflows(&self) -> bool { self.load()["workflows"] == true }
+    pub fn set_workflows(&self, on: bool) -> Result<()> { self.set("workflows", json!(on)) }
     // Startup path: folds each side account's transcripts into the main account's, then links the folders.
     pub fn unify_accounts(&self) {
         let main = self.home.join(".claude");
@@ -1757,6 +1761,20 @@ pub fn settings_mouse(accounts: State<Mutex<Accounts>>) -> bool { accounts.lock(
 pub fn settings_set_mouse(accounts: State<Mutex<Accounts>>, on: Value) -> std::result::Result<(), String> {
     let Some(on) = on.as_bool() else { return Ok(()); };
     accounts.lock().unwrap().set_mouse(on).map_err(|e| e.to_string())
+}
+#[tauri::command]
+pub fn settings_artifacts(accounts: State<Mutex<Accounts>>) -> bool { accounts.lock().unwrap().artifacts() }
+#[tauri::command]
+pub fn settings_set_artifacts(accounts: State<Mutex<Accounts>>, on: Value) -> std::result::Result<(), String> {
+    let Some(on) = on.as_bool() else { return Ok(()); };
+    accounts.lock().unwrap().set_artifacts(on).map_err(|e| e.to_string())
+}
+#[tauri::command]
+pub fn settings_workflows(accounts: State<Mutex<Accounts>>) -> bool { accounts.lock().unwrap().workflows() }
+#[tauri::command]
+pub fn settings_set_workflows(accounts: State<Mutex<Accounts>>, on: Value) -> std::result::Result<(), String> {
+    let Some(on) = on.as_bool() else { return Ok(()); };
+    accounts.lock().unwrap().set_workflows(on).map_err(|e| e.to_string())
 }
 // A stored API key is printable text with no whitespace, as frugal reads it.
 fn valid_api_key(key: &str) -> bool {

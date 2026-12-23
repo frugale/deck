@@ -459,6 +459,35 @@ fn chat_plugin_dirs(accounts: &Accounts, account: &Value, states: &Value, picked
     dirs
 }
 
+// The flag settings that keep a Deck chat's starting context small; a name the user already set keeps their choice.
+fn context_settings(deck: &Value, config: &Path, folder: &Path) -> serde_json::Map<String, Value> {
+    let mut entries = serde_json::Map::new();
+    if deck["artifacts"] != true {
+        entries.insert("disableArtifact".into(), json!(true));
+    }
+    let workflows = deck["workflows"] == true;
+    if !workflows {
+        entries.insert("disableWorkflows".into(), json!(true));
+    }
+    let list = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()).collect::<Vec<_>>();
+    let synced = list(&config.join("skills/synced")).into_iter().flat_map(|source| list(&source))
+        .filter(|skill| skill.join("SKILL.md").is_file())
+        .filter_map(|skill| Some(format!("anthropic-skills:{}", skill.file_name()?.to_str()?)));
+    let rare = ["claude-approvals", "eval-builder", "steward", "ship-local", "ship", "schedule", "keybindings-help", "fewer-permission-prompts", "plugin-authoring"];
+    // Hiding workflow-authoring while workflows are on makes the context larger.
+    let authoring = (!workflows).then_some("workflow-authoring");
+    let chosen = [config.join("settings.json"), folder.join(".claude/settings.json"), folder.join(".claude/settings.local.json")]
+        .map(|file| accounts::read_json(&file, json!({})));
+    let overrides: serde_json::Map<_, _> = rare.into_iter().chain(authoring).map(str::to_owned).chain(synced)
+        .filter(|name| chosen.iter().all(|settings| settings["skillOverrides"].get(name).is_none()))
+        .map(|name| (name, json!("name-only")))
+        .collect();
+    if !overrides.is_empty() {
+        entries.insert("skillOverrides".into(), Value::Object(overrides));
+    }
+    entries
+}
+
 // main.js launchChat. The place is the session whose chat sets the group and workspace, the source chat's for a handoff.
 #[allow(clippy::too_many_arguments)]
 fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u16), resume: bool, group: &Value, space: &Value, account: &Value, prompt: Option<&str>, flags: &[&str], bypass: bool, admin: bool, chain_rules: bool, always_trust: bool, output: Channel<Value>, slot: Option<LaunchSlot<'_>>) -> Value {
@@ -549,6 +578,9 @@ fn launch(app: &AppHandle, id: &str, place: &str, folder: PathBuf, size: (u16, u
     // Always set: an empty allowlist turns every server off.
     let mut settings = json!({ "statusLine": status["statusLine"], "allowedMcpServers": allowed });
     settings["enabledPlugins"] = enabled_plugins;
+    for (key, value) in context_settings(&accounts.load(), dir, &folder) {
+        settings[key] = value;
+    }
     if voice {
         settings["voice"] = json!({ "enabled": true, "mode": "hold" });
     }
@@ -1006,6 +1038,26 @@ mod tests {
         assert_eq!(accounts.primary()["id"], side["id"]);
         assert_eq!(dirs(&accounts.primary()), expected);
         assert_eq!(dirs(&main), expected);
+    }
+
+    #[test]
+    fn chats_start_with_a_small_context_and_keep_the_users_overrides() {
+        let temp = TempDir::new();
+        let (config, folder) = (temp.0.join("config"), temp.0.join("project"));
+        let defaults = context_settings(&json!({}), &config, &folder);
+        assert_eq!(defaults["disableArtifact"], true);
+        assert_eq!(defaults["disableWorkflows"], true);
+        assert_eq!(defaults["skillOverrides"]["workflow-authoring"], "name-only");
+        let skill = config.join("skills/synced/org/pdf");
+        std::fs::create_dir_all(&skill).unwrap();
+        std::fs::write(skill.join("SKILL.md"), "").unwrap();
+        write_json(&folder.join(".claude/settings.local.json"), &json!({"skillOverrides": {"ship": "on"}})).unwrap();
+        let on = context_settings(&json!({"artifacts": true, "workflows": true}), &config, &folder);
+        assert!(!on.contains_key("disableArtifact") && !on.contains_key("disableWorkflows"));
+        let skills = &on["skillOverrides"];
+        assert_eq!(skills["anthropic-skills:pdf"], "name-only");
+        assert_eq!(skills["schedule"], "name-only");
+        assert!(skills.get("ship").is_none() && skills.get("workflow-authoring").is_none());
     }
 
     #[test]

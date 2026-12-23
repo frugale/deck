@@ -14433,6 +14433,8 @@ async function openSettings(section = localStorage.getItem('settingsSection')) {
   showVoiceOptions();
   $('settings-roles').checked = await deck.getRoles();
   $('settings-mouse').checked = await deck.getMouse();
+  $('settings-artifacts').checked = await deck.getArtifacts();
+  $('settings-workflows').checked = await deck.getWorkflows();
   loadRetention();
   $('settings-frugal').checked = startsWithFrugal();
   updateExternalCount();
@@ -17263,6 +17265,8 @@ $('settings-mouse').onchange = async (event) => {
   }
   deck.setMouse(event.target.checked);
 };
+$('settings-artifacts').onchange = (event) => deck.setArtifacts(event.target.checked);
+$('settings-workflows').onchange = (event) => deck.setWorkflows(event.target.checked);
 const VOICE_NOTICES = {
   local: [t('voice.confirm.local.title'), t('voice.confirm.local.text'), t('voice.confirm.local.action')],
   anthropic: [t('voice.confirm.anthropic.title'), t('voice.confirm.anthropic.text'), t('voice.confirm.anthropic.action')],
