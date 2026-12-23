@@ -2399,7 +2399,7 @@ button.row--interactive:is(:disabled, :disabled:hover, :disabled:active) { backg
 
 .mv .field.to { gap: var(--space-xs); height: var(--size-control); }
 .mv .to input { font: 400 var(--text-sm)/1.45 var(--font-outlier); }
-.mv .valid { display: flex; align-items: center; gap: var(--space-2xs); color: var(--color-ink-2); font-size: var(--text-xs); }
+.mv .valid { display: flex; align-items: center; gap: var(--space-2xs); color: var(--color-ink-2); font-size: var(--text-xs); overflow-wrap: anywhere; }
 .mv .valid[data-state="invalid"] { color: var(--color-bad); }
 .mv .valid[data-state="empty"] > .icon { color: var(--color-ok); }
 .mv .valid[data-state="files"] > .icon { color: var(--color-muted); }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { cleanPath, ownsFolder } from '../src/renderer/projects.mjs';
+import { cleanPath, ownsFolder, pathError } from '../src/renderer/projects.mjs';
 import { deckAccount, expandHome, groupMessages, moveGroupOptions, moveGroupTree, rebase, under } from '../src/renderer/move-folder.mjs';
 
 // The fields Rust adds to each answer (folder_move/view.rs, tested there).
@@ -543,6 +543,61 @@ for (const [phase, cancels] of [['review', 1], ['result', 0], ['failed', 0]]) {
   assert.equal(context.move.to, 'D:/New');
   assert.equal(context.move.error, '');
   assert.equal(context.move.loading, true);
+}
+
+// A protected folder: its reason, no Retry, and an action that only saves the new folder.
+{
+  const saved = [];
+  let closed = 0;
+  let answered = { destination: null, conflict: null, error: null, protected: 'data' };
+  const element = (_tag, _class, text) => ({ text });
+  const context = vm.createContext({
+    move: { id: 'workspace:app', item: workspace, name: 'App', from: 'C:/Users/a/.frugale', to: 'C:/Users/a/.frugale', home: 'C:/Users/a',
+      step: 1, request: 0, edited: false, error: '', conflict: null, protected: null, warmed: null },
+    cleanPath, expandHome, under, pathError, setTimeout, clearTimeout, moveChecks: 0,
+    t: (key) => key, node: element, icon: (name) => ({ name }), checkFolderMove: () => {}, projectBusy: false,
+    projectButton: (label) => ({ text: label }), moveButton: (act, label, handler, _class, disabled = false) => ({ act, label, handler, disabled }),
+    paintMoveCheck: () => {}, moveDialog: { close: () => closed++ }, projectModel: { items: new Map() },
+    runProjectAction: (action) => action(), changeProject: (_message, write) => write((pending) => pending),
+    setProjectMeta: (item, name, description, folder) => saved.push([name, folder]),
+    deck: { checkMoveDestination: async () => answered, checkFolderMove: async () => assert.fail('nothing is scanned') },
+  });
+  vm.runInContext(view('function moveInputError()', 'const moveConflictModes')
+    + view('async function checkMoveDestination', '// Only fills') + view('function moveAdvance()', 'function moveEntity()'), context);
+  const state = context.move;
+  const texts = () => [...context.moveValidity()].map((part) => part.text).filter(Boolean);
+  const check = async (to) => {
+    Object.assign(state, { to, edited: true });
+    state.error = context.moveInputError();
+    if (!state.error) await context.checkMoveDestination(state);
+  };
+
+  await context.checkMoveDestination(state);
+  Object.assign(state, { error: context.moveInputError() });
+  assert.equal(state.protected, 'data');
+  assert.deepEqual(texts(), ['move.protected.data'], 'the reason shows before a folder is typed');
+  assert.equal(context.moveAdvance().disabled, true, 'the current folder is not another one');
+
+  await check('D:/New');
+  assert.equal(state.valid, false, 'the move steps stay closed');
+  assert.deepEqual(texts(), ['move.protected.data']);
+  const use = context.moveAdvance();
+  assert.equal(use.label, 'move.protected.use');
+  assert.equal(use.disabled, false);
+
+  await check('C:/Users/a/.frugale/deck/Projects/x');
+  assert.equal(state.error, '', 'a folder inside a protected one is up to the backend');
+
+  answered = { ...answered, error: 'this is a file, not a folder: D:/file' };
+  await check('D:/file');
+  assert.deepEqual(texts(), ['this is a file, not a folder: D:/file'], 'the reason, and no Retry');
+  assert.equal(context.moveAdvance().disabled, true);
+
+  state.to = 'D:/New';
+  state.error = '';
+  await context.useMoveFolder();
+  assert.equal(closed, 1);
+  assert.deepEqual(saved, [['App', 'D:/New']]);
 }
 
 // Steps 4 and 5 show the engine's file count, and nothing when there is none.

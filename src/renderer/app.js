@@ -12858,7 +12858,8 @@ function moveInputError() {
   if (pathError(move.to) || move.to.replace(/^[a-z]:/i, '').includes(':')) return t('projects.error.path');
   const from = expandHome(move.from, move.home);
   const to = expandHome(move.to, move.home);
-  if (under(to, from)) return t(under(from, to) ? 'projects.error.same-folder' : 'projects.error.inside');
+  // Nothing moves out of a protected folder, so a folder inside it is only refused for what it is.
+  if (under(to, from) && (!move.protected || under(from, to))) return t(under(from, to) ? 'projects.error.same-folder' : 'projects.error.inside');
   return '';
 }
 
@@ -12909,9 +12910,9 @@ async function checkMoveDestination(state) {
   paintMoveCheck();
   const current = () => move === state && state.request === request;
   try {
-    const { destination, conflict, error } = await deck.checkMoveDestination(state.from, state.to, state.conflict);
+    const { destination, conflict, error, protected: kept = null } = await deck.checkMoveDestination(state.from, state.to, state.conflict);
     if (!current()) return;
-    Object.assign(state, { destination, conflict, error: error ?? '', valid: !error, loading: false });
+    Object.assign(state, { destination, conflict, error: error ?? '', valid: !error && !kept, loading: false, protected: kept });
     if (state.valid) warmFolderMove(state);
   } catch (failure) {
     if (!current()) return;
@@ -13010,19 +13011,42 @@ function paintMoveCheck() {
   const focused = moveDialog.querySelector('.conflicts')?.contains(document.activeElement) && document.activeElement.value;
   input.setAttribute('aria-invalid', String(Boolean(moveShownError())));
   const status = moveDialog.querySelector('.valid');
-  status.dataset.state = moveShownError() ? 'invalid' : move.destination ? 'files' : 'empty';
+  status.dataset.state = moveShownError() ? 'invalid' : move.destination || move.protected ? 'files' : 'empty';
   status.replaceChildren(...moveValidity());
   moveDialog.querySelector('.conflicts').replaceWith(moveConflicts());
   moveDialog.querySelector('.stepind').replaceWith(moveStepper());
-  moveDialog.querySelector('[data-act="next"]').disabled = !move.valid;
+  moveDialog.querySelector('[data-act="next"]').replaceWith(moveAdvance());
   if (focused && move.destination) moveDialog.querySelector('[value="' + focused + '"]')?.focus({ preventScroll: true });
 }
 
+// Step 1's main action. A protected folder is not moved: only the saved folder changes.
+function moveAdvance() {
+  if (move.step === 1 && move.protected) {
+    return moveButton('next', t('move.protected.use'), useMoveFolder, 'btn btn--accent', move.loading || Boolean(move.error || moveInputError()));
+  }
+  return moveButton('next', t('move.next'), () => goMoveStep(move.step + 1), 'btn btn--accent', !move.valid);
+}
+
+function useMoveFolder() {
+  if (projectBusy) return;
+  const { id, item: opened, name, to } = move;
+  moveDialog.close();
+  return runProjectAction(() => changeProject(t('projects.folder-updated', { name }), (step) => {
+    const item = projectModel.items.get(id) ?? opened;
+    return step(setProjectMeta(item, item.name, item.description, to));
+  }));
+}
+
 function moveValidity() {
+  if (move.protected && !moveShownError()) {
+    const out = [icon('info'), node('span', '', t('move.protected.' + move.protected, { name: move.name }))];
+    if (move.loading) out.push(node('span', 'spin'), node('span', '', t('move.checking')));
+    return out;
+  }
   if (move.error) {
     if (!moveShownError()) return [];
     const out = [icon('alert'), node('span', '', move.error)];
-    if (!moveInputError()) out.push(projectButton(t('common.retry'), () => checkFolderMove({ fresh: true }), 'btn btn--xs'));
+    if (!moveInputError() && !move.protected) out.push(projectButton(t('common.retry'), () => checkFolderMove({ fresh: true }), 'btn btn--xs'));
     return out;
   }
   const checking = move.loading ? [node('span', 'spin'), node('span', '', t('move.checking'))] : [];
@@ -13553,7 +13577,7 @@ function moveWhere() {
   const status = node('p', 'valid');
   status.id = 'folder-move-valid';
   status.role = 'status';
-  status.dataset.state = moveShownError() ? 'invalid' : move.destination ? 'files' : 'empty';
+  status.dataset.state = moveShownError() ? 'invalid' : move.destination || move.protected ? 'files' : 'empty';
   status.append(...moveValidity());
   section.append(heading, field, status);
   return [moveEntity(), section, moveConflicts()];
@@ -13698,7 +13722,7 @@ function moveFooter() {
   if (move.step > 1) actions.push(moveButton('back', t('account.back'), () => goMoveStep(move.step - 1), 'btn btn--ghost', Boolean(move.filing)));
   actions.push(moveButton('cancel', t('common.cancel'), close));
   if (move.step < 5) {
-    actions.push(moveButton('next', t('move.next'), () => goMoveStep(move.step + 1), 'btn btn--accent', !move.valid));
+    actions.push(moveAdvance());
   } else {
     const use = moveFolderUse();
     const blocked = !move.model || move.filing || use.blocked;
@@ -13990,7 +14014,7 @@ function openFolderMove(node, from, to, { rename, defaultTo = '' }) {
       check: 0, request: 0, valid: false, destination: null, conflict: null, groups: new Set(), moveGroupFiles: false,
       checking: false, slow: false, fresh: false, warmed: null, reviewKey: null, reviewError: '', progress: null,
       loading: true, error: '', model: null, approved: new Set(), wait: new Set(), own: new Set(), reopen: true,
-      notice: '', warning: '', undo: null, filing: null, status: { text: '', bad: false },
+      notice: '', warning: '', undo: null, filing: null, status: { text: '', bad: false }, protected: null,
     };
     const state = move;
     drawMove();
@@ -13998,6 +14022,8 @@ function openFolderMove(node, from, to, { rename, defaultTo = '' }) {
     moveDialog.querySelector('#folder-move-to')?.focus();
     try {
       state.home = sessionsHome(await deck.defaultFolder());
+      // Asked before a destination is typed: a protected folder changes what this step offers.
+      state.protected = (await deck.checkMoveDestination(from, from, null)).protected ?? null;
     } catch (error) {
       if (move !== state) return;
       Object.assign(state, { loading: false, error: t('move.error.check', { error: String(error) }) });
